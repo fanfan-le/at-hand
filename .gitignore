@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+website/node_modules/
+
+# Build outputs
+dist/
+website/dist/
+src-tauri/target/
+
+# Local env & signing keys (NEVER commit private keys!)
+.env
+.env.local
+*.key
+*.pem
+tauri-signing-key*
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp

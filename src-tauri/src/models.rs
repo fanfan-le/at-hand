@@ -1,0 +1,74 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickItem {
+    pub id: String,
+    pub title: String,
+    /// "ip" | "url" | "invoice" | "command" | "snippet"
+    pub kind: String,
+    pub value: String,
+    pub note: String,
+    pub tags: Vec<String>,
+    /// "all" | "rd" | "marketing" | "finance"
+    pub role: String,
+    pub pinned: bool,
+    pub use_count: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexedFile {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub ext: String,
+    pub size: u64,
+    pub modified_at: i64,
+    pub snippet: String,
+    pub content_preview: String,
+    pub ocr_used: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardEntry {
+    pub id: String,
+    pub content: String,
+    /// "text" | "url" | "ip" | "code"
+    pub kind: String,
+    pub pinned: bool,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub watched_dirs: Vec<String>,
+    pub enable_ocr: bool,
+    pub enable_clipboard: bool,
+    pub vdi_drop_dir: String,
+    pub shortcut: String,
+    pub hide_after_copy: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResponse {
+    pub quick_items: Vec<QuickItem>,
+    pub files: Vec<IndexedFile>,
+    pub clipboard: Vec<ClipboardEntry>,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStats {
+    pub total_files: usize,
+    pub total_quick_items: usize,
+    pub total_clipboard: usize,
+    pub indexing: bool,
+    pub last_indexed_at: Option<i64>,
+    pub db_path: String,
+}
