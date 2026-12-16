@@ -70,6 +70,7 @@ pub struct SearchResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexStats {
+    pub file_extensions: Vec<String>,
     pub total_files: usize,
     pub total_quick_items: usize,
     pub total_clipboard: usize,

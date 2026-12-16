@@ -21,6 +21,7 @@ pub fn search_all(
     query: String,
     scope: String,
     kind: Option<String>,
+    extensions: Option<Vec<String>>,
 ) -> Result<SearchResponse, String> {
     let start = Instant::now();
     let db = state.db.lock().map_err(|e| e.to_string())?;
@@ -33,7 +34,8 @@ pub fn search_all(
     };
 
     let files = if scope == "all" || scope == "files" {
-        db.search_files(&query, 30).map_err(|e| e.to_string())?
+        db.search_files(&query, extensions.as_deref().unwrap_or_default(), 30)
+            .map_err(|e| e.to_string())?
     } else {
         Vec::new()
     };
@@ -121,6 +123,7 @@ pub fn get_stats(state: State<'_, AppState>) -> Result<IndexStats, String> {
     let (total_files, total_quick_items, total_clipboard) = db.counts();
     let ts = state.indexer.last_indexed_at.load(Ordering::Relaxed);
     Ok(IndexStats {
+        file_extensions: db.file_extensions().map_err(|e| e.to_string())?,
         total_files,
         total_quick_items,
         total_clipboard,

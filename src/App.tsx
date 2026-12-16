@@ -57,13 +57,26 @@ function formatTime(ts: number): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+const fileGroups = [
+  ["表格", "xlsx,xls,ods,csv,tsv"],
+  ["图片", "png,jpg,jpeg,webp,bmp"],
+  ["文本文档", "txt,md,markdown,log"],
+  ["代码", "sql,sh,bash,zsh,ps1,rs,ts,tsx,js,jsx,py,go,java,vue,css,html,htm"],
+  ["配置", "json,yaml,yml,toml,xml,ini,conf,cfg"],
+];
 export function App() {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(false);
-  const [vdi, setVdi] = useState<string | null>(null);
+  const [vdi, setVdi] = useState<string[] | null>(null);
+  const [format, setFormat] = useState("");
+  const addFiles = useCallback((paths: string[]) => {
+    if (!paths.length) return;
+    setVdi((prev) => Array.from(new Set([...(prev ?? []), ...paths])));
+    setActive(true);
+  }, []);
   const [wide, setWide] = useState(false);
-  const vdiQuery = /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
+  const vdiQuery = scope === "all" && /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
   const collapse = useCallback(() => {
     if (isTauriEnv()) void api.hideWindow();
     else setActive(false);
@@ -75,7 +88,7 @@ export function App() {
   const [error, setError] = useState(false);
   const request = useRef(0);
   const [resolved, setResolved] = useState("");
-  const searchKey = JSON.stringify([query, scope, filter]);
+  const searchKey = JSON.stringify([query, scope, filter, format]);
   const pending = searchKey !== resolved;
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState("");
@@ -131,6 +144,7 @@ export function App() {
     setDraft(null);
     setScope(next);
     setFilter("all");
+    setFormat("");
     setSelectedIdx(0);
     closeDetail();
   }
@@ -160,7 +174,7 @@ export function App() {
   const refreshSearch = useCallback(async () => {
     const id = ++request.current;
     try {
-      const res = await api.searchAll(query, scope, filter);
+      const res = await api.searchAll(query, scope, filter, format ? format.split(",") : []);
       if (id !== request.current) return;
       setResolved(searchKey);
       setResults(res);
@@ -171,7 +185,7 @@ export function App() {
       setResolved(searchKey);
       setError(true);
     }
-  }, [query, scope, filter, searchKey]);
+  }, [query, scope, filter, format, searchKey]);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -283,7 +297,31 @@ export function App() {
     };
   }, [handleCheckUpdate]);
 
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let disposed = false;
+    const receive = async () => {
+      if (disposed) return;
+      try {
+        const { paths, skipped } = await api.takeDroppedFiles();
+        addFiles(paths);
+        if (skipped) notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
+      } catch {
+        notify("无法接收文件，请重新拖入");
+      }
+    };
+    const listener = listen("flashfind:drop-ready", receive);
+    listener.then(receive);
+    return () => {
+      disposed = true;
+      listener.then((off) => off());
+    };
+  }, [addFiles, notify]);
   const modal = showSettings || editingQuick !== undefined || vdi !== null;
+  useEffect(() => {
+    if (vdi?.length && (showSettings || editingQuick !== undefined))
+      notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
+  }, [vdi, showSettings, editingQuick, notify]);
   useEffect(() => {
     if (!active || modal || draft !== null || updateState.downloading) return;
     let composing = false;
@@ -361,7 +399,7 @@ export function App() {
   }, [active, modal]);
 
   function openVdi() {
-    setVdi(selected?.type === "file" && !pending ? selected.item.path : "");
+    setVdi(selected?.type === "file" && !pending ? [selected.item.path] : []);
   }
 
   async function copyPart(value: string, label: string) {
@@ -422,7 +460,7 @@ export function App() {
         setActive(!active);
         return;
       }
-      if (!active || vdi !== null) return;
+      if (!active) return;
       if (editingQuick !== undefined || showSettings) {
         if (e.key === "Escape") {
           setEditingQuick(undefined);
@@ -430,6 +468,7 @@ export function App() {
         }
         return;
       }
+      if (vdi !== null) return;
       if (e.target instanceof HTMLTextAreaElement) {
         if (e.key === "Escape") inputRef.current?.focus();
         return;
@@ -444,7 +483,8 @@ export function App() {
         else if (query) {
           setDraft(null);
           setQuery("");
-        } else if (filter !== "all") changeScope("all");
+        } else if (format) changeScope("files");
+        else if (filter !== "all") changeScope("all");
         else collapse();
       } else if (mod && key === "n") setEditingQuick(null);
       else if (mod && key === ",") setShowSettings(true);
@@ -458,7 +498,7 @@ export function App() {
         if (detail) closeDetail();
         else setDetail(true);
       } else if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement) return;
-      else if (key === "enter" && vdiQuery && !e.repeat && !selected) setVdi("");
+      else if (key === "enter" && vdiQuery && !e.repeat && !selected) setVdi([]);
       else if (key === "arrowdown" || key === "arrowup") {
         setSelectedIdx((i) =>
           Math.max(0, Math.min(unified.length - 1, i + (key === "arrowdown" ? 1 : -1))),
@@ -474,6 +514,7 @@ export function App() {
     vdi,
     collapse,
     vdiQuery,
+    format,
     selectedIdx,
     pending,
     editingQuick,
@@ -508,11 +549,11 @@ export function App() {
   };
 
   if (!active && !modal && draft === null)
-    return isTauriEnv() ? null : <Island onOpen={() => setActive(true)} />;
+    return isTauriEnv() ? null : <Island onFiles={addFiles} onOpen={() => setActive(true)} />;
 
   return (
     <>
-      {!active && !isTauriEnv() && <Island onOpen={() => setActive(true)} />}
+      {!active && !isTauriEnv() && <Island onFiles={addFiles} onOpen={() => setActive(true)} />}
       <div hidden={!active} className="frame" data-wide={wide}>
         <div ref={launcher} className="launcher" data-detail={detail && narrow}>
           <header data-tauri-drag-region>
@@ -621,6 +662,44 @@ export function App() {
               <Send size={13} />
               VDI 投递
             </button>
+            {(scope === "all" || scope === "files") && (
+              <select
+                aria-label="文件格式"
+                title="按文件格式筛选"
+                className="format"
+                value={format}
+                onChange={(e) => {
+                  changeScope("files");
+                  setFormat(e.target.value);
+                }}
+              >
+                <option value="">{scope === "all" ? "文件格式" : "全部格式"}</option>
+                <optgroup label="常用格式">
+                  <option value="pdf">PDF</option>
+                  <option value="docx">Word</option>
+                  <option value="pptx">PPT</option>
+                  {fileGroups.map(([label, types]) => (
+                    <option key={types} value={types}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="已索引扩展名">
+                  {Array.from(
+                    new Set([
+                      ...(stats?.fileExtensions ?? []),
+                      ...(format && !format.includes(",") ? [format] : []),
+                    ]),
+                  )
+                    .filter((ext) => !["pdf", "docx", "pptx"].includes(ext))
+                    .map((ext) => (
+                      <option key={ext} value={ext}>
+                        {ext.toUpperCase()}
+                      </option>
+                    ))}
+                </optgroup>
+              </select>
+            )}
             {scope === "quick" ? (
               <select
                 aria-label="速查类型"
@@ -659,7 +738,7 @@ export function App() {
             )}
           </nav>
           {vdiQuery && selected && (
-            <button className="vdi-shortcut" onClick={() => setVdi("")}>
+            <button className="vdi-shortcut" onClick={() => setVdi([])}>
               <Send size={14} />
               VDI 投递 · 选择文件和导入目录 <kbd>{modifier}5</kbd>
             </button>
@@ -679,9 +758,13 @@ export function App() {
                   : error
                     ? "暂时无法搜索"
                     : query
-                      ? "没有匹配的结果"
+                      ? format
+                        ? "所选格式中没有匹配的文件"
+                        : "没有匹配的结果"
                       : scope === "files"
-                        ? "还没有索引文件"
+                        ? format
+                          ? "索引中没有这种格式的文件"
+                          : "还没有索引文件"
                         : scope === "clipboard"
                           ? settings.enableClipboard
                             ? "暂无剪贴板记录"
@@ -693,15 +776,18 @@ export function App() {
                   ? "打开 VDI 投递 ↵"
                   : error
                     ? "重新搜索"
-                    : query
-                      ? "清空搜索"
-                      : scope === "files" || scope === "clipboard"
-                        ? "打开偏好设置"
-                        : "新增速查"
+                    : format
+                      ? "查看全部格式"
+                      : query
+                        ? "清空搜索"
+                        : scope === "files" || scope === "clipboard"
+                          ? "打开偏好设置"
+                          : "新增速查"
               }
               reset={() => {
-                if (vdiQuery) setVdi("");
+                if (vdiQuery) setVdi([]);
                 else if (error) refreshSearch();
+                else if (format) changeScope("files");
                 else if (query) {
                   setQuery("");
                   changeScope("all");
@@ -984,13 +1070,17 @@ export function App() {
           />
         )}
 
-        {vdi !== null && (
+        {vdi !== null && !showSettings && editingQuick === undefined && (
           <VdiModal
-            source={vdi}
+            files={vdi}
+            addFiles={addFiles}
+            clearFiles={() => setVdi([])}
+            removeFile={(path) => setVdi((prev) => prev?.filter((p) => p !== path) ?? null)}
             directory={settings.vdiDropDir}
             onClose={() => setVdi(null)}
             saveDirectory={async (path) => {
-              const next = { ...settings, vdiDropDir: path };
+              const latest = isTauriEnv() ? await api.getSettings() : settings;
+              const next = { ...latest, vdiDropDir: path };
               await api.saveSettings(next);
               setSettings(next);
             }}

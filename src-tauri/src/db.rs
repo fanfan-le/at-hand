@@ -67,6 +67,7 @@ impl Database {
                 ocr_used INTEGER NOT NULL DEFAULT 0
             );
 
+            CREATE INDEX IF NOT EXISTS files_by_ext ON files(ext);
             CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
                 file_id UNINDEXED,
                 name_tok,
@@ -171,9 +172,14 @@ impl Database {
     }
 
     pub fn layout(&self) -> Option<crate::layout::Layout> {
-        let json: String = self.conn.query_row(
-            "SELECT value_json FROM settings WHERE key = 'launcher_layout'", [], |row| row.get(0)
-        ).ok()?;
+        let json: String = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'launcher_layout'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()?;
         serde_json::from_str(&json).ok()
     }
 
@@ -330,7 +336,12 @@ impl Database {
                     item.note,
                     item.tags.join(" "),
                     item.kind,
-                    build_pinyin_key(&format!("{} {} {}", item.title, item.note, item.tags.join(" ")))
+                    build_pinyin_key(&format!(
+                        "{} {} {}",
+                        item.title,
+                        item.note,
+                        item.tags.join(" ")
+                    ))
                 )
                 .to_lowercase();
 
@@ -432,7 +443,9 @@ impl Database {
         let mut removed = 0usize;
         for (id, path) in pairs {
             if !std::path::Path::new(&path).exists() {
-                let _ = self.conn.execute("DELETE FROM files WHERE id = ?1", params![id]);
+                let _ = self
+                    .conn
+                    .execute("DELETE FROM files WHERE id = ?1", params![id]);
                 let _ = self
                     .conn
                     .execute("DELETE FROM files_fts WHERE file_id = ?1", params![id]);
@@ -442,72 +455,30 @@ impl Database {
         Ok(removed)
     }
 
-    pub fn search_files(&self, query: &str, limit: usize) -> Result<Vec<IndexedFile>> {
+    pub fn file_extensions(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT ext FROM files ORDER BY ext")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect()
+    }
+
+    pub fn search_files(
+        &self,
+        query: &str,
+        extensions: &[String],
+        limit: usize,
+    ) -> Result<Vec<IndexedFile>> {
         let q = query.trim();
-        if q.is_empty() {
-            let mut stmt = self.conn.prepare(
-                "SELECT id, path, name, ext, size, modified_at, content, ocr_used
-                 FROM files ORDER BY modified_at DESC LIMIT ?1",
-            )?;
-            let rows = stmt.query_map(params![limit as i64], |r| {
-                let content: String = r.get(6)?;
-                Ok(IndexedFile {
-                    id: r.get(0)?,
-                    path: r.get(1)?,
-                    name: r.get(2)?,
-                    ext: r.get(3)?,
-                    size: r.get::<_, i64>(4)? as u64,
-                    modified_at: r.get(5)?,
-                    snippet: make_snippet(&content, ""),
-                    content_preview: take_chars(&content, 2000),
-                    ocr_used: r.get::<_, i64>(7)? != 0,
-                })
-            })?;
-            return Ok(rows.filter_map(|r| r.ok()).collect());
-        }
-
-        let fts_query = build_fts_query(q);
-        let mut results: Vec<IndexedFile> = Vec::new();
-        if !fts_query.is_empty() {
-            let sql = "
-                SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
-                FROM files_fts
-                JOIN files f ON f.id = files_fts.file_id
-                WHERE files_fts MATCH ?1
-                ORDER BY bm25(files_fts, 10.0, 2.0, 6.0, 1.5), f.modified_at DESC
-                LIMIT ?2
-            ";
-            if let Ok(mut stmt) = self.conn.prepare(sql) {
-                if let Ok(rows) = stmt.query_map(params![fts_query, limit as i64], |r| {
-                    let content: String = r.get(6)?;
-                    Ok(IndexedFile {
-                        id: r.get(0)?,
-                        path: r.get(1)?,
-                        name: r.get(2)?,
-                        ext: r.get(3)?,
-                        size: r.get::<_, i64>(4)? as u64,
-                        modified_at: r.get(5)?,
-                        snippet: make_snippet(&content, q),
-                        content_preview: take_chars(&content, 2000),
-                        ocr_used: r.get::<_, i64>(7)? != 0,
-                    })
-                }) {
-                    results = rows.filter_map(|r| r.ok()).collect();
-                }
-            }
-        }
-
-        // Fallback LIKE match for symbols/IPs/punctuation
-        if results.len() < limit {
-            let like = format!("%{}%", q);
-            let mut stmt = self.conn.prepare(
-                "SELECT id, path, name, ext, size, modified_at, content, ocr_used
-                 FROM files
-                 WHERE name LIKE ?1 OR content LIKE ?1 OR pinyin_key LIKE ?1
-                 ORDER BY modified_at DESC
-                 LIMIT ?2",
-            )?;
-            let rows = stmt.query_map(params![like, limit as i64], |r| {
+        let formats = (!extensions.is_empty()).then(|| serde_json::json!(extensions).to_string());
+        // Apply the same predicate before LIMIT on recent files, FTS and literal fallback.
+        let run = |selector: &str, term: &str| -> Result<Vec<IndexedFile>> {
+            let sql = format!(
+                "SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
+                FROM files f {selector} LIMIT ?3"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![term, formats, limit as i64], |r| {
                 let content: String = r.get(6)?;
                 Ok(IndexedFile {
                     id: r.get(0)?,
@@ -521,16 +492,38 @@ impl Database {
                     ocr_used: r.get::<_, i64>(7)? != 0,
                 })
             })?;
-            for item in rows.filter_map(|r| r.ok()) {
-                if !results.iter().any(|existing| existing.id == item.id) {
+            rows.collect()
+        };
+        let filter = "(?2 IS NULL OR f.ext IN (SELECT value FROM json_each(?2)))";
+        if q.is_empty() {
+            return run(&format!("WHERE {filter} ORDER BY f.modified_at DESC"), "");
+        }
+        let fts = build_fts_query(q);
+        let mut results = if fts.is_empty() {
+            Vec::new()
+        } else {
+            run(
+                &format!(
+                    "JOIN files_fts ON f.id = files_fts.file_id
+              WHERE files_fts MATCH ?1 AND {filter}
+              ORDER BY bm25(files_fts, 10.0, 2.0, 6.0, 1.5), f.modified_at DESC"
+                ),
+                &fts,
+            )
+            .unwrap_or_default()
+        };
+        if results.len() < limit {
+            let fallback = run(&format!("WHERE {filter} AND (f.name LIKE ?1 OR f.content LIKE ?1 OR f.pinyin_key LIKE ?1)
+                 ORDER BY f.modified_at DESC"), &format!("%{q}%"))?;
+            for item in fallback {
+                if !results.iter().any(|other| other.id == item.id) {
                     results.push(item);
-                    if results.len() >= limit {
+                    if results.len() == limit {
                         break;
                     }
                 }
             }
         }
-
         Ok(results)
     }
 
@@ -650,9 +643,13 @@ impl Database {
 
 pub fn default_watch_dirs() -> Vec<String> {
     let mut out = Vec::new();
-    for dir in [dirs::desktop_dir(), dirs::download_dir(), dirs::document_dir()]
-        .into_iter()
-        .flatten()
+    for dir in [
+        dirs::desktop_dir(),
+        dirs::download_dir(),
+        dirs::document_dir(),
+    ]
+    .into_iter()
+    .flatten()
     {
         if dir.exists() {
             if let Some(s) = dir.to_str() {
@@ -756,6 +753,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn formats_apply_to_all_search_paths_before_limit() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        for n in 0..45 {
+            let ext = match n {
+                0 => "pdf",
+                1 => "xlsx",
+                _ => "log",
+            };
+            let name = format!("report-{n}.{ext}");
+            db.upsert_indexed_file(&name, &name, ext, 12, n, "status A++ check", false)
+                .unwrap();
+        }
+        assert_eq!(db.file_extensions().unwrap(), ["log", "pdf", "xlsx"]);
+        for q in ["", "report", "A++", "status check"] {
+            let one = db.search_files(q, &["pdf".into()], 30).unwrap();
+            assert_eq!(one.len(), 1, "query {q}");
+            assert_eq!(one[0].ext, "pdf");
+            assert_eq!(
+                db.search_files(q, &["pdf".into(), "xlsx".into()], 30)
+                    .unwrap()
+                    .len(),
+                2
+            );
+            assert_eq!(db.search_files(q, &[], 30).unwrap().len(), 30);
+            assert!(db.search_files(q, &["png".into()], 30).unwrap().is_empty());
+        }
+    }
+
+    #[test]
     fn window_preferences_do_not_overwrite_index_settings() {
         let db = Database {
             path: PathBuf::new(),
@@ -779,8 +809,15 @@ mod tests {
         };
         db.init_schema().unwrap();
         db.seed_defaults_if_empty().unwrap();
-        db.conn.execute("UPDATE quick_items SET role='finance' WHERE kind='invoice'", []).unwrap();
-        db.conn.execute("UPDATE quick_items SET role='rd' WHERE kind='ip'", []).unwrap();
+        db.conn
+            .execute(
+                "UPDATE quick_items SET role='finance' WHERE kind='invoice'",
+                [],
+            )
+            .unwrap();
+        db.conn
+            .execute("UPDATE quick_items SET role='rd' WHERE kind='ip'", [])
+            .unwrap();
         let all = db.search_quick_items("", None).unwrap();
         assert!(all.iter().any(|item| item.role == "finance"));
         assert!(all.iter().any(|item| item.role == "rd"));

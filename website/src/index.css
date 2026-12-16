@@ -733,3 +733,24 @@ footer img {
     margin-left: auto;
   }
 }
+
+.demo-files {
+  margin: 10px 0 0;
+  padding: 6px 14px;
+  background: var(--surface);
+  border-radius: 14px;
+  max-height: 78px;
+  overflow-y: auto;
+}
+.demo-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+.demo-files span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

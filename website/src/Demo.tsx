@@ -87,6 +87,7 @@ const items = [
 export function Demo() {
   const [rest, setRest] = useState(false);
   const [vdi, setVdi] = useState(false);
+  const [names, setNames] = useState<string[]>([]);
   const [sent, setSent] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -118,19 +119,30 @@ export function Demo() {
     setVdi(false);
     requestAnimationFrame(() => input.current?.focus());
   }
-  function showVdi() {
+  function showVdi(files = ["接口联调手册.md", "项目计划.xlsx"]) {
+    setRest(false);
+    setNames(files);
     setSent(false);
     setVdi(true);
   }
   if (rest)
     return (
       <div className="demo-rest" id="demo">
-        <button className="island" onClick={resume} aria-label="打开闪找">
+        <button
+          className="island"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files.length) showVdi(Array.from(e.dataTransfer.files, (f) => f.name));
+          }}
+          onClick={resume}
+          aria-label="打开闪找"
+        >
           <img src={logo} alt="" width="22" height="22" />
           <b>闪找</b>
           <Search size={14} />
         </button>
-        <p>点击胶囊，展开搜索</p>
+        <p>点击展开搜索，或拖入多个文件模拟投递</p>
       </div>
     );
   return (
@@ -174,12 +186,16 @@ export function Demo() {
       </div>
       {vdi ? (
         <div className="demo-delivery">
-          <h3>VDI 单向投递</h3>
-          <p>演示只使用示例数据，不会读取或复制你的文件。</p>
-          <div>
-            <FileText size={17} />
-            接口联调手册.md
-          </div>
+          <h3>VDI 单向投递 · {names.length} 个文件</h3>
+          <p>仅在本页显示文件名，不读取文件内容，也不会上传或复制文件。</p>
+          <ul className="demo-files">
+            {names.map((name, i) => (
+              <li key={i}>
+                <FileText size={15} />
+                <span>{name}</span>
+              </li>
+            ))}
+          </ul>
           <div>
             <FolderOpen size={17} />
             授权导入目录 · VDI-Inbox
@@ -250,7 +266,7 @@ export function Demo() {
               </button>
             ))}
             {/^(vid|vdi|投递)$/i.test(query.trim()) ? (
-              <button className="clear" onClick={showVdi}>
+              <button className="clear" onClick={() => showVdi()}>
                 打开 VDI 投递 ↵
               </button>
             ) : (

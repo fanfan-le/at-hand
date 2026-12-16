@@ -74,14 +74,36 @@ const mockQuickItems: QuickItem[] = [
   },
 ];
 
+const mockFiles = ["项目说明.pdf", "项目计划.xlsx", "项目预览.png", "会议记录.docx", "测试记录.log"].map(
+  (name, i) => ({
+    id: "sample-" + i,
+    name,
+    ext: name.split(".").pop()!,
+    path: "/示例/" + name,
+    size: 2048,
+    modifiedAt: 0,
+    snippet: "",
+    contentPreview: "演示文件",
+    ocrUsed: false,
+  }),
+);
+
 export const api = {
+  takeDroppedFiles() {
+    return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
+  },
   captureRegion() {
     return invoke<void>("capture_region");
   },
   resizeLauncher(compact: boolean) {
     return invoke<void>("resize_launcher", { compact });
   },
-  async searchAll(query: string, scope: SearchScope, kind: QuickKind | "all"): Promise<SearchResponse> {
+  async searchAll(
+    query: string,
+    scope: SearchScope,
+    kind: QuickKind | "all",
+    extensions: string[],
+  ): Promise<SearchResponse> {
     if (!isTauriEnv()) {
       const q = query.trim().toLowerCase();
       return {
@@ -90,7 +112,10 @@ export const api = {
             (kind === "all" || it.kind === kind) &&
             (!q || it.title.toLowerCase().includes(q) || it.value.toLowerCase().includes(q)),
         ),
-        files: [],
+        files: mockFiles.filter(
+          (file) =>
+            (!extensions.length || extensions.includes(file.ext)) && file.name.toLowerCase().includes(q),
+        ),
         clipboard: [],
         elapsedMs: 1,
       };
@@ -99,6 +124,7 @@ export const api = {
       query,
       scope,
       kind: kind === "all" ? null : kind,
+      extensions,
     });
   },
 
@@ -164,7 +190,8 @@ export const api = {
   async getStats(): Promise<IndexStats> {
     if (!isTauriEnv()) {
       return {
-        totalFiles: 0,
+        fileExtensions: mockFiles.map((file) => file.ext).sort(),
+        totalFiles: mockFiles.length,
         totalQuickItems: mockQuickItems.length,
         totalClipboard: 0,
         indexing: false,

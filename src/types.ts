@@ -51,6 +51,7 @@ export interface SearchResponse {
 }
 
 export interface IndexStats {
+  fileExtensions: string[];
   totalFiles: number;
   totalQuickItems: number;
   totalClipboard: number;

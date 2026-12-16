@@ -1,6 +1,7 @@
 mod clipboard;
 mod commands;
 mod db;
+mod drops;
 mod extractor;
 mod indexer;
 mod layout;
@@ -93,6 +94,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(app_state)
+        .manage(drops::Pending::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -194,6 +196,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if matches!(window.label(), "main" | "island") && !paths.is_empty() {
+                    drops::receive(window, paths);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window.label() == "main" {
@@ -204,6 +211,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            drops::take_dropped_files,
             open_launcher,
             layout::resize_launcher,
             commands::search_all,

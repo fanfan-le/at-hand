@@ -1,6 +1,6 @@
 [package]
 name = "flashfind"
-version = "0.1.1"
+version = "0.1.2"
 description = "闪找 FlashFind — Rust 驱动的低内存双端离线速查浮窗"
 authors = ["fanfan-le"]
 edition = "2021"
