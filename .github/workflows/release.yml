@@ -1,124 +1,91 @@
-name: Release FlashFind (macOS & Windows + Auto-Update)
+name: Complete FlashFind v0.1.2 macOS packages
 
 on:
   push:
-    tags:
-      - "v*"
-  workflow_dispatch:
+    branches: ["codex/recover-v0.1.2"]
+    paths: [".github/workflows/release.yml"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: flashfind-release-0.1.2
+  cancel-in-progress: false
 
 jobs:
-  create-release:
+  draft:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
     outputs:
-      release_id: ${{ steps.create.outputs.release_id }}
-      tag_name: ${{ steps.create.outputs.tag_name }}
+      id: ${{ steps.check.outputs.id }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Create or reuse draft release
-        id: create
+      - id: check
+        name: Verify original tag, draft and existing Windows package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v${VERSION}"
-          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          set -eu
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/v0.1.2" --jq '.object.sha')" = fe338b5527a65f7dff58285b7efe90394448b523
+          id=$(gh api "$repo/releases" --jq '.[]|select(.tag_name == "v0.1.2" and .draft and any(.assets[]; .name | endswith("-setup.exe"))) | .id')
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
-          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
-          if [ -n "${EXISTING_ID}" ]; then
-            echo "Reusing existing release ID: ${EXISTING_ID}"
-            echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          BODY=$(cat <<EOF
-          ## 闪找 FlashFind ${TAG} 更新说明
-
-          - 支持 macOS（Apple Silicon & Intel）与 Windows（64位）双端下载
-          - 客户端内置自动推送更新（Minisign 签名校验 \`latest.json\`）
-          - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/flashfind/
-          EOF
-          )
-
-          RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
-            -f tag_name="${TAG}" \
-            -f target_commitish="${{ github.sha }}" \
-            -f name="闪找 FlashFind ${TAG}" \
-            -f body="${BODY}" \
-            -F draft=true \
-            -F prerelease=false \
-            --jq '.id')
-
-          echo "Created draft release ID: ${RELEASE_ID}"
-          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
-
-  publish-tauri:
-    needs: create-release
+  mac:
+    needs: draft
+    runs-on: macos-15-intel
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-          - platform: windows-latest
-            args: ""
-
-    runs-on: ${{ matrix.platform }}
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: fe338b5527a65f7dff58285b7efe90394448b523
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: "npm"
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build and upload Tauri release assets
-        uses: tauri-apps/tauri-action@v0
+          key: ${{ matrix.target }}
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          releaseId: ${{ needs.create-release.outputs.release_id }}
+          releaseId: ${{ needs.draft.outputs.id }}
           includeUpdaterJson: true
-          args: ${{ matrix.args }}
+          args: --target ${{ matrix.target }}
 
-  publish-release:
-    needs: [create-release, publish-tauri]
+  publish:
+    needs: [draft, mac]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
-    runs-on: ubuntu-latest
     steps:
-      - name: Publish draft release and sync website downloads
+      - name: Verify installers and updater coverage before publishing the same draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ needs.draft.outputs.id }}
         run: |
-          gh api --method PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
-            -F draft=false
-          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
+          set -eu
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/releases/$ID" > draft.json
+          jq -e '.draft and .tag_name=="v0.1.2" and ([.assets[] | select(.size>0) | .name] | any(endswith("-setup.exe")) and any(endswith("_aarch64.dmg")) and any(endswith("_x64.dmg")))' draft.json
+          updater=$(jq -r '.assets[] | select(.name=="latest.json") | .id' draft.json)
+          gh api -H "Accept: application/octet-stream" "$repo/releases/assets/$updater" > latest.json
+          jq -e '(.version | ltrimstr("v"))=="0.1.2" and ([.platforms["darwin-aarch64"],.platforms["darwin-x86_64"],.platforms["windows-x86_64"]] | all((.signature|length)>0 and (.url|contains("/v0.1.2/"))))' latest.json
+          gh api --method PATCH "$repo/releases/$ID" -F draft=false --jq .html_url
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
