@@ -21,26 +21,26 @@ jobs:
       id: ${{ steps.check.outputs.id }}
     steps:
       - id: check
-        name: Verify original tag, draft and existing Windows package
+        name: Verify original tag, draft and existing Intel Mac and Windows packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo/git/ref/tags/v0.1.2" --jq '.object.sha')" = fe338b5527a65f7dff58285b7efe90394448b523
-          id=$(gh api "$repo/releases" --jq '.[]|select(.tag_name == "v0.1.2" and .draft and any(.assets[]; .name | endswith("-setup.exe"))) | .id')
+          id=$(gh api "$repo/releases" --jq '.[]|select(.tag_name == "v0.1.2" and .draft and any(.assets[]; .name | endswith("-setup.exe")) and any(.assets[]; .name | endswith("_x64.dmg"))) | .id')
           test -n "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   mac:
     needs: draft
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+        target: [aarch64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,9 +83,11 @@ jobs:
           set -eu
           repo="repos/$GITHUB_REPOSITORY"
           gh api "$repo/releases/$ID" > draft.json
+          echo "::notice::Installers and updater files: $(jq -r '[.assets[].name] | join(", ")' draft.json)"
           jq -e '.draft and .tag_name=="v0.1.2" and ([.assets[] | select(.size>0) | .name] | any(endswith("-setup.exe")) and any(endswith("_aarch64.dmg")) and any(endswith("_x64.dmg")))' draft.json
           updater=$(jq -r '.assets[] | select(.name=="latest.json") | .id' draft.json)
           gh api -H "Accept: application/octet-stream" "$repo/releases/assets/$updater" > latest.json
+          echo "::notice::Updater targets: $(jq -r '.platforms | keys | join(", ")' latest.json)"
           jq -e '(.version | ltrimstr("v"))=="0.1.2" and ([.platforms["darwin-aarch64"],.platforms["darwin-x86_64"],.platforms["windows-x86_64"]] | all((.signature|length)>0 and (.url|contains("/v0.1.2/"))))' latest.json
           gh api --method PATCH "$repo/releases/$ID" -F draft=false --jq .html_url
           gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
