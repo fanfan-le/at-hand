@@ -112,11 +112,13 @@ jobs:
     needs: [create-release, publish-tauri]
     permissions:
       contents: write
+      actions: write
     runs-on: ubuntu-latest
     steps:
-      - name: Publish draft release
+      - name: Publish draft release and sync website downloads
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh api --method PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
             -F draft=false
+          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
