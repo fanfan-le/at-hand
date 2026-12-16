@@ -10,7 +10,58 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+      tag_name: ${{ steps.create.outputs.tag_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create or reuse draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+
+          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
+          if [ -n "${EXISTING_ID}" ]; then
+            echo "Reusing existing release ID: ${EXISTING_ID}"
+            echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BODY=$(cat <<EOF
+          ## 闪找 FlashFind ${TAG} 更新说明
+
+          - 支持 macOS（Apple Silicon & Intel）与 Windows（64位）双端下载
+          - 客户端内置自动推送更新（Minisign 签名校验 \`latest.json\`）
+          - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/flashfind/
+          EOF
+          )
+
+          RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
+            -f tag_name="${TAG}" \
+            -f target_commitish="${{ github.sha }}" \
+            -f name="闪找 FlashFind ${TAG}" \
+            -f body="${BODY}" \
+            -F draft=true \
+            -F prerelease=false \
+            --jq '.id')
+
+          echo "Created draft release ID: ${RELEASE_ID}"
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+
   publish-tauri:
+    needs: create-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -46,22 +97,26 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and publish Tauri release
+      - name: Build and upload Tauri release assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
-          releaseName: "闪找 FlashFind v__VERSION__"
-          releaseBody: |
-            ## 闪找 FlashFind v__VERSION__ 更新说明
-
-            - 支持 macOS（Apple Silicon & Intel）与 Windows（64位）双端下载
-            - 客户端内置自动推送更新（签名校验 `latest.json`）
-            - 查看完整介绍与历史版本：[官网主页](https://fanfan-le.github.io/flashfind/)
-          releaseDraft: false
-          prerelease: false
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [create-release, publish-tauri]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
+            -F draft=false
