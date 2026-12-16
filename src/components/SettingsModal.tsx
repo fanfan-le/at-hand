@@ -272,7 +272,7 @@ export const SettingsModal: React.FC<Props> = ({
                   <span>软件推送更新（GitHub Releases 签名校验）</span>
                 </div>
                 <div className="text-zinc-400 mt-0.5">
-                  当前版本：v0.1.0 · 数据库：{stats?.dbPath ?? "-"}
+                  当前版本：v0.1.1 · 数据库：{stats?.dbPath ?? "-"}
                 </div>
               </div>
               <div className="flex items-center gap-2">

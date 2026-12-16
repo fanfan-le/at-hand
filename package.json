@@ -1,7 +1,7 @@
 {
   "name": "flashfind",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "闪找 FlashFind — Rust 驱动的低内存跨平台桌面离线速查浮窗（研发 · 市场 · 财务）",
   "type": "module",
   "scripts": {

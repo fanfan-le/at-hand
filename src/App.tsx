@@ -871,7 +871,7 @@ export function App() {
             <kbd className="px-1 py-0.5 rounded bg-zinc-800 text-zinc-200">Esc</kbd> 隐藏
           </span>
         </div>
-        <span className="font-mono text-zinc-500">v0.1.0 · Alt+Space 呼出</span>
+        <span className="font-mono text-zinc-500">v0.1.1 · Alt+Space 呼出</span>
       </footer>
 
       {editingQuick !== undefined && (

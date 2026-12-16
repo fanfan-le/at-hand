@@ -453,6 +453,32 @@ export default function App() {
             <div className="flex items-start gap-3">
               <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
+                <div className="font-semibold text-zinc-100">macOS 首次安装打开说明（未购买 Apple 商业公证证书）</div>
+                <p className="text-zinc-400 leading-relaxed">
+                  双击 .dmg 将 FlashFind 拖入「应用程序」后，若系统提示“无法验证开发者”，可在「系统设置 → 隐私与安全性」点击“仍要打开”，或终端执行一次：
+                  <code className="mx-1 px-1.5 py-0.5 rounded bg-zinc-800 text-sky-300 font-mono">
+                    xattr -cr /Applications/FlashFind.app
+                  </code>
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText("xattr -cr /Applications/FlashFind.app")
+                  .catch(() => {});
+                showTip("✓ 已复制 macOS 解除隔离命令");
+              }}
+              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sky-300 font-mono shrink-0"
+            >
+              一键复制命令
+            </button>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-[#11161f] border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
                 <div className="font-semibold text-zinc-100">企业合规与 VDI 友好承诺</div>
                 <p className="text-zinc-400 leading-relaxed">
                   所有文件索引、截图 OCR 与常用速查数据仅存储在本机 SQLite 数据库中，不上传云端；VDI 单向投递严格基于 IT 授权目录进行合规复制，绝不绕过任何安全策略。
