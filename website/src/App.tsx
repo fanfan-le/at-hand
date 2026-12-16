@@ -11,28 +11,30 @@ import {
   Megaphone,
   FileSearch,
   ClipboardCheck,
-  ExternalLink,
   CheckCircle2,
   Send,
+  Loader2,
 } from "lucide-react";
 
 const REPO = "fanfan-le/flashfind";
-const REPO_URL = `https://github.com/${REPO}`;
-const RELEASES_URL = `${REPO_URL}/releases`;
+const BASE_URL = import.meta.env.BASE_URL || "/";
 
-interface ReleaseAsset {
+interface DirectFileInfo {
   name: string;
-  browser_download_url: string;
   size: number;
+  path: string;
 }
 
-interface ReleaseInfo {
-  tag_name: string;
-  name: string;
-  published_at: string;
-  body: string;
-  html_url: string;
-  assets: ReleaseAsset[];
+interface DownloadManifest {
+  ready: boolean;
+  version: string;
+  publishedAt: string | null;
+  notes: string;
+  files: {
+    macArm?: DirectFileInfo;
+    macIntel?: DirectFileInfo;
+    winExe?: DirectFileInfo;
+  };
 }
 
 interface DemoEntry {
@@ -81,10 +83,10 @@ const DEMO_ENTRIES: DemoEntry[] = [
   },
 ];
 
-function detectPlatform(): "mac-arm" | "mac-intel" | "win" {
+function detectPlatform(): "macArm" | "winExe" {
   const ua = navigator.userAgent.toLowerCase();
-  if (ua.includes("win")) return "win";
-  return "mac-arm";
+  if (ua.includes("win")) return "winExe";
+  return "macArm";
 }
 
 function formatMB(bytes: number): string {
@@ -92,48 +94,55 @@ function formatMB(bytes: number): string {
 }
 
 export default function App() {
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  const [manifest, setManifest] = useState<DownloadManifest | null>(null);
   const [demoQuery, setDemoQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [downloadTip, setDownloadTip] = useState<string | null>(null);
   const platform = useMemo(() => detectPlatform(), []);
 
   useEffect(() => {
-    fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+    fetch(`${BASE_URL}downloads/manifest.json?t=${Date.now()}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.tag_name) setRelease(data);
+      .then((data: DownloadManifest | null) => {
+        if (data) setManifest(data);
       })
       .catch(() => {});
   }, []);
 
-  const downloads = useMemo(() => {
-    const assets = release?.assets ?? [];
-    const macArm = assets.find(
-      (a) => a.name.endsWith(".dmg") && (a.name.includes("aarch64") || a.name.includes("arm64"))
-    );
-    const macIntel = assets.find(
-      (a) => a.name.endsWith(".dmg") && (a.name.includes("x64") || a.name.includes("x86_64"))
-    );
-    const winExe = assets.find(
-      (a) => a.name.endsWith("-setup.exe") || a.name.endsWith(".msi")
-    );
-    return { macArm, macIntel, winExe };
-  }, [release]);
+  const showTip = (msg: string) => {
+    setDownloadTip(msg);
+    setTimeout(() => {
+      setDownloadTip((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  };
 
-  const primaryDownload = useMemo(() => {
-    if (platform === "win") {
+  const triggerDirectDownload = (file: DirectFileInfo | undefined, label: string) => {
+    if (!file) {
+      showTip(`「${label}」安装包正在首次云端打包中，完成后刷新本页即可一键直链下载`);
+      return;
+    }
+    const href = `${BASE_URL}${file.path}`;
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showTip(`已开始直接下载：${file.name}（${formatMB(file.size)}）`);
+  };
+
+  const primaryMeta = useMemo(() => {
+    if (platform === "winExe") {
       return {
-        label: "下载 Windows 安装包 (x64)",
-        url: downloads.winExe?.browser_download_url ?? RELEASES_URL,
-        size: downloads.winExe ? formatMB(downloads.winExe.size) : "GitHub Releases",
+        label: "直接下载 Windows 安装包 (x64)",
+        file: manifest?.files.winExe,
       };
     }
     return {
-      label: "下载 macOS 安装包 (Apple Silicon)",
-      url: downloads.macArm?.browser_download_url ?? RELEASES_URL,
-      size: downloads.macArm ? formatMB(downloads.macArm.size) : "GitHub Releases",
+      label: "直接下载 macOS 安装包 (Apple Silicon)",
+      file: manifest?.files.macArm,
     };
-  }, [platform, downloads]);
+  }, [platform, manifest]);
 
   const demoMatches = useMemo(() => {
     const q = demoQuery.trim().toLowerCase();
@@ -154,7 +163,7 @@ export default function App() {
             </div>
             <span className="font-bold tracking-tight text-base">闪找 FlashFind</span>
             <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-800 text-sky-300 font-mono">
-              {release?.tag_name ?? "v0.1.0"}
+              {manifest?.version ?? "v0.1.0"}
             </span>
           </div>
           <nav className="flex items-center gap-4 text-sm text-zinc-400">
@@ -164,21 +173,23 @@ export default function App() {
             <a href="#roles" className="hover:text-zinc-100 hidden sm:inline">
               三方提效
             </a>
-            <a href="#downloads" className="hover:text-zinc-100">
-              下载与更新
-            </a>
             <a
-              href={REPO_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800/90 text-zinc-100 hover:bg-zinc-700 text-xs font-medium"
+              href="#downloads"
+              className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 text-xs font-semibold"
             >
-              GitHub
-              <ExternalLink className="w-3.5 h-3.5" />
+              直接下载
             </a>
           </nav>
         </div>
       </header>
+
+      {/* Inline Toast */}
+      {downloadTip && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl bg-[#161b22] border border-sky-500/60 shadow-2xl text-xs text-zinc-100 flex items-center gap-2">
+          <Download className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>{downloadTip}</span>
+        </div>
+      )}
 
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-16 pb-20 px-5">
@@ -202,29 +213,35 @@ export default function App() {
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href={primaryDownload.url}
+              <button
+                onClick={() => triggerDirectDownload(primaryMeta.file, primaryMeta.label)}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 text-slate-950 font-semibold text-sm hover:bg-sky-400 transition-colors shadow-lg shadow-sky-500/20"
               >
-                <Download className="w-4 h-4" />
-                {primaryDownload.label}
-              </a>
+                {primaryMeta.file ? (
+                  <Download className="w-4 h-4" />
+                ) : (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+                {primaryMeta.file
+                  ? `${primaryMeta.label} (${formatMB(primaryMeta.file.size)})`
+                  : "首版安装包云端构建中..."}
+              </button>
               <a
                 href="#downloads"
                 className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-zinc-800/80 border border-zinc-700 text-zinc-200 text-sm hover:bg-zinc-800 transition-colors"
               >
-                全部平台版本 ({primaryDownload.size})
+                选择其它系统版本
               </a>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-400 pt-1">
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                100% 离线，无需大模型 Key，封闭 VDI 可用
+                本站直链下载，无需跳转 GitHub
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                支持 GitHub Releases 签名推送更新
+                100% 离线，封闭 VDI 可用 · 支持签名推送更新
               </span>
             </div>
           </div>
@@ -237,7 +254,9 @@ export default function App() {
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80" />
-                  <span className="ml-2 font-medium text-zinc-200">在线交互体验 · 试试输入 kp / 10.20 / 发票 / 502</span>
+                  <span className="ml-2 font-medium text-zinc-200">
+                    在线交互体验 · 试试输入 kp / 10.20 / 发票 / 502
+                  </span>
                 </div>
                 <span className="font-mono text-[11px] text-sky-400">1.4 ms</span>
               </div>
@@ -317,8 +336,8 @@ export default function App() {
               </div>
               <h3 className="text-base font-semibold">财务团队</h3>
               <ul className="text-xs text-zinc-400 space-y-2 leading-relaxed">
-                <li>• 公司开票抬头、税号、基本户、网银/电子税务局网址随敲随出（敲 `kp` 即出）</li>
-                <li>• 穿透 Excel 所有工作表与 PDF/发票拍照 OCR，哪怕文件名叫 `微信图片_xxx.pdf` 也能按金额和商户秒找</li>
+                <li>• 公司开票抬头、税号、基本户、网银/电子税务局网址随敲随出（敲 kp 即出）</li>
+                <li>• 穿透 Excel 所有工作表与 PDF/发票拍照 OCR，哪怕文件名叫微信图片也能按金额和商户秒找</li>
                 <li>• 数据全存本机 SQLite，零云端上传，严格守住财务数据安全红线</li>
               </ul>
             </div>
@@ -359,7 +378,7 @@ export default function App() {
             {
               icon: <CloudDownload className="w-5 h-5 text-indigo-400" />,
               title: "签名自动推送更新",
-              desc: "接入 GitHub Releases + Minisign 签名校验，发版后客户端静默检测、一键无感升级。",
+              desc: "内置 Minisign 签名校验，发版后客户端静默检测、一键无感升级。",
             },
           ].map((f) => (
             <div
@@ -374,60 +393,60 @@ export default function App() {
         </div>
       </section>
 
-      {/* Downloads & Release Notes */}
+      {/* Direct Downloads Section */}
       <section id="downloads" className="py-16 px-5 border-t border-zinc-800/80 bg-[#0c111a]">
         <div className="max-w-5xl mx-auto space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-bold">下载 闪找 FlashFind</h2>
+              <h2 className="text-2xl font-bold">本站直接下载 闪找 FlashFind</h2>
               <p className="text-xs text-zinc-400 mt-1">
-                当前最新版本：<span className="font-mono text-sky-300">{release?.tag_name ?? "v0.1.0（推送首个 Tag 后自动同步直链）"}</span>
+                当前版本：
+                <span className="font-mono text-sky-300 ml-1">
+                  {manifest?.version ?? "v0.1.0"}
+                </span>
+                {manifest?.ready ? (
+                  <span className="ml-2 text-emerald-400">● 直链安装包已就绪（点击直接下载）</span>
+                ) : (
+                  <span className="ml-2 text-amber-400">● 首版安装包正在云端自动构建，稍后刷新本页即可直链下载</span>
+                )}
               </p>
             </div>
-            <a
-              href={RELEASES_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-sky-400 hover:underline flex items-center gap-1"
-            >
-              在 GitHub Releases 查看全部历史版本
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <a
-              href={downloads.macArm?.browser_download_url ?? RELEASES_URL}
-              className="p-5 rounded-2xl bg-[#11161f] border border-zinc-800 hover:border-sky-500/60 transition-colors space-y-2"
-            >
-              <div className="text-sm font-semibold">macOS (Apple Silicon)</div>
-              <div className="text-xs text-zinc-400">M1 / M2 / M3 / M4 · .dmg 安装包</div>
-              <div className="text-xs text-sky-400 font-mono pt-1">
-                {downloads.macArm ? `下载 (${formatMB(downloads.macArm.size)}) →` : "前往 Releases 下载 →"}
-              </div>
-            </a>
-
-            <a
-              href={downloads.macIntel?.browser_download_url ?? RELEASES_URL}
-              className="p-5 rounded-2xl bg-[#11161f] border border-zinc-800 hover:border-sky-500/60 transition-colors space-y-2"
-            >
-              <div className="text-sm font-semibold">macOS (Intel)</div>
-              <div className="text-xs text-zinc-400">x86_64 · .dmg 安装包</div>
-              <div className="text-xs text-sky-400 font-mono pt-1">
-                {downloads.macIntel ? `下载 (${formatMB(downloads.macIntel.size)}) →` : "前往 Releases 下载 →"}
-              </div>
-            </a>
-
-            <a
-              href={downloads.winExe?.browser_download_url ?? RELEASES_URL}
-              className="p-5 rounded-2xl bg-[#11161f] border border-zinc-800 hover:border-sky-500/60 transition-colors space-y-2"
-            >
-              <div className="text-sm font-semibold">Windows (64位)</div>
-              <div className="text-xs text-zinc-400">Windows 10 / 11 · .exe / .msi 安装包</div>
-              <div className="text-xs text-sky-400 font-mono pt-1">
-                {downloads.winExe ? `下载 (${formatMB(downloads.winExe.size)}) →` : "前往 Releases 下载 →"}
-              </div>
-            </a>
+            {[
+              {
+                key: "macArm" as const,
+                title: "macOS (Apple Silicon)",
+                sub: "M1 / M2 / M3 / M4 · .dmg 安装包",
+                file: manifest?.files.macArm,
+              },
+              {
+                key: "macIntel" as const,
+                title: "macOS (Intel)",
+                sub: "x86_64 · .dmg 安装包",
+                file: manifest?.files.macIntel,
+              },
+              {
+                key: "winExe" as const,
+                title: "Windows (64位)",
+                sub: "Windows 10 / 11 · .exe / .msi 安装包",
+                file: manifest?.files.winExe,
+              },
+            ].map((card) => (
+              <button
+                key={card.key}
+                onClick={() => triggerDirectDownload(card.file, card.title)}
+                className="text-left p-5 rounded-2xl bg-[#11161f] border border-zinc-800 hover:border-sky-500/60 transition-colors space-y-2"
+              >
+                <div className="text-sm font-semibold">{card.title}</div>
+                <div className="text-xs text-zinc-400">{card.sub}</div>
+                <div className="text-xs text-sky-400 font-mono pt-1 flex items-center gap-1.5">
+                  <Download className="w-3.5 h-3.5" />
+                  {card.file ? `直接下载 (${formatMB(card.file.size)})` : "云端打包中，稍后可下载"}
+                </div>
+              </button>
+            ))}
           </div>
 
           <div className="p-5 rounded-2xl bg-[#11161f] border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
@@ -449,10 +468,7 @@ export default function App() {
       </section>
 
       <footer className="py-8 px-5 border-t border-zinc-800/80 text-center text-xs text-zinc-500">
-        闪找 FlashFind · Built with Rust + Tauri 2 + React · Hosted on{" "}
-        <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-zinc-300 hover:underline">
-          github.com/{REPO}
-        </a>
+        闪找 FlashFind · Built with Rust + Tauri 2 + React · {REPO}
       </footer>
     </div>
   );

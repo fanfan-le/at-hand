@@ -6,6 +6,9 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Release FlashFind (macOS & Windows + Auto-Update)"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +31,110 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Sync latest release installers for direct same-origin download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p website/public/downloads
+          node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const { execFileSync } = require("child_process");
+
+          const outDir = path.join("website", "public", "downloads");
+          const manifestPath = path.join(outDir, "manifest.json");
+
+          let release = null;
+          try {
+            const raw = execFileSync(
+              "gh",
+              ["api", "repos/${{ github.repository }}/releases/latest"],
+              { encoding: "utf8" }
+            );
+            release = JSON.parse(raw);
+          } catch (e) {
+            console.log("No published release yet, writing pending manifest.");
+            fs.writeFileSync(
+              manifestPath,
+              JSON.stringify(
+                {
+                  ready: false,
+                  version: "v0.1.0",
+                  publishedAt: null,
+                  notes: "",
+                  files: {},
+                },
+                null,
+                2
+              )
+            );
+            process.exit(0);
+          }
+
+          const assets = release.assets || [];
+          const pick = (fn) => assets.find(fn);
+
+          const macArm = pick(
+            (a) => a.name.endsWith(".dmg") && (a.name.includes("aarch64") || a.name.includes("arm64"))
+          );
+          const macIntel = pick(
+            (a) => a.name.endsWith(".dmg") && (a.name.includes("x64") || a.name.includes("x86_64"))
+          );
+          const winExe =
+            pick((a) => a.name.endsWith("-setup.exe")) ||
+            pick((a) => a.name.endsWith(".exe")) ||
+            pick((a) => a.name.endsWith(".msi"));
+
+          const targets = [
+            ["macArm", macArm],
+            ["macIntel", macIntel],
+            ["winExe", winExe],
+          ];
+
+          const files = {};
+          for (const [key, asset] of targets) {
+            if (!asset) continue;
+            console.log(`Downloading ${asset.name} (${asset.size} bytes)...`);
+            execFileSync(
+              "gh",
+              [
+                "release",
+                "download",
+                release.tag_name,
+                "--repo",
+                "${{ github.repository }}",
+                "--pattern",
+                asset.name,
+                "--dir",
+                outDir,
+                "--clobber",
+              ],
+              { stdio: "inherit" }
+            );
+            files[key] = {
+              name: asset.name,
+              size: asset.size,
+              path: `downloads/${asset.name}`,
+            };
+          }
+
+          fs.writeFileSync(
+            manifestPath,
+            JSON.stringify(
+              {
+                ready: Object.keys(files).length > 0,
+                version: release.tag_name,
+                publishedAt: release.published_at,
+                notes: release.body || "",
+                files,
+              },
+              null,
+              2
+            )
+          );
+          console.log("Generated downloads manifest:", Object.keys(files));
+          EOF
 
       - name: Install website dependencies
         working-directory: website
