@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { X, Pin } from "lucide-react";
-import type { QuickItem, QuickKind, RoleScope } from "../types";
+import type { QuickItem, QuickKind } from "../types";
 
 interface Props {
   initial?: QuickItem | null;
+  defaultKind: QuickKind;
   onClose: () => void;
   onSave: (item: QuickItem) => Promise<void>;
 }
@@ -16,21 +17,14 @@ const KIND_OPTIONS: { value: QuickKind; label: string; placeholder: string }[] =
   { value: "snippet", label: "话术 / 常用文本", placeholder: "输入高频回复话术、地址或说明片段..." },
 ];
 
-const ROLE_OPTIONS: { value: RoleScope; label: string }[] = [
-  { value: "all", label: "全员通用" },
-  { value: "rd", label: "研发" },
-  { value: "marketing", label: "市场" },
-  { value: "finance", label: "财务" },
-];
-
-export const QuickItemModal: React.FC<Props> = ({ initial, onClose, onSave }) => {
+export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose, onSave }) => {
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [kind, setKind] = useState<QuickKind>(initial?.kind ?? "ip");
+  const [kind, setKind] = useState<QuickKind>(initial?.kind ?? defaultKind);
   const [value, setValue] = useState(initial?.value ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
   const [tagsText, setTagsText] = useState(initial?.tags.join(", ") ?? "");
-  const [role, setRole] = useState<RoleScope>(initial?.role ?? "all");
   const [pinned, setPinned] = useState(initial?.pinned ?? false);
+  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const currentKindMeta = KIND_OPTIONS.find((k) => k.value === kind) ?? KIND_OPTIONS[0];
@@ -51,40 +45,48 @@ export const QuickItemModal: React.FC<Props> = ({ initial, onClose, onSave }) =>
         value: value.trim(),
         note: note.trim(),
         tags,
-        role,
+        role: initial?.role ?? "all",
         pinned,
         useCount: initial?.useCount ?? 0,
         updatedAt: initial?.updatedAt ?? 0,
       });
       onClose();
+    } catch (err) {
+      setError("保存失败 · " + String(err));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-[#161b22] border border-zinc-700/80 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-100">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="常用速查项"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4"
+    >
+      <div className="quick-modal w-full max-w-lg rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60">
+          <h2 className="text-sm font-semibold text-slate-950">
             {initial?.id ? "编辑常用速查项" : "新增常用速查项"}
           </h2>
           <button
+            aria-label="关闭编辑"
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+            className="p-1 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-200/65"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+          <div className="grid gap-3">
             <div>
-              <label className="block text-zinc-400 mb-1">分类类型</label>
+              <label className="block text-slate-600 mb-1">分类类型</label>
               <select
                 value={kind}
                 onChange={(e) => setKind(e.target.value as QuickKind)}
-                className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-2.5 py-2 text-zinc-100 focus:outline-none focus:border-sky-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
               >
                 {KIND_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -93,24 +95,10 @@ export const QuickItemModal: React.FC<Props> = ({ initial, onClose, onSave }) =>
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-zinc-400 mb-1">适用角色</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as RoleScope)}
-                className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-2.5 py-2 text-zinc-100 focus:outline-none focus:border-sky-500"
-              >
-                {ROLE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
           <div>
-            <label className="block text-zinc-400 mb-1">名称（支持拼音首字母秒搜）</label>
+            <label className="block text-slate-600 mb-1">名称（支持拼音首字母秒搜）</label>
             <input
               type="text"
               required
@@ -118,53 +106,62 @@ export const QuickItemModal: React.FC<Props> = ({ initial, onClose, onSave }) =>
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="例如：测试环境跳板机、公司开票信息、禅道入口..."
-              className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500"
+              className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
             />
           </div>
 
           <div>
-            <label className="block text-zinc-400 mb-1">内容值（回车即复制或直接打开）</label>
+            <label className="block text-slate-600 mb-1">
+              {kind === "invoice"
+                ? "开票资料（每行用「字段：内容」可单独复制）"
+                : "内容（回车复制或打开）"}
+            </label>
             <textarea
               required
               rows={3}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={currentKindMeta.placeholder}
-              className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-3 py-2 font-mono text-zinc-100 focus:outline-none focus:border-sky-500 resize-none"
+              className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 font-mono text-slate-950 focus:outline-none focus:border-blue-500 resize-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-zinc-400 mb-1">标签（逗号或空格分隔）</label>
+              <label className="block text-slate-600 mb-1">标签（逗号或空格分隔）</label>
               <input
                 type="text"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="内网, 测试, 开票"
-                className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
-              <label className="block text-zinc-400 mb-1">备注说明</label>
+              <label className="block text-slate-600 mb-1">备注说明</label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="补充用途说明（可选）"
-                className="w-full rounded-lg bg-[#0d1117] border border-zinc-700 px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+          {error && (
+            <p role="alert" className="text-rose-700">
+              {error}
+            </p>
+          )}
+          <div className="flex items-center justify-between pt-2 border-t border-slate-300/60">
             <button
               type="button"
               onClick={() => setPinned((p) => !p)}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
                 pinned
-                  ? "bg-amber-500/15 border-amber-500/50 text-amber-300"
-                  : "bg-[#0d1117] border-zinc-700 text-zinc-400 hover:text-zinc-200"
+                  ? "bg-amber-500/15 border-amber-500/50 text-amber-800"
+                  : "bg-white/85 border-slate-300 text-slate-600 hover:text-slate-800"
               }`}
             >
               <Pin className="w-3.5 h-3.5" />
@@ -174,14 +171,14 @@ export const QuickItemModal: React.FC<Props> = ({ initial, onClose, onSave }) =>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                className="px-3 py-1.5 rounded-lg bg-slate-200/65 text-slate-700 hover:bg-slate-200"
               >
                 取消
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="px-4 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-semibold hover:bg-sky-400 disabled:opacity-50"
+                disabled={saving || !title.trim() || !value.trim()}
+                className="px-4 py-1.5 rounded-lg primary-glass disabled:opacity-50"
               >
                 {saving ? "保存中..." : "保存"}
               </button>

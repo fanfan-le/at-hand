@@ -3,29 +3,73 @@ mod commands;
 mod db;
 mod extractor;
 mod indexer;
+mod layout;
 mod models;
 
 use commands::AppState;
 use db::Database;
 use indexer::IndexerState;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-fn toggle_window(app: &tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible {
-            let _ = win.hide();
-        } else {
-            let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
-            let _ = win.emit("flashfind:focus", ());
+struct IslandEnabled(AtomicBool);
+
+fn show_island(app: &tauri::AppHandle) {
+    if app.state::<IslandEnabled>().0.load(Ordering::Relaxed)
+        && !app
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_visible().unwrap_or(false))
+    {
+        if let Some(pill) = app.get_webview_window("island") {
+            let _ = layout::place_island(&pill);
+            let _ = pill.show();
         }
+    }
+}
+
+fn collapse(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if !win.is_visible().unwrap_or(false) {
+            return;
+        }
+        layout::remember(&win);
+        if win.hide().is_ok() {
+            let _ = win.emit("flashfind:rest", ());
+            show_island(app);
+        }
+    }
+}
+
+#[tauri::command]
+fn open_launcher(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if !win.is_visible().unwrap_or(false) {
+            let _ = layout::place(&win, None);
+        }
+        if win.show().is_err() {
+            return;
+        }
+        if let Some(pill) = app.get_webview_window("island") {
+            let _ = pill.hide();
+        }
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        let _ = win.emit("flashfind:focus", ());
+    }
+}
+
+fn toggle_window(app: &tauri::AppHandle) {
+    if app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false))
+    {
+        collapse(app);
+    } else {
+        open_launcher(app.clone());
     }
 }
 
@@ -49,6 +93,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(app_state)
+        .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
@@ -63,34 +108,71 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            show_island(app.handle());
             // Register Alt+Space (Option+Space on macOS) global summon shortcut
             let summon = Shortcut::new(Some(Modifiers::ALT), Code::Space);
             let _ = app.global_shortcut().register(summon);
 
             // Native system tray
-            let show_i = MenuItem::with_id(app, "show", "显示 / 隐藏 闪找 (Alt+Space)", true, None::<&str>)?;
-            let reindex_i = MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
-            let update_i = MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
+            let key = if cfg!(target_os = "macos") {
+                "Option"
+            } else {
+                "Alt"
+            };
+            let show_i = MenuItem::with_id(
+                app,
+                "show",
+                format!("显示 / 隐藏 闪找 ({key}+Space)"),
+                true,
+                None::<&str>,
+            )?;
+            let island_i =
+                MenuItem::with_id(app, "island", "显示 / 隐藏顶部胶囊", true, None::<&str>)?;
+            let reindex_i =
+                MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
+            let update_i =
+                MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出 闪找", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &reindex_i, &update_i, &quit_i])?;
+            let menu =
+                Menu::with_items(app, &[&show_i, &island_i, &reindex_i, &update_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("闪找 FlashFind — Alt+Space 呼出")
+                .show_menu_on_left_click(false)
+                .tooltip(format!("闪找 FlashFind — {key}+Space 呼出"))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => toggle_window(app),
+                    "island" => {
+                        if app
+                            .state::<IslandEnabled>()
+                            .0
+                            .fetch_xor(true, Ordering::Relaxed)
+                        {
+                            if let Some(pill) = app.get_webview_window("island") {
+                                let _ = pill.hide();
+                            }
+                        } else {
+                            show_island(app);
+                        }
+                    }
                     "reindex" => {
                         let state = app.state::<AppState>();
                         state.indexer.spawn_reindex(state.db.clone());
                     }
                     "check_update" => {
+                        open_launcher(app.clone());
                         if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
                             let _ = win.emit("flashfind:check-update", ());
                         }
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(false) {
+                                layout::remember(&win);
+                            }
+                        }
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -114,10 +196,16 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    collapse(window.app_handle());
+                } else {
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            open_launcher,
+            layout::resize_launcher,
             commands::search_all,
             commands::upsert_quick_item,
             commands::delete_quick_item,
@@ -130,6 +218,7 @@ pub fn run() {
             commands::get_stats,
             commands::get_default_watch_dirs,
             commands::copy_text,
+            commands::capture_region,
             commands::open_path,
             commands::reveal_in_folder,
             commands::deliver_to_vdi_dir,

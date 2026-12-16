@@ -20,13 +20,13 @@ pub fn search_all(
     state: State<'_, AppState>,
     query: String,
     scope: String,
-    role: Option<String>,
+    kind: Option<String>,
 ) -> Result<SearchResponse, String> {
     let start = Instant::now();
     let db = state.db.lock().map_err(|e| e.to_string())?;
 
     let quick_items = if scope == "all" || scope == "quick" {
-        db.search_quick_items(&query, role.as_deref())
+        db.search_quick_items(&query, kind.as_deref())
             .map_err(|e| e.to_string())?
     } else {
         Vec::new()
@@ -197,47 +197,82 @@ pub fn reveal_in_folder(path: String) -> Result<(), String> {
 
 /// Compliant one-way file delivery to an IT-approved VDI import folder (no policy bypass).
 #[tauri::command]
-pub fn deliver_to_vdi_dir(
+pub async fn deliver_to_vdi_dir(
     state: State<'_, AppState>,
     source_path: String,
+    expected_dir: String,
 ) -> Result<String, String> {
-    let target_dir = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
-        db.get_settings().vdi_drop_dir
-    };
-    if target_dir.trim().is_empty() {
-        return Err("请先在「设置」中配置合规的 VDI 单向导入目录".into());
+    let target = state
+        .db
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_settings()
+        .vdi_drop_dir;
+    if target.trim().is_empty() || target != expected_dir {
+        return Err("导入目录已变更，请重新核对目录".into());
     }
-    let src = Path::new(&source_path);
-    if !src.exists() {
-        return Err("源文件不存在".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        copy_to_inbox(Path::new(&source_path), Path::new(&target))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn copy_to_inbox(src: &Path, root: &Path) -> Result<String, String> {
+    if !src.is_file() {
+        return Err("请选择可读取的本地文件".into());
     }
-    let dst_root = Path::new(&target_dir);
-    std::fs::create_dir_all(dst_root).map_err(|e| format!("无法访问目标目录: {}", e))?;
-
-    let file_name = src
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| "文件名无效".to_string())?;
-
-    let mut dst = dst_root.join(file_name);
-    if dst.exists() {
-        let stem = src
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file");
-        let ext = src.extension().and_then(|s| s.to_str()).unwrap_or("");
-        let stamp = Local::now().format("%H%M%S");
-        let renamed = if ext.is_empty() {
-            format!("{}_{}", stem, stamp)
+    if !root.is_dir() {
+        return Err("导入目录不可用，请检查连接或重新选择".into());
+    }
+    let mut input = std::fs::File::open(src).map_err(|e| format!("无法打开文件：{e}"))?;
+    let name = src.file_name().ok_or("文件名无效")?;
+    let stem = src.file_stem().unwrap_or(name).to_string_lossy();
+    let ext = src
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    let stamp = Local::now().format("%H%M%S");
+    for n in 0..1000 {
+        let dst = if n == 0 {
+            root.join(name)
         } else {
-            format!("{}_{}.{}", stem, stamp, ext)
+            root.join(format!("{stem}_{stamp}_{n}{ext}"))
         };
-        dst = dst_root.join(renamed);
+        // Reserve a new file atomically, including when two sends land in the same second.
+        let mut out = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dst)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("无法写入导入目录：{e}")),
+        };
+        if let Err(e) = std::io::copy(&mut input, &mut out) {
+            drop(out);
+            let _ = std::fs::remove_file(&dst);
+            return Err(format!("投递失败：{e}"));
+        }
+        return Ok(dst.to_string_lossy().into_owned());
     }
+    Err("同名文件过多，请更改源文件名".into())
+}
 
-    std::fs::copy(src, &dst).map_err(|e| format!("投递复制失败: {}", e))?;
-    Ok(dst.to_string_lossy().to_string())
+#[test]
+fn vdi_never_overwrites_or_creates_missing_inbox() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let src = dir.join("报告.txt");
+    std::fs::write(&src, "原文").unwrap();
+    assert!(copy_to_inbox(&src, &dir.join("offline")).is_err());
+    assert!(copy_to_inbox(&dir, &dir).is_err());
+    let a = copy_to_inbox(&src, &dir).unwrap();
+    let b = copy_to_inbox(&src, &dir).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(std::fs::read_to_string(a).unwrap(), "原文");
+    assert_eq!(std::fs::read_to_string(src).unwrap(), "原文");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tauri::command]
@@ -260,7 +295,56 @@ pub fn clear_clipboard_history(state: State<'_, AppState>) -> Result<(), String>
 
 #[tauri::command]
 pub fn hide_main_window(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.hide();
+    crate::collapse(&app);
+}
+
+/// The OS owns the selection UI and clipboard. Never read image bytes into
+/// FlashFind or create screenshot files in the index.
+#[tauri::command]
+pub async fn capture_region(window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::layout::remember(&window);
+    window.hide().map_err(|e| e.to_string())?;
+    let _ = tauri::Emitter::emit(&window, "flashfind:rest", ());
+    #[cfg(target_os = "windows")]
+    let app = window.app_handle().clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        // Allow the compositor to finish hiding the launcher.
+        std::thread::sleep(std::time::Duration::from_millis(160));
+        #[cfg(target_os = "macos")]
+        {
+            // Escape may return a nonzero status. Don't claim a successful copy.
+            Command::new("/usr/sbin/screencapture")
+                .args(["-i", "-s", "-c", "-d"])
+                .status()
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use tauri_plugin_shell::ShellExt;
+            #[allow(deprecated)]
+            app.shell()
+                .open("ms-screenclip:", None)
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Err("当前系统不支持区域截图".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    if result.is_err() {
+        crate::open_launcher(window.app_handle().clone());
+    } else {
+        #[cfg(target_os = "windows")]
+        tauri::async_runtime::spawn_blocking(|| {
+            std::thread::sleep(std::time::Duration::from_millis(650))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        crate::show_island(window.app_handle());
     }
+    result
 }

@@ -1,5 +1,4 @@
 export type QuickKind = "ip" | "url" | "invoice" | "command" | "snippet";
-export type RoleScope = "all" | "rd" | "marketing" | "finance";
 export type SearchScope = "all" | "quick" | "files" | "clipboard";
 
 export interface QuickItem {
@@ -9,7 +8,7 @@ export interface QuickItem {
   value: string;
   note: string;
   tags: string[];
-  role: RoleScope;
+  role: string; // Preserve legacy tags when editing or exporting.
   pinned: boolean;
   useCount: number;
   updatedAt: number;

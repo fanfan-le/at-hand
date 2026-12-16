@@ -14,15 +14,34 @@
       {
         "label": "main",
         "title": "闪找 FlashFind",
-        "width": 880,
-        "height": 580,
-        "minWidth": 720,
-        "minHeight": 460,
+        "width": 552,
+        "height": 336,
+        "focus": false,
+        "transparent": true,
+        "visible": false,
+        "minWidth": 420,
+        "minHeight": 320,
         "center": true,
         "resizable": true,
         "decorations": false,
         "alwaysOnTop": false,
         "shadow": true
+      },
+      {
+        "label": "island",
+        "title": "闪找",
+        "width": 112,
+        "height": 32,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "acceptFirstMouse": true,
+        "skipTaskbar": true,
+        "alwaysOnTop": true,
+        "decorations": false,
+        "shadow": false,
+        "resizable": false,
+        "transparent": true
       }
     ],
     "security": {

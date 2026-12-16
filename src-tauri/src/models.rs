@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+fn legacy_role() -> String {
+    "all".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickItem {
@@ -10,7 +14,8 @@ pub struct QuickItem {
     pub value: String,
     pub note: String,
     pub tags: Vec<String>,
-    /// "all" | "rd" | "marketing" | "finance"
+    /// Legacy import/export field. Never used to filter search results.
+    #[serde(default = "legacy_role")]
     pub role: String,
     pub pinned: bool,
     pub use_count: i64,

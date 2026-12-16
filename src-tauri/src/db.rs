@@ -109,7 +109,7 @@ impl Database {
                 value: "10.20.12.13".into(),
                 note: "研发联调与内网域名解析常用 IP（回车秒复制）".into(),
                 tags: vec!["DNS".into(), "内网".into(), "研发".into()],
-                role: "rd".into(),
+                role: "all".into(),
                 pinned: true,
                 use_count: 5,
                 updated_at: now,
@@ -133,7 +133,7 @@ impl Database {
                 value: "名称：请替换为公司全称\n税号：91XXXXXXXXXXXXXXXX\n开户行：招商银行XX支行\n账号：6225XXXXXXXXXXXX".into(),
                 note: "财务/市场对外发开票信息，点右上角可一键改成自己公司抬头".into(),
                 tags: vec!["开票".into(), "税号".into(), "财务".into()],
-                role: "finance".into(),
+                role: "all".into(),
                 pinned: true,
                 use_count: 3,
                 updated_at: now,
@@ -145,7 +145,7 @@ impl Database {
                 value: "openssl s_client -connect 10.20.8.41:8443 -showcerts </dev/null 2>/dev/null | openssl x509 -noout -dates -subject".into(),
                 note: "研发快速检查网关/下游服务证书过期时间与域名".into(),
                 tags: vec!["openssl".into(), "证书".into(), "排查".into()],
-                role: "rd".into(),
+                role: "all".into(),
                 pinned: false,
                 use_count: 2,
                 updated_at: now,
@@ -157,7 +157,7 @@ impl Database {
                 value: "您好！已收到您的需求，我们支持纯本地离线化与信创全栈适配部署，详细配置报价单将在今日下班前发您确认。".into(),
                 note: "市场/售前高频客户响应模板，回车复制即用".into(),
                 tags: vec!["话术".into(), "售前".into(), "市场".into()],
-                role: "marketing".into(),
+                role: "all".into(),
                 pinned: false,
                 use_count: 2,
                 updated_at: now,
@@ -167,6 +167,21 @@ impl Database {
         for item in starter_items {
             self.upsert_quick_item(&item)?;
         }
+        Ok(())
+    }
+
+    pub fn layout(&self) -> Option<crate::layout::Layout> {
+        let json: String = self.conn.query_row(
+            "SELECT value_json FROM settings WHERE key = 'launcher_layout'", [], |row| row.get(0)
+        ).ok()?;
+        serde_json::from_str(&json).ok()
+    }
+
+    pub fn save_layout(&self, layout: crate::layout::Layout) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value_json) VALUES ('launcher_layout', ?1)",
+            [serde_json::json!(layout).to_string()],
+        )?;
         Ok(())
     }
 
@@ -291,21 +306,18 @@ impl Database {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    pub fn search_quick_items(&self, query: &str, role_filter: Option<&str>) -> Result<Vec<QuickItem>> {
+    pub fn search_quick_items(
+        &self,
+        query: &str,
+        kind_filter: Option<&str>,
+    ) -> Result<Vec<QuickItem>> {
         let all = self.list_all_quick_items()?;
         let q = query.trim().to_lowercase();
         let terms: Vec<&str> = q.split_whitespace().collect();
 
         let mut scored: Vec<(i64, QuickItem)> = all
             .into_iter()
-            .filter(|item| {
-                if let Some(rf) = role_filter {
-                    if rf != "all" && item.role != "all" && item.role != rf {
-                        return false;
-                    }
-                }
-                true
-            })
+            .filter(|item| kind_filter.is_none_or(|kind| item.kind == kind))
             .filter_map(|item| {
                 if terms.is_empty() {
                     let score = (if item.pinned { 1000 } else { 0 }) + item.use_count;
@@ -337,7 +349,7 @@ impl Database {
             })
             .collect();
 
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         Ok(scored.into_iter().take(40).map(|(_, it)| it).collect())
     }
 
@@ -737,4 +749,49 @@ fn make_snippet(content: &str, query: &str) -> String {
 
 fn take_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_preferences_do_not_overwrite_index_settings() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        let mut settings = db.get_settings();
+        settings.enable_clipboard = false;
+        db.save_settings(&settings).unwrap();
+        assert!(db.layout().is_none());
+        db.save_layout(crate::layout::Layout::default()).unwrap();
+        assert!(db.layout().is_some());
+        assert!(!db.get_settings().enable_clipboard);
+    }
+
+    #[test]
+    fn unified_search_includes_legacy_items_and_filters_before_limit() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        db.seed_defaults_if_empty().unwrap();
+        db.conn.execute("UPDATE quick_items SET role='finance' WHERE kind='invoice'", []).unwrap();
+        db.conn.execute("UPDATE quick_items SET role='rd' WHERE kind='ip'", []).unwrap();
+        let all = db.search_quick_items("", None).unwrap();
+        assert!(all.iter().any(|item| item.role == "finance"));
+        assert!(all.iter().any(|item| item.role == "rd"));
+        let mut common = db.search_quick_items("", Some("url")).unwrap().remove(0);
+        common.id.clear();
+        common.use_count = 100;
+        for _ in 0..45 {
+            db.upsert_quick_item(&common).unwrap();
+        }
+        let invoices = db.search_quick_items("", Some("invoice")).unwrap();
+        assert_eq!(invoices.len(), 1);
+        assert_eq!(db.search_quick_items("", None).unwrap().len(), 40);
+    }
 }

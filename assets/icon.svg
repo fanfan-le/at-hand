@@ -1,17 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="50%" stop-color="#1e293b"/>
-      <stop offset="100%" stop-color="#1d4ed8"/>
+    <linearGradient id="base" x1=".12" y1="0" x2=".62" y2="1">
+      <stop stop-color="#8bdcff"/>
+      <stop offset=".38" stop-color="#2287ff"/>
+      <stop offset=".72" stop-color="#1742db"/>
+      <stop offset="1" stop-color="#7e79ff"/>
     </linearGradient>
-    <linearGradient id="bolt" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#818cf8"/>
+    <linearGradient id="light" x2=".45" y2="1">
+      <stop stop-color="#fff" stop-opacity=".9"/>
+      <stop offset=".52" stop-color="#edfbff" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".62"/>
     </linearGradient>
+    <linearGradient id="beam" x1=".7" y1=".1" x2=".22" y2=".85">
+      <stop stop-color="white"/>
+      <stop offset=".57" stop-color="#d9faff"/>
+      <stop offset="1" stop-color="#82dcff"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="6" y="6" width="244" height="244" rx="58"/></clipPath>
   </defs>
-  <rect x="48" y="48" width="928" height="928" rx="220" fill="url(#bg)"/>
-  <circle cx="468" cy="468" r="245" fill="none" stroke="url(#bolt)" stroke-width="58"/>
-  <line x1="648" y1="648" x2="808" y2="808" stroke="url(#bolt)" stroke-width="72" stroke-linecap="round"/>
-  <polygon points="488,292 372,482 466,482 438,638 564,442 468,442" fill="#f8fafc"/>
+  <rect x="5" y="5" width="246" height="246" rx="59" fill="url(#base)"/>
+  <g clip-path="url(#tile)">
+    <path d="M-30 46Q160 224 271 58V-12H-30Z" fill="url(#light)" opacity=".55"/>
+    <path d="M-11 265C38 98 195 185 262 37V295Z" fill="url(#light)" opacity=".48"/>
+    <path d="M18 220C87 151 173 243 250 119V282H18Z" fill="#b8e6ff" opacity=".18"/>
+    <rect x="10" y="10" width="236" height="236" rx="55" fill="none" stroke="url(#light)" stroke-width="4"/>
+  </g>
+  <path d="M58 122 91 65Q96 56 108 56H211L189 91Q185 97 176 97H113L98 122ZM119 114H185L76 222Q72 225 74 219L98 159H57L72 134H107Z" fill="#193092" opacity=".28"/>
+  <path fill="white" d="M58 117 91 60Q96 51 108 51H211L189 86Q185 92 176 92H113L98 117Z"/>
+  <path fill="url(#beam)" stroke="white" stroke-width="1.6" d="M119 109H185L76 217Q72 220 74 214L98 154H57L72 129H107Z"/>
 </svg>

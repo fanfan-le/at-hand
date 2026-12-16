@@ -3,7 +3,7 @@ import type {
   AppSettings,
   IndexStats,
   QuickItem,
-  RoleScope,
+  QuickKind,
   SearchResponse,
   SearchScope,
 } from "./types";
@@ -16,10 +16,10 @@ const mockQuickItems: QuickItem[] = [
     id: "demo-1",
     title: "内网测试 DNS 服务器",
     kind: "ip",
-    value: "10.20.12.13",
+    value: "10.20.12.13:8080",
     note: "研发联调与内网域名解析常用 IP（回车秒复制）",
     tags: ["DNS", "内网", "研发"],
-    role: "rd",
+    role: "all",
     pinned: true,
     useCount: 8,
     updatedAt: Math.floor(Date.now() / 1000),
@@ -43,28 +43,52 @@ const mockQuickItems: QuickItem[] = [
     value: "名称：XX科技有限公司\n税号：91XXXXXXXXXXXXXXXX\n开户行：招商银行XX支行",
     note: "财务/市场高频开票信息，回车直接复制",
     tags: ["开票", "财务", "税号"],
-    role: "finance",
+    role: "all",
     pinned: true,
     useCount: 4,
     updatedAt: Math.floor(Date.now() / 1000),
   },
+  {
+    id: "demo-4",
+    title: "查看最近 100 行日志",
+    kind: "command",
+    value: "tail -n 100 app.log",
+    note: "快速检查应用日志",
+    tags: ["日志"],
+    role: "all",
+    pinned: false,
+    useCount: 2,
+    updatedAt: 0,
+  },
+  {
+    id: "demo-5",
+    title: "客户方案回复",
+    kind: "snippet",
+    value: "您好，已收到您的需求，今天下班前会发您详细报价。",
+    note: "发送前可按客户需求调整措辞",
+    tags: ["报价"],
+    role: "all",
+    pinned: false,
+    useCount: 2,
+    updatedAt: 0,
+  },
 ];
 
 export const api = {
-  async searchAll(
-    query: string,
-    scope: SearchScope,
-    role: RoleScope
-  ): Promise<SearchResponse> {
+  captureRegion() {
+    return invoke<void>("capture_region");
+  },
+  resizeLauncher(compact: boolean) {
+    return invoke<void>("resize_launcher", { compact });
+  },
+  async searchAll(query: string, scope: SearchScope, kind: QuickKind | "all"): Promise<SearchResponse> {
     if (!isTauriEnv()) {
       const q = query.trim().toLowerCase();
       return {
         quickItems: mockQuickItems.filter(
           (it) =>
-            (!q ||
-              it.title.toLowerCase().includes(q) ||
-              it.value.toLowerCase().includes(q)) &&
-            (role === "all" || it.role === "all" || it.role === role)
+            (kind === "all" || it.kind === kind) &&
+            (!q || it.title.toLowerCase().includes(q) || it.value.toLowerCase().includes(q)),
         ),
         files: [],
         clipboard: [],
@@ -74,17 +98,27 @@ export const api = {
     return invoke<SearchResponse>("search_all", {
       query,
       scope,
-      role: role === "all" ? null : role,
+      kind: kind === "all" ? null : kind,
     });
   },
 
   async upsertQuickItem(item: QuickItem): Promise<QuickItem> {
-    if (!isTauriEnv()) return item;
+    if (!isTauriEnv()) {
+      const saved = { ...item, id: item.id || crypto.randomUUID() };
+      const index = mockQuickItems.findIndex((it) => it.id === saved.id);
+      if (index < 0) mockQuickItems.unshift(saved);
+      else mockQuickItems[index] = saved;
+      return saved;
+    }
     return invoke<QuickItem>("upsert_quick_item", { item });
   },
 
   async deleteQuickItem(id: string): Promise<void> {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) {
+      const index = mockQuickItems.findIndex((it) => it.id === id);
+      if (index >= 0) mockQuickItems.splice(index, 1);
+      return;
+    }
     return invoke("delete_quick_item", { id });
   },
 
@@ -162,9 +196,9 @@ export const api = {
     return invoke("reveal_in_folder", { path });
   },
 
-  async deliverToVdiDir(sourcePath: string): Promise<string> {
+  async deliverToVdiDir(sourcePath: string, expectedDir: string): Promise<string> {
     if (!isTauriEnv()) return sourcePath;
-    return invoke<string>("deliver_to_vdi_dir", { sourcePath });
+    return invoke<string>("deliver_to_vdi_dir", { sourcePath, expectedDir });
   },
 
   async deleteClipboardEntry(id: string): Promise<void> {

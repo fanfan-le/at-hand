@@ -1,28 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
-  Zap,
-  Globe,
-  Server,
-  Receipt,
-  Terminal,
-  MessageSquareText,
-  FileText,
-  Clipboard,
+  Minimize2,
+  Maximize2,
+  ScanLine,
+  X,
+  CornerDownLeft,
+  ChevronLeft,
   Plus,
   Settings,
   RefreshCw,
   Copy,
-  ExternalLink,
   FolderOpen,
   Send,
-  Pin,
   Trash2,
   Pencil,
-  Sparkles,
   CloudDownload,
   Minus,
 } from "lucide-react";
+import { Island } from "./components/Island";
+import { VdiModal } from "./components/VdiModal";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -34,50 +32,15 @@ import type {
   IndexStats,
   QuickItem,
   QuickKind,
-  RoleScope,
   SearchResponse,
   SearchScope,
   UnifiedResult,
   UpdateState,
 } from "./types";
 
-const KIND_META: Record<
-  QuickKind,
-  { label: string; icon: React.ReactNode; badge: string }
-> = {
-  ip: {
-    label: "IP",
-    icon: <Server className="w-3.5 h-3.5 text-sky-400" />,
-    badge: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  },
-  url: {
-    label: "网址",
-    icon: <Globe className="w-3.5 h-3.5 text-indigo-400" />,
-    badge: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-  },
-  invoice: {
-    label: "开票",
-    icon: <Receipt className="w-3.5 h-3.5 text-amber-400" />,
-    badge: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  },
-  command: {
-    label: "命令",
-    icon: <Terminal className="w-3.5 h-3.5 text-emerald-400" />,
-    badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  },
-  snippet: {
-    label: "话术",
-    icon: <MessageSquareText className="w-3.5 h-3.5 text-fuchsia-400" />,
-    badge: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30",
-  },
-};
-
-const ROLE_LABELS: Record<RoleScope, string> = {
-  all: "全员",
-  rd: "研发",
-  marketing: "市场",
-  finance: "财务",
-};
+import logo from "../assets/icon.svg";
+import { ResultList } from "./components/ResultList";
+import { kindNames, invoiceFields, primaryLabel, scopes, modifier, summon } from "./launcher";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -90,14 +53,40 @@ function formatTime(ts: number): string {
   const d = new Date(ts * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
-    d.getHours()
+    d.getHours(),
   )}:${pad(d.getMinutes())}`;
 }
 
 export function App() {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
-  const [role, setRole] = useState<RoleScope>("all");
+  const [active, setActive] = useState(false);
+  const [vdi, setVdi] = useState<string | null>(null);
+  const [wide, setWide] = useState(false);
+  const vdiQuery = /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
+  const collapse = useCallback(() => {
+    if (isTauriEnv()) void api.hideWindow();
+    else setActive(false);
+  }, []);
+  const [filter, setFilter] = useState<QuickKind | "all">("all");
+  const [detail, setDetail] = useState(false);
+  const [smallScreen, setSmallScreen] = useState(() => window.innerWidth < 700);
+  const narrow = smallScreen || (!isTauriEnv() && !wide);
+  const [error, setError] = useState(false);
+  const request = useRef(0);
+  const [resolved, setResolved] = useState("");
+  const searchKey = JSON.stringify([query, scope, filter]);
+  const pending = searchKey !== resolved;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState("");
+  useEffect(() => {
+    const resize = () => {
+      setSmallScreen(window.innerWidth < 700);
+      if (window.innerWidth >= 700) setDetail(false);
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   const [results, setResults] = useState<SearchResponse>({
     quickItems: [],
     files: [],
@@ -115,9 +104,7 @@ export function App() {
     hideAfterCopy: true,
   });
   const [toast, setToast] = useState<string | null>(null);
-  const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(
-    undefined
-  );
+  const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateState>({
     checking: false,
@@ -125,6 +112,7 @@ export function App() {
   });
 
   const pendingUpdateRef = useRef<Update | null>(null);
+  const launcher = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const notify = useCallback((msg: string) => {
@@ -134,15 +122,56 @@ export function App() {
     }, 2400);
   }, []);
 
-  const refreshSearch = useCallback(async () => {
+  function closeDetail() {
+    setDetail(false);
+    inputRef.current?.focus();
+  }
+
+  function changeScope(next: SearchScope) {
+    setDraft(null);
+    setScope(next);
+    setFilter("all");
+    setSelectedIdx(0);
+    closeDetail();
+  }
+
+  async function capture() {
+    if (!isTauriEnv()) return notify("请在桌面客户端使用区域截图");
     try {
-      const res = await api.searchAll(query, scope, role);
-      setResults(res);
-      setSelectedIdx(0);
-    } catch (err) {
-      console.error(err);
+      await api.captureRegion();
+    } catch (e) {
+      notify("无法启动系统截图 · " + String(e));
     }
-  }, [query, scope, role]);
+  }
+
+  async function resize() {
+    if (!isTauriEnv()) {
+      setWide(narrow);
+      setDetail(false);
+      return;
+    }
+    try {
+      await api.resizeLauncher(!narrow);
+    } catch {
+      notify("窗口调整失败，可拖动边缘调整大小");
+    }
+  }
+
+  const refreshSearch = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const res = await api.searchAll(query, scope, filter);
+      if (id !== request.current) return;
+      setResolved(searchKey);
+      setResults(res);
+      setError(false);
+      setSelectedIdx(0);
+    } catch {
+      if (id !== request.current) return;
+      setResolved(searchKey);
+      setError(true);
+    }
+  }, [query, scope, filter, searchKey]);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -183,7 +212,7 @@ export function App() {
         });
       }
     },
-    [notify]
+    [notify],
   );
 
   const handleInstallUpdate = useCallback(async () => {
@@ -215,84 +244,185 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch(() => {});
-    refreshStats();
-    const timer = setInterval(refreshStats, 4000);
-    // Silent background update check shortly after launch
-    const updateTimer = setTimeout(() => {
-      handleCheckUpdate(true);
-    }, 3500);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(updateTimer);
-    };
-  }, [refreshStats, handleCheckUpdate]);
+    api
+      .getSettings()
+      .then(setSettings)
+      .catch(() => {});
+    const timer = setTimeout(() => handleCheckUpdate(true), 3500);
+    return () => clearTimeout(timer);
+  }, [handleCheckUpdate]);
 
   useEffect(() => {
+    if (!active) return;
+    refreshStats();
+    const timer = setInterval(refreshStats, 4000);
+    return () => clearInterval(timer);
+  }, [active, refreshStats]);
+
+  useEffect(() => {
+    ++request.current;
+    setToast(null);
+    if (!active || draft !== null) return;
+    setDetail(false);
+    setConfirmId("");
     const t = setTimeout(refreshSearch, 45);
     return () => clearTimeout(t);
-  }, [refreshSearch]);
+  }, [active, refreshSearch]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
-    const unlistenFocus = listen("flashfind:focus", () => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-      refreshSearch();
-    });
-    const unlistenUpdate = listen("flashfind:check-update", () => {
+    const focus = listen("flashfind:focus", () => setActive(true));
+    const rest = listen("flashfind:rest", () => setActive(false));
+    const update = listen("flashfind:check-update", () => {
       setShowSettings(true);
       handleCheckUpdate(false);
     });
+    getCurrentWindow().isVisible().then(setActive);
     return () => {
-      unlistenFocus.then((fn) => fn());
-      unlistenUpdate.then((fn) => fn());
+      for (const event of [focus, rest, update]) event.then((off) => off());
     };
-  }, [refreshSearch, handleCheckUpdate]);
+  }, [handleCheckUpdate]);
+
+  const modal = showSettings || editingQuick !== undefined || vdi !== null;
+  useEffect(() => {
+    if (!active || modal || draft !== null || updateState.downloading) return;
+    let composing = false;
+    let idle: number, blur: number;
+    const reset = () => {
+      clearTimeout(idle);
+      if (!composing) idle = window.setTimeout(collapse, 45000);
+    };
+    const onBlur = () => {
+      blur = window.setTimeout(() => {
+        if (!document.hasFocus()) collapse();
+      }, 180);
+    };
+    const events = ["keydown", "pointerdown", "pointermove", "wheel", "input"];
+    reset();
+    events.forEach((name) => window.addEventListener(name, reset));
+    const resume = () => {
+      composing = false;
+      reset();
+    };
+    window.addEventListener("compositionend", resume);
+    window.addEventListener("compositionstart", pause);
+    function pause() {
+      composing = true;
+      clearTimeout(idle);
+    }
+    window.addEventListener("blur", onBlur);
+    return () => {
+      clearTimeout(idle);
+      clearTimeout(blur);
+      events.forEach((name) => window.removeEventListener(name, reset));
+      window.removeEventListener("compositionstart", pause);
+      window.removeEventListener("compositionend", resume);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [active, modal, draft, collapse, updateState.downloading]);
 
   const unified: UnifiedResult[] = useMemo(() => {
     const list: UnifiedResult[] = [];
-    results.quickItems.forEach((item) => list.push({ type: "quick", item }));
-    results.files.forEach((item) => list.push({ type: "file", item }));
-    results.clipboard.forEach((item) => list.push({ type: "clipboard", item }));
+    if (error) return list;
+    const quick = results.quickItems.filter((item) => filter === "all" || item.kind === filter);
+
+    if (scope === "all" || scope === "quick")
+      quick.forEach((item) => list.push({ type: "quick", item }));
+    if (scope === "all" || scope === "files")
+      results.files.forEach((item) => list.push({ type: "file", item }));
+    if (scope === "all" || scope === "clipboard")
+      results.clipboard.forEach((item) => list.push({ type: "clipboard", item }));
     return list;
-  }, [results]);
+  }, [results, scope, filter, error]);
 
   const selected = unified[selectedIdx] ?? null;
+  const invoice =
+    selected?.type === "quick" && selected.item.kind === "invoice" ? selected.item.value : "";
+  const fields = invoiceFields(invoice);
+  const showOriginal =
+    !invoice || fields.length !== invoice.split(/\r?\n/).filter((line) => line.trim()).length;
+  const endpoint =
+    selected?.type === "quick" && selected.item.kind === "ip"
+      ? selected.item.value.match(/^([\w.-]+):(\d{1,5})$/)
+      : null;
+  useEffect(() => {
+    setConfirmId("");
+    setDraft(null);
+    document.getElementById("result-" + selectedIdx)?.scrollIntoView({ block: "nearest" });
+    if (!selected) setDetail(false);
+  }, [selected, selectedIdx]);
+
+  useEffect(() => {
+    if (launcher.current) launcher.current.inert = modal;
+    if (active && !modal && draft === null) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [active, modal]);
+
+  function openVdi() {
+    setVdi(selected?.type === "file" && !pending ? selected.item.path : "");
+  }
+
+  async function copyPart(value: string, label: string) {
+    try {
+      await api.copyText(value);
+      notify("已复制" + label);
+    } catch {
+      notify("复制失败，请重试");
+    }
+  }
 
   const executePrimary = useCallback(
     async (entry: UnifiedResult | null) => {
-      if (!entry) return;
-      if (entry.type === "quick") {
-        await api.recordQuickUse(entry.item.id);
-        if (entry.item.kind === "url") {
-          await api.openPath(entry.item.value);
-          notify(`已打开：${entry.item.title}`);
+      try {
+        if (!entry || pending) return;
+        if (entry.type === "quick") {
+          const text =
+            entry === selected && entry.item.kind === "snippet" && draft !== null
+              ? draft
+              : entry.item.value;
+          if (!text.trim()) return;
+          await api.recordQuickUse(entry.item.id);
+          if (entry.item.kind === "url") {
+            await api.openPath(entry.item.value);
+            notify(`已打开：${entry.item.title}`);
+          } else {
+            await api.copyText(text);
+            notify(`已复制：${entry.item.title}`);
+            if (settings.hideAfterCopy) {
+              collapse();
+            }
+          }
+          setDraft(null);
+          if (!settings.hideAfterCopy || entry.item.kind === "url") refreshSearch();
+        } else if (entry.type === "file") {
+          await api.openPath(entry.item.path);
+          notify(`已打开文件：${entry.item.name}`);
         } else {
-          await api.copyText(entry.item.value);
-          notify(`已复制：${entry.item.title}`);
+          await api.copyText(entry.item.content);
+          notify("已复制到剪贴板");
           if (settings.hideAfterCopy) {
-            setTimeout(() => api.hideWindow(), 180);
+            collapse();
           }
         }
-        refreshSearch();
-      } else if (entry.type === "file") {
-        await api.openPath(entry.item.path);
-        notify(`已打开文件：${entry.item.name}`);
-      } else {
-        await api.copyText(entry.item.content);
-        notify("已复制到剪贴板");
-        if (settings.hideAfterCopy) {
-          setTimeout(() => api.hideWindow(), 180);
-        }
+      } catch (e) {
+        notify("操作失败 · " + String(e));
       }
     },
-    [notify, refreshSearch, settings.hideAfterCopy]
+    [collapse, notify, refreshSearch, settings.hideAfterCopy, pending, draft, selected],
   );
 
   // Global keyboard navigation inside launcher
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (!isTauriEnv() && e.altKey && e.code === "Space" && !e.repeat) {
+        e.preventDefault();
+        setActive(!active);
+        return;
+      }
+      if (!active || vdi !== null) return;
       if (editingQuick !== undefined || showSettings) {
         if (e.key === "Escape") {
           setEditingQuick(undefined);
@@ -300,33 +430,63 @@ export function App() {
         }
         return;
       }
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelectedIdx((i) => Math.min(unified.length - 1, i + 1));
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelectedIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        executePrimary(selected);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        if (query) {
-          setQuery("");
-        } else {
-          api.hideWindow();
-        }
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        setEditingQuick(null);
-      } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
-        e.preventDefault();
-        setShowSettings(true);
+      if (e.target instanceof HTMLTextAreaElement) {
+        if (e.key === "Escape") inputRef.current?.focus();
+        return;
       }
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (e.key === "Escape") {
+        if (confirmId) {
+          setConfirmId("");
+          inputRef.current?.focus();
+        } else if (detail) closeDetail();
+        else if (query) {
+          setDraft(null);
+          setQuery("");
+        } else if (filter !== "all") changeScope("all");
+        else collapse();
+      } else if (mod && key === "n") setEditingQuick(null);
+      else if (mod && key === ",") setShowSettings(true);
+      else if (mod && key === "k") {
+        closeDetail();
+        inputRef.current?.select();
+      } else if (mod && e.shiftKey && e.code === "Digit1") capture();
+      else if (mod && key === "5") openVdi();
+      else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
+      else if (((mod && key === "enter") || key === "f1") && selected && narrow) {
+        if (detail) closeDetail();
+        else setDetail(true);
+      } else if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLSelectElement) return;
+      else if (key === "enter" && vdiQuery && !e.repeat && !selected) setVdi("");
+      else if (key === "arrowdown" || key === "arrowup") {
+        setSelectedIdx((i) =>
+          Math.max(0, Math.min(unified.length - 1, i + (key === "arrowdown" ? 1 : -1))),
+        );
+      } else if (key === "enter" && !e.repeat) executePrimary(selected);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editingQuick, showSettings, unified.length, selected, executePrimary, query]);
+  }, [
+    active,
+    vdi,
+    collapse,
+    vdiQuery,
+    selectedIdx,
+    pending,
+    editingQuick,
+    showSettings,
+    unified.length,
+    selected,
+    executePrimary,
+    query,
+    detail,
+    filter,
+    narrow,
+    confirmId,
+  ]);
 
   const handleSaveQuick = async (item: QuickItem) => {
     await api.upsertQuickItem(item);
@@ -336,572 +496,527 @@ export function App() {
   };
 
   const handleDeleteQuick = async (id: string) => {
-    await api.deleteQuickItem(id);
+    try {
+      await api.deleteQuickItem(id);
+    } catch (e) {
+      notify("删除失败 · " + String(e));
+      return;
+    }
     notify("已删除速查项");
     refreshSearch();
     refreshStats();
   };
 
-  const handleDeliverVdi = async (path: string) => {
-    try {
-      const dst = await api.deliverToVdiDir(path);
-      notify(`已合规投递至导入目录：${dst}`);
-    } catch (err) {
-      notify(String(err));
-    }
-  };
+  if (!active && !modal && draft === null)
+    return isTauriEnv() ? null : <Island onOpen={() => setActive(true)} />;
 
   return (
-    <div className="h-full w-full flex flex-col bg-[#0d1117] text-zinc-100 border border-zinc-800/90 overflow-hidden">
-      {/* Frameless Draggable Header */}
-      <header
-        data-tauri-drag-region
-        className="flex items-center justify-between px-3.5 py-2 bg-[#161b22] border-b border-zinc-800 shrink-0"
-      >
-        <div data-tauri-drag-region className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow">
-            <Zap className="w-3.5 h-3.5 text-slate-950 fill-slate-950" />
-          </div>
-          <span data-tauri-drag-region className="text-xs font-bold tracking-wide text-zinc-100">
-            闪找 FlashFind
-          </span>
-          <span className="text-[11px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono">
-            Rust · 离线速查
-          </span>
-        </div>
+    <>
+      {!active && !isTauriEnv() && <Island onOpen={() => setActive(true)} />}
+      <div hidden={!active} className="frame" data-wide={wide}>
+        <div ref={launcher} className="launcher" data-detail={detail && narrow}>
+          <header data-tauri-drag-region>
+            <div className="brand" data-tauri-drag-region title="拖动窗口">
+              <img src={logo} alt="闪找" draggable={false} />
+            </div>
+            <div className="searchbar glass-search">
+              <Search size={19} />
+              <input
+                ref={inputRef}
+                autoFocus
+                value={query}
+                onChange={(e) => {
+                  setDraft(null);
+                  setQuery(e.target.value);
+                }}
+                role="combobox"
+                aria-label="搜索"
+                aria-controls="results"
+                aria-expanded={!!selected}
+                aria-activedescendant={selected ? "result-" + selectedIdx : undefined}
+                placeholder={
+                  scope === "all"
+                    ? "搜索速查、文件、剪贴板"
+                    : scope === "quick"
+                      ? "搜索名称、内容、标签或拼音"
+                      : scope === "files"
+                        ? "搜文件名、文档正文或截图文字"
+                        : "搜索复制过的内容"
+                }
+              />
+              {query ? (
+                <button
+                  aria-label="清空搜索"
+                  onClick={() => {
+                    setDraft(null);
+                    setQuery("");
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              ) : (
+                <kbd>{modifier}K</kbd>
+              )}
+            </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Role Quick Filter */}
-          <div className="hidden sm:flex items-center bg-[#0d1117] rounded-lg p-0.5 border border-zinc-800 text-[11px]">
-            {(["all", "rd", "marketing", "finance"] as RoleScope[]).map((r) => (
+            <div className="tools">
               <button
-                key={r}
-                onClick={() => setRole(r)}
-                className={`px-2 py-0.5 rounded-md transition-colors ${
-                  role === r
-                    ? "bg-sky-500/20 text-sky-300 font-medium"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
+                className="capture"
+                onClick={capture}
+                title={`区域截图并复制 (${modifier}Shift+1)`}
+                aria-label="区域截图"
               >
-                {ROLE_LABELS[r]}
+                <ScanLine size={17} />
+                <span>截图</span>
               </button>
-            ))}
-          </div>
-
-          <button
-            onClick={() => setEditingQuick(null)}
-            title="新增常用 IP / 网址 / 开票 / 命令 (⌘/Ctrl+N)"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 text-xs font-semibold hover:bg-sky-400 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>新增速查</span>
-          </button>
-
-          <button
-            onClick={() => {
-              api.triggerReindex();
-              notify("正在后台增量刷新本地文件与截图索引...");
-              setTimeout(refreshStats, 400);
-            }}
-            title="立即刷新本地索引"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${stats?.indexing ? "animate-spin text-sky-400" : ""}`} />
-          </button>
-
-          {updateState.available && (
-            <button
-              onClick={() => setShowSettings(true)}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-medium"
-            >
-              <CloudDownload className="w-3.5 h-3.5" />
-              v{updateState.version}
-            </button>
-          )}
-
-          <button
-            onClick={() => setShowSettings(true)}
-            title="设置与自动更新 (⌘/Ctrl+,)"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
-          >
-            <Settings className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={() => api.hideWindow()}
-            title="隐藏到托盘 (Esc)"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* Hero Search Bar */}
-      <div className="px-4 pt-3 pb-2.5 border-b border-zinc-800/80 space-y-2.5 shrink-0">
-        <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#161b22] border border-zinc-700/80 focus-within:border-sky-500 transition-colors">
-          <Search className="w-4 h-4 text-sky-400 shrink-0" />
-          <input
-            ref={inputRef}
-            autoFocus
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜常用 IP / 网址 / 开票信息、本地 PDF/Excel/PPT/截图内容、或剪贴板历史（支持拼音如 kp、cd）..."
-            className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none select-text"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery("")}
-              className="text-xs text-zinc-400 hover:text-zinc-200 px-1.5"
-            >
-              清空
-            </button>
-          )}
-          <span className="text-[11px] font-mono text-zinc-500 shrink-0">
-            {results.elapsedMs} ms
-          </span>
-        </div>
-
-        {/* Scope Tabs */}
-        <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                ["all", `全部 (${unified.length})`],
-                ["quick", `常用速查 (${results.quickItems.length})`],
-                ["files", `本地文档/截图 (${results.files.length})`],
-                ["clipboard", `剪贴板 (${results.clipboard.length})`],
-              ] as [SearchScope, string][]
-            ).map(([key, label]) => (
+              <button
+                className="add"
+                onClick={() => setEditingQuick(null)}
+                title={`新增速查 (${modifier}N)`}
+                aria-label="新增速查"
+              >
+                <Plus size={16} />
+                <span>新增</span>
+              </button>
+              {updateState.available && (
+                <button onClick={() => setShowSettings(true)} title="有可用更新">
+                  <CloudDownload size={16} />
+                </button>
+              )}
+              {(isTauriEnv() || !smallScreen) && (
+                <button
+                  onClick={resize}
+                  title={narrow ? "展开双栏" : "切换到紧凑窗口"}
+                  aria-label="切换窗口大小"
+                >
+                  {narrow ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+                </button>
+              )}
+              <button
+                onClick={() => setShowSettings(true)}
+                title={`偏好设置 (${modifier},)`}
+                aria-label="偏好设置"
+              >
+                <Settings size={16} />
+              </button>
+              <button onClick={collapse} title="收起到顶部 (Esc)" aria-label="收起">
+                <Minus size={17} />
+              </button>
+            </div>
+          </header>
+          <nav aria-label="搜索范围">
+            {scopes.map(([key, label], i) => (
               <button
                 key={key}
-                onClick={() => setScope(key)}
-                className={`px-2.5 py-1 rounded-lg transition-colors ${
-                  scope === key
-                    ? "bg-zinc-800 text-zinc-100 font-medium border border-zinc-700"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50"
-                }`}
+                aria-pressed={scope === key}
+                title={modifier + (i + 1)}
+                onClick={() => changeScope(key)}
               >
                 {label}
+                {scope === key && <span>{unified.length}</span>}
               </button>
             ))}
-          </div>
-
-          {toast && (
-            <span className="text-emerald-400 font-medium truncate max-w-[300px]">
-              {toast}
-            </span>
+            <button className="vdi-entry" title={`VDI 单向投递 (${modifier}5)`} onClick={openVdi}>
+              <Send size={13} />
+              VDI 投递
+            </button>
+            {scope === "quick" ? (
+              <select
+                aria-label="速查类型"
+                value={filter}
+                onChange={(e) => {
+                  setDraft(null);
+                  setFilter(e.target.value as typeof filter);
+                  closeDetail();
+                }}
+              >
+                <option value="all">全部类型</option>
+                {Object.entries(kindNames).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <button
+                className="refresh"
+                title="刷新本地文件索引"
+                aria-label="刷新本地文件索引"
+                onClick={async () => {
+                  try {
+                    await api.triggerReindex();
+                    notify("正在刷新本地索引");
+                    refreshStats();
+                  } catch (e) {
+                    notify(String(e));
+                  }
+                }}
+              >
+                <RefreshCw size={13} className={stats?.indexing ? "animate-spin" : ""} />
+                <span>{stats?.indexing ? "索引中" : `${stats?.totalFiles ?? 0} 个文件`}</span>
+              </button>
+            )}
+          </nav>
+          {vdiQuery && selected && (
+            <button className="vdi-shortcut" onClick={() => setVdi("")}>
+              <Send size={14} />
+              VDI 投递 · 选择文件和导入目录 <kbd>{modifier}5</kbd>
+            </button>
           )}
-        </div>
-      </div>
-
-      {/* Main Split Pane */}
-      <div className="flex-1 min-h-0 grid grid-cols-12">
-        {/* Left Results List */}
-        <div className="col-span-7 border-r border-zinc-800/80 overflow-y-auto p-2 space-y-1">
-          {unified.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-zinc-500 space-y-2">
-              <Sparkles className="w-7 h-7 text-zinc-600" />
-              <div className="text-sm text-zinc-300 font-medium">没有找到匹配项</div>
-              <p className="text-xs max-w-xs leading-relaxed">
-                试试换个关键词或拼音首字母；也可以点右上角「新增速查」存入常用 IP、网址、开票信息，或在设置里添加企微/桌面目录建立本地全文索引。
-              </p>
-            </div>
-          ) : (
-            unified.map((entry, idx) => {
-              const active = idx === selectedIdx;
-              const baseClass = `w-full text-left px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
-                active
-                  ? "bg-sky-500/15 border border-sky-500/40"
-                  : "border border-transparent hover:bg-zinc-800/60"
-              }`;
-
-              if (entry.type === "quick") {
-                const meta = KIND_META[entry.item.kind] ?? KIND_META.snippet;
-                return (
-                  <div
-                    key={`q-${entry.item.id}`}
-                    onClick={() => setSelectedIdx(idx)}
-                    onDoubleClick={() => executePrimary(entry)}
-                    className={baseClass}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-[#161b22] border border-zinc-800 flex items-center justify-center shrink-0">
-                        {meta.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {entry.item.pinned && (
-                            <Pin className="w-3 h-3 text-amber-400 shrink-0" />
-                          )}
-                          <span className="text-xs font-semibold text-zinc-100 truncate">
-                            {entry.item.title}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-mono text-zinc-400 truncate mt-0.5">
-                          {entry.item.value.replace(/\n/g, " · ")}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${meta.badge}`}
-                    >
-                      {meta.label}
-                    </span>
-                  </div>
-                );
+          <main aria-busy={pending} className={selected ? "" : "no-result"}>
+            <ResultList
+              entries={unified}
+              index={selectedIdx}
+              select={(i) => {
+                setSelectedIdx(i);
+                inputRef.current?.focus();
+              }}
+              execute={executePrimary}
+              empty={
+                vdiQuery
+                  ? "将本地文件复制到授权导入目录"
+                  : error
+                    ? "暂时无法搜索"
+                    : query
+                      ? "没有匹配的结果"
+                      : scope === "files"
+                        ? "还没有索引文件"
+                        : scope === "clipboard"
+                          ? settings.enableClipboard
+                            ? "暂无剪贴板记录"
+                            : "剪贴板记录已关闭"
+                          : "还没有常用速查项"
               }
-
-              if (entry.type === "file") {
-                return (
-                  <div
-                    key={`f-${entry.item.id}`}
-                    onClick={() => setSelectedIdx(idx)}
-                    onDoubleClick={() => executePrimary(entry)}
-                    className={baseClass}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-[#161b22] border border-zinc-800 flex items-center justify-center shrink-0">
-                        <FileText className="w-3.5 h-3.5 text-cyan-400" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-semibold text-zinc-100 truncate">
-                            {entry.item.name}
-                          </span>
-                          {entry.item.ocrUsed && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-violet-500/20 text-violet-300 border border-violet-500/30 shrink-0">
-                              OCR
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                          {entry.item.snippet}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 shrink-0">
-                      {entry.item.ext}
-                    </span>
-                  </div>
-                );
+              resetLabel={
+                vdiQuery
+                  ? "打开 VDI 投递 ↵"
+                  : error
+                    ? "重新搜索"
+                    : query
+                      ? "清空搜索"
+                      : scope === "files" || scope === "clipboard"
+                        ? "打开偏好设置"
+                        : "新增速查"
               }
-
-              return (
-                <div
-                  key={`c-${entry.item.id}`}
-                  onClick={() => setSelectedIdx(idx)}
-                  onDoubleClick={() => executePrimary(entry)}
-                  className={baseClass}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-[#161b22] border border-zinc-800 flex items-center justify-center shrink-0">
-                      <Clipboard className="w-3.5 h-3.5 text-emerald-400" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {entry.item.pinned && (
-                          <Pin className="w-3 h-3 text-amber-400 shrink-0" />
-                        )}
-                        <span className="text-xs text-zinc-100 truncate">
-                          {entry.item.content.replace(/\n/g, " ")}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5">
-                        剪贴板 · {formatTime(entry.item.createdAt)}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 shrink-0">
-                    {entry.item.kind}
-                  </span>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Right Detail & Quick Actions Pane */}
-        <div className="col-span-5 bg-[#11161d] p-4 flex flex-col justify-between overflow-y-auto">
-          {!selected ? (
-            <div className="h-full flex items-center justify-center text-xs text-zinc-500">
-              选择左侧条目查看详情与快捷操作
-            </div>
-          ) : selected.type === "quick" ? (
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-zinc-100">
-                    {selected.item.title}
-                  </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">
-                    角色：{ROLE_LABELS[selected.item.role]} · 已用 {selected.item.useCount} 次
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => setEditingQuick(selected.item)}
-                    title="编辑"
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDeleteQuick(selected.item.id)}
-                    title="删除"
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-zinc-800"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#0d1117] border border-zinc-800 font-mono text-xs text-sky-300 whitespace-pre-wrap break-all select-text">
-                {selected.item.value}
-              </div>
-
-              {selected.item.note && (
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  {selected.item.note}
-                </p>
-              )}
-
-              {selected.item.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {selected.item.tags.map((t) => (
-                    <span
-                      key={t}
-                      className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300"
-                    >
-                      #{t}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="pt-2 space-y-2">
-                <button
-                  onClick={() => executePrimary(selected)}
-                  className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-semibold hover:bg-sky-400"
-                >
-                  {selected.item.kind === "url" ? (
-                    <>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      回车在浏览器打开
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      回车秒复制
-                    </>
-                  )}
+              reset={() => {
+                if (vdiQuery) setVdi("");
+                else if (error) refreshSearch();
+                else if (query) {
+                  setQuery("");
+                  changeScope("all");
+                } else if (scope === "files" || scope === "clipboard") setShowSettings(true);
+                else setEditingQuick(null);
+              }}
+            />
+            {selected && (
+              <aside key={selected.type + selected.item.id} className="detail">
+                <button className="back" onClick={closeDetail}>
+                  <ChevronLeft size={15} /> 返回结果
                 </button>
-                {selected.item.kind === "url" && (
-                  <button
-                    onClick={async () => {
-                      await api.copyText(selected.item.value);
-                      notify("已复制网址链接");
-                    }}
-                    className="w-full py-1.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700"
-                  >
-                    仅复制链接
+                {selected.type === "quick" ? (
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-950">{selected.item.title}</div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          已用 {selected.item.useCount} 次
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => setEditingQuick(selected.item)}
+                          title="编辑"
+                          className="p-1.5 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-200/65"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() =>
+                            confirmId === selected.item.id
+                              ? handleDeleteQuick(selected.item.id)
+                              : setConfirmId(selected.item.id)
+                          }
+                          title="删除"
+                          className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-slate-200/65"
+                        >
+                          {confirmId === selected.item.id ? (
+                            "确认删除"
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {selected.item.kind === "snippet" ? (
+                      <div className="space-y-2">
+                        <label className="text-xs text-slate-600" htmlFor="reply">
+                          临时改写，不修改原话术
+                        </label>
+                        <textarea
+                          id="reply"
+                          className="w-full bg-white/85 rounded-lg p-3 select-text"
+                          rows={4}
+                          value={draft ?? selected.item.value}
+                          onChange={(e) =>
+                            setDraft(e.target.value === selected.item.value ? null : e.target.value)
+                          }
+                        />
+                        {draft !== null && (
+                          <button className="field" onClick={() => setDraft(null)}>
+                            恢复原文
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      showOriginal && (
+                        <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 font-mono text-xs text-blue-800 whitespace-pre-wrap break-all select-text">
+                          {selected.item.value}
+                        </div>
+                      )
+                    )}
+                    {endpoint && (
+                      <div className="flex gap-2">
+                        <button className="field" onClick={() => copyPart(endpoint[1], "主机地址")}>
+                          <Copy size={13} /> 只复制主机
+                        </button>
+                        <button className="field" onClick={() => copyPart(endpoint[2], "端口")}>
+                          <Copy size={13} /> 只复制端口
+                        </button>
+                      </div>
+                    )}
+                    {fields.map((field, i) => (
+                      <button
+                        key={i}
+                        className="field"
+                        title={field.value}
+                        onClick={() => copyPart(field.value, field.name)}
+                      >
+                        <span>{field.name}</span>
+                        <strong>{field.value}</strong>
+                        <Copy size={13} />
+                      </button>
+                    ))}
+                    {selected.item.note && (
+                      <p className="text-xs text-slate-600 leading-relaxed">{selected.item.note}</p>
+                    )}
+
+                    {selected.item.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selected.item.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/65 text-slate-700"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {selected.item.kind === "url" && (
+                      <button className="field" onClick={() => copyPart(selected.item.value, "链接")}>
+                        <Copy size={14} /> 仅复制链接
+                      </button>
+                    )}
+                  </div>
+                ) : selected.type === "file" ? (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="text-sm font-semibold text-slate-950 break-all">
+                        {selected.item.name}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-1 font-mono break-all">
+                        {selected.item.path}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-600 mt-1">
+                        <span>{formatBytes(selected.item.size)}</span>
+                        <span>·</span>
+                        <span>{formatTime(selected.item.modifiedAt)}</span>
+                        {selected.item.ocrUsed && (
+                          <span className="text-violet-700">· 离线 OCR 提取</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 text-xs text-slate-700 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
+                      {selected.item.contentPreview || "（该文件暂未提取到纯文本内容）"}
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => api.revealInFolder(selected.item.path)}
+                          className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" />
+                          定位文件夹
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await copyPart(selected.item.path, "文件完整路径");
+                          }}
+                          className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          复制路径
+                        </button>
+                      </div>
+                      <button
+                        onClick={openVdi}
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-xs hover:bg-blue-100"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        VDI 投递
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-semibold text-slate-800">
+                        剪贴板历史 · {selected.item.kind}
+                      </div>
+                      <span className="text-[11px] text-slate-600">
+                        {formatTime(selected.item.createdAt)}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 font-mono text-xs text-slate-800 max-h-52 overflow-y-auto whitespace-pre-wrap break-all select-text">
+                      {selected.item.content}
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() =>
+                            setEditingQuick({
+                              id: "",
+                              title: selected.item.content.slice(0, 18),
+                              kind:
+                                selected.item.kind === "url"
+                                  ? "url"
+                                  : selected.item.kind === "ip"
+                                    ? "ip"
+                                    : selected.item.kind === "code"
+                                      ? "command"
+                                      : "snippet",
+                              value: selected.item.content,
+                              note: "来自剪贴板",
+                              tags: [],
+                              role: "all",
+                              pinned: false,
+                              useCount: 0,
+                              updatedAt: 0,
+                            })
+                          }
+                          className="py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                        >
+                          存为常用速查
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await api.togglePinClipboard(selected.item.id);
+                            refreshSearch();
+                          }}
+                          className="py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                        >
+                          {selected.item.pinned ? "取消置顶" : "置顶该条"}
+                        </button>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          await api.deleteClipboardEntry(selected.item.id);
+                          notify("已删除该条剪贴板记录");
+                          refreshSearch();
+                          refreshStats();
+                        }}
+                        className="w-full py-1.5 rounded-xl text-rose-700 hover:bg-rose-500/10 text-xs"
+                      >
+                        删除此条记录
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </aside>
+            )}
+          </main>
+          <footer>
+            <span>
+              <kbd>↑ ↓</kbd> 选择
+            </span>
+            <span className="legend">
+              <kbd>Esc</kbd> {query ? "清空" : "收起"}
+            </span>
+            <span className="legend">
+              <kbd>{summon}</kbd> 呼出
+            </span>
+            {selected && (
+              <>
+                {narrow && (
+                  <button className="preview" onClick={() => (detail ? closeDetail() : setDetail(true))}>
+                    {detail ? "返回列表" : "查看详情"} <kbd>{modifier}↵</kbd>
                   </button>
                 )}
-              </div>
-            </div>
-          ) : selected.type === "file" ? (
-            <div className="space-y-3">
-              <div>
-                <div className="text-sm font-semibold text-zinc-100 break-all">
-                  {selected.item.name}
-                </div>
-                <div className="text-[11px] text-zinc-400 mt-1 font-mono break-all">
-                  {selected.item.path}
-                </div>
-                <div className="flex items-center gap-2 text-[11px] text-zinc-500 mt-1">
-                  <span>{formatBytes(selected.item.size)}</span>
-                  <span>·</span>
-                  <span>{formatTime(selected.item.modifiedAt)}</span>
-                  {selected.item.ocrUsed && (
-                    <span className="text-violet-300">· 离线 OCR 提取</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#0d1117] border border-zinc-800 text-xs text-zinc-300 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
-                {selected.item.contentPreview || "（该文件暂未提取到纯文本内容）"}
-              </div>
-
-              <div className="space-y-2 pt-1">
                 <button
+                  className="action primary-glass"
+                  disabled={pending || draft?.trim() === ""}
                   onClick={() => executePrimary(selected)}
-                  className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-semibold hover:bg-sky-400"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  回车直接打开文件
+                  {draft !== null ? "复制改写内容" : primaryLabel(selected)} <CornerDownLeft size={14} />
                 </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => api.revealInFolder(selected.item.path)}
-                    className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    定位文件夹
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await api.copyText(selected.item.path);
-                      notify("已复制文件完整路径");
-                    }}
-                    className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    复制路径
-                  </button>
-                </div>
-                <button
-                  onClick={() => handleDeliverVdi(selected.item.path)}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs hover:bg-emerald-500/25"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  合规一键投递至 VDI 导入目录
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-semibold text-zinc-200">
-                  剪贴板历史 · {selected.item.kind}
-                </div>
-                <span className="text-[11px] text-zinc-500">
-                  {formatTime(selected.item.createdAt)}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#0d1117] border border-zinc-800 font-mono text-xs text-zinc-200 max-h-52 overflow-y-auto whitespace-pre-wrap break-all select-text">
-                {selected.item.content}
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <button
-                  onClick={() => executePrimary(selected)}
-                  className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-semibold hover:bg-sky-400"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  回车再次复制
-                </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() =>
-                      setEditingQuick({
-                        id: "",
-                        title: selected.item.content.slice(0, 18),
-                        kind:
-                          selected.item.kind === "url"
-                            ? "url"
-                            : selected.item.kind === "ip"
-                            ? "ip"
-                            : selected.item.kind === "code"
-                            ? "command"
-                            : "snippet",
-                        value: selected.item.content,
-                        note: "从剪贴板一键沉淀",
-                        tags: [],
-                        role: "all",
-                        pinned: false,
-                        useCount: 0,
-                        updatedAt: 0,
-                      })
-                    }
-                    className="py-1.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700"
-                  >
-                    存为常用速查
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await api.togglePinClipboard(selected.item.id);
-                      refreshSearch();
-                    }}
-                    className="py-1.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs hover:bg-zinc-700"
-                  >
-                    {selected.item.pinned ? "取消置顶" : "置顶该条"}
-                  </button>
-                </div>
-                <button
-                  onClick={async () => {
-                    await api.deleteClipboardEntry(selected.item.id);
-                    notify("已删除该条剪贴板记录");
-                    refreshSearch();
-                    refreshStats();
-                  }}
-                  className="w-full py-1.5 rounded-xl text-rose-400 hover:bg-rose-500/10 text-xs"
-                >
-                  删除此条记录
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Footer quick stats inside preview pane */}
-          <div className="pt-3 mt-3 border-t border-zinc-800/80 text-[11px] text-zinc-500 flex items-center justify-between">
-            <span>
-              已索引 {stats?.totalFiles ?? 0} 文档 · {stats?.totalQuickItems ?? 0} 速查 ·{" "}
-              {stats?.totalClipboard ?? 0} 剪贴板
-            </span>
-            {stats?.indexing && <span className="text-sky-400">索引扫描中...</span>}
+              </>
+            )}
+          </footer>
+        </div>
+        {toast && (
+          <div className="toast" role="status">
+            {toast}
           </div>
-        </div>
+        )}
+        {editingQuick !== undefined && (
+          <QuickItemModal
+            initial={editingQuick}
+            defaultKind={filter === "all" ? "ip" : filter}
+            onClose={() => setEditingQuick(undefined)}
+            onSave={handleSaveQuick}
+          />
+        )}
+
+        {vdi !== null && (
+          <VdiModal
+            source={vdi}
+            directory={settings.vdiDropDir}
+            onClose={() => setVdi(null)}
+            saveDirectory={async (path) => {
+              const next = { ...settings, vdiDropDir: path };
+              await api.saveSettings(next);
+              setSettings(next);
+            }}
+          />
+        )}
+        {showSettings && (
+          <SettingsModal
+            settings={settings}
+            stats={stats}
+            updateState={updateState}
+            onClose={() => setShowSettings(false)}
+            onSaveSettings={async (s) => {
+              await api.saveSettings(s);
+              setSettings(s);
+            }}
+            onCheckUpdate={() => handleCheckUpdate(false)}
+            onInstallUpdate={handleInstallUpdate}
+            onNotify={notify}
+            onImported={() => {
+              refreshSearch();
+              refreshStats();
+            }}
+          />
+        )}
       </div>
-
-      {/* Bottom Keyboard Legend Bar */}
-      <footer className="px-4 py-1.5 bg-[#161b22] border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400 shrink-0">
-        <div className="flex items-center gap-3">
-          <span>
-            <kbd className="px-1 py-0.5 rounded bg-zinc-800 text-zinc-200">↑↓</kbd> 选择
-          </span>
-          <span>
-            <kbd className="px-1 py-0.5 rounded bg-zinc-800 text-zinc-200">↵</kbd> 执行
-          </span>
-          <span>
-            <kbd className="px-1 py-0.5 rounded bg-zinc-800 text-zinc-200">⌘/Ctrl+N</kbd> 新增速查
-          </span>
-          <span>
-            <kbd className="px-1 py-0.5 rounded bg-zinc-800 text-zinc-200">Esc</kbd> 隐藏
-          </span>
-        </div>
-        <span className="font-mono text-zinc-500">v0.1.1 · Alt+Space 呼出</span>
-      </footer>
-
-      {editingQuick !== undefined && (
-        <QuickItemModal
-          initial={editingQuick}
-          onClose={() => setEditingQuick(undefined)}
-          onSave={handleSaveQuick}
-        />
-      )}
-
-      {showSettings && (
-        <SettingsModal
-          settings={settings}
-          stats={stats}
-          updateState={updateState}
-          onClose={() => setShowSettings(false)}
-          onSaveSettings={async (s) => {
-            await api.saveSettings(s);
-            setSettings(s);
-          }}
-          onCheckUpdate={() => handleCheckUpdate(false)}
-          onInstallUpdate={handleInstallUpdate}
-          onNotify={notify}
-          onImported={() => {
-            refreshSearch();
-            refreshStats();
-          }}
-        />
-      )}
-    </div>
+    </>
   );
 }
 
