@@ -124,7 +124,7 @@ pub fn run() {
             let show_i = MenuItem::with_id(
                 app,
                 "show",
-                format!("显示 / 隐藏 闪找 ({key}+Space)"),
+                format!("显示 / 隐藏 手边 ({key}+Space)"),
                 true,
                 None::<&str>,
             )?;
@@ -134,14 +134,14 @@ pub fn run() {
                 MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
             let update_i =
                 MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "退出 闪找", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出 手边", true, None::<&str>)?;
             let menu =
                 Menu::with_items(app, &[&show_i, &island_i, &reindex_i, &update_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .tooltip(format!("闪找 FlashFind — {key}+Space 呼出"))
+                .tooltip(format!("手边 · At Hand — {key}+Space 呼出"))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => toggle_window(app),
                     "island" => {

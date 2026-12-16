@@ -34,7 +34,6 @@ impl Database {
             conn,
         };
         db.init_schema()?;
-        db.seed_defaults_if_empty()?;
         Ok(db)
     }
 
@@ -84,90 +83,16 @@ impl Database {
                 created_at INTEGER NOT NULL
             );
 
+            CREATE INDEX IF NOT EXISTS quick_home ON quick_items(pinned DESC, use_count DESC, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS recent_files ON files(modified_at DESC);
+            CREATE INDEX IF NOT EXISTS recent_clipboard ON clipboard_history(pinned DESC, created_at DESC);
+
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL
             );
             ",
         )?;
-        Ok(())
-    }
-
-    fn seed_defaults_if_empty(&self) -> Result<()> {
-        let count: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM quick_items", [], |r| r.get(0))?;
-        if count > 0 {
-            return Ok(());
-        }
-
-        let now = Utc::now().timestamp();
-        let starter_items = vec![
-            QuickItem {
-                id: Uuid::new_v4().to_string(),
-                title: "内网测试 DNS 服务器".into(),
-                kind: "ip".into(),
-                value: "10.20.12.13".into(),
-                note: "研发联调与内网域名解析常用 IP（回车秒复制）".into(),
-                tags: vec!["DNS".into(), "内网".into(), "研发".into()],
-                role: "all".into(),
-                pinned: true,
-                use_count: 5,
-                updated_at: now,
-            },
-            QuickItem {
-                id: Uuid::new_v4().to_string(),
-                title: "AI Space 创新成果展".into(),
-                kind: "url".into(),
-                value: "https://aispace.oyknowledge.site/activity".into(),
-                note: "公司内部 AI 作品协作与参赛投稿入口（回车直接打开）".into(),
-                tags: vec!["AI".into(), "内网系统".into(), "比赛".into()],
-                role: "all".into(),
-                pinned: true,
-                use_count: 4,
-                updated_at: now,
-            },
-            QuickItem {
-                id: Uuid::new_v4().to_string(),
-                title: "公司标准开票信息模板".into(),
-                kind: "invoice".into(),
-                value: "名称：请替换为公司全称\n税号：91XXXXXXXXXXXXXXXX\n开户行：招商银行XX支行\n账号：6225XXXXXXXXXXXX".into(),
-                note: "财务/市场对外发开票信息，点右上角可一键改成自己公司抬头".into(),
-                tags: vec!["开票".into(), "税号".into(), "财务".into()],
-                role: "all".into(),
-                pinned: true,
-                use_count: 3,
-                updated_at: now,
-            },
-            QuickItem {
-                id: Uuid::new_v4().to_string(),
-                title: "排查 TLS 证书有效期命令".into(),
-                kind: "command".into(),
-                value: "openssl s_client -connect 10.20.8.41:8443 -showcerts </dev/null 2>/dev/null | openssl x509 -noout -dates -subject".into(),
-                note: "研发快速检查网关/下游服务证书过期时间与域名".into(),
-                tags: vec!["openssl".into(), "证书".into(), "排查".into()],
-                role: "all".into(),
-                pinned: false,
-                use_count: 2,
-                updated_at: now,
-            },
-            QuickItem {
-                id: Uuid::new_v4().to_string(),
-                title: "客户方案标准回复话术".into(),
-                kind: "snippet".into(),
-                value: "您好！已收到您的需求，我们支持纯本地离线化与信创全栈适配部署，详细配置报价单将在今日下班前发您确认。".into(),
-                note: "市场/售前高频客户响应模板，回车复制即用".into(),
-                tags: vec!["话术".into(), "售前".into(), "市场".into()],
-                role: "all".into(),
-                pinned: false,
-                use_count: 2,
-                updated_at: now,
-            },
-        ];
-
-        for item in starter_items {
-            self.upsert_quick_item(&item)?;
-        }
         Ok(())
     }
 
@@ -288,28 +213,29 @@ impl Database {
         Ok(())
     }
 
+    fn read_quick(r: &rusqlite::Row<'_>) -> Result<QuickItem> {
+        let tags_json: String = r.get(5)?;
+        Ok(QuickItem {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            kind: r.get(2)?,
+            value: r.get(3)?,
+            note: r.get(4)?,
+            tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+            role: r.get(6)?,
+            pinned: r.get::<_, i64>(7)? != 0,
+            use_count: r.get(8)?,
+            updated_at: r.get(9)?,
+        })
+    }
+
     pub fn list_all_quick_items(&self) -> Result<Vec<QuickItem>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, kind, value, note, tags_json, role, pinned, use_count, updated_at
-             FROM quick_items ORDER BY pinned DESC, use_count DESC, updated_at DESC",
+            "SELECT id,title,kind,value,note,tags_json,role,pinned,use_count,updated_at
+             FROM quick_items ORDER BY pinned DESC,use_count DESC,updated_at DESC",
         )?;
-        let rows = stmt.query_map([], |r| {
-            let tags_json: String = r.get(5)?;
-            let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
-            Ok(QuickItem {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                kind: r.get(2)?,
-                value: r.get(3)?,
-                note: r.get(4)?,
-                tags,
-                role: r.get(6)?,
-                pinned: r.get::<_, i64>(7)? != 0,
-                use_count: r.get(8)?,
-                updated_at: r.get(9)?,
-            })
-        })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        let rows = stmt.query_map([], Self::read_quick)?;
+        rows.collect()
     }
 
     pub fn search_quick_items(
@@ -317,51 +243,38 @@ impl Database {
         query: &str,
         kind_filter: Option<&str>,
     ) -> Result<Vec<QuickItem>> {
-        let all = self.list_all_quick_items()?;
         let q = query.trim().to_lowercase();
-        let terms: Vec<&str> = q.split_whitespace().collect();
-
-        let mut scored: Vec<(i64, QuickItem)> = all
-            .into_iter()
-            .filter(|item| kind_filter.is_none_or(|kind| item.kind == kind))
-            .filter_map(|item| {
-                if terms.is_empty() {
-                    let score = (if item.pinned { 1000 } else { 0 }) + item.use_count;
-                    return Some((score, item));
-                }
-                let hay = format!(
-                    "{} {} {} {} {} {}",
-                    item.title,
-                    item.value,
-                    item.note,
-                    item.tags.join(" "),
-                    item.kind,
-                    build_pinyin_key(&format!(
-                        "{} {} {}",
-                        item.title,
-                        item.note,
-                        item.tags.join(" ")
-                    ))
-                )
-                .to_lowercase();
-
-                if !terms.iter().all(|t| hay.contains(t)) {
-                    return None;
-                }
-                let mut score: i64 = (if item.pinned { 200 } else { 0 }) + item.use_count * 5;
-                let title_l = item.title.to_lowercase();
-                if title_l.contains(&q) {
-                    score += 500;
-                }
-                if item.value.to_lowercase().contains(&q) {
-                    score += 350;
-                }
-                Some((score, item))
-            })
-            .collect();
-
-        scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        Ok(scored.into_iter().take(40).map(|(_, it)| it).collect())
+        if q.is_empty() {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT id,title,kind,value,note,tags_json,role,pinned,use_count,updated_at
+                 FROM quick_items WHERE (?1 IS NULL OR kind=?1)
+                 ORDER BY pinned DESC,use_count DESC,updated_at DESC LIMIT 40",
+            )?;
+            let rows = stmt.query_map([kind_filter], Self::read_quick)?;
+            return rows.collect();
+        }
+        // Use the persisted transliteration and decode only the best 40 rows.
+        // Bind all user text, including punctuation and SQL wildcard characters.
+        let terms: Vec<_> = q.split_whitespace().collect();
+        let mut stmt=self.conn.prepare_cached(
+            "SELECT id,title,kind,value,note,tags_json,role,pinned,use_count,updated_at
+             FROM quick_items AS q
+             WHERE (?1 IS NULL OR kind=?1)
+               AND NOT EXISTS (
+                 SELECT 1 FROM json_each(?2) AS t
+                 WHERE instr(q.pinyin_key,t.value)=0 AND instr(lower(q.title),t.value)=0
+                   AND instr(lower(q.value),t.value)=0 AND instr(lower(q.note),t.value)=0
+                   AND instr(q.kind,t.value)=0 AND NOT EXISTS
+                      (SELECT 1 FROM json_each(q.tags_json) tag WHERE instr(lower(tag.value),t.value)>0)
+               )
+             ORDER BY (lower(title)=?3) DESC,
+                (500*(instr(lower(title),?3)>0)+350*(instr(lower(value),?3)>0)+
+                   200*pinned+5*min(use_count,50)) DESC,updated_at DESC LIMIT 40")?;
+        let rows = stmt.query_map(
+            params![kind_filter, serde_json::json!(terms).to_string(), q],
+            Self::read_quick,
+        )?;
+        rows.collect()
     }
 
     pub fn get_file_mtime(&self, path: &str) -> Option<i64> {
@@ -565,13 +478,21 @@ impl Database {
         Ok(())
     }
 
-    pub fn search_clipboard(&self, query: &str, limit: usize) -> Result<Vec<ClipboardEntry>> {
+    pub fn search_clipboard(
+        &self,
+        query: &str,
+        limit: usize,
+        recent_first: bool,
+    ) -> Result<Vec<ClipboardEntry>> {
         let q = query.trim();
         if q.is_empty() {
-            let mut stmt = self.conn.prepare(
+            let mut stmt = self.conn.prepare_cached(if recent_first {
                 "SELECT id, content, kind, pinned, created_at
-                 FROM clipboard_history ORDER BY pinned DESC, created_at DESC LIMIT ?1",
-            )?;
+                 FROM clipboard_history ORDER BY created_at DESC, rowid DESC LIMIT ?1"
+            } else {
+                "SELECT id, content, kind, pinned, created_at
+                 FROM clipboard_history ORDER BY pinned DESC, created_at DESC, rowid DESC LIMIT ?1"
+            })?;
             let rows = stmt.query_map(params![limit as i64], |r| {
                 Ok(ClipboardEntry {
                     id: r.get(0)?,
@@ -733,7 +654,9 @@ fn make_snippet(content: &str, query: &str) -> String {
         for term in &q_terms {
             if let Some(byte_pos) = lower.find(term) {
                 // Convert byte position safely to char index
-                let char_pos = content[..byte_pos.min(content.len())].chars().count();
+                // Lowercasing can change UTF-8 byte length. Never slice the original
+                // with a byte offset computed from its lowercased representation.
+                let char_pos = lower[..byte_pos].chars().count();
                 let start = char_pos.saturating_sub(36);
                 let excerpt: String = content.chars().skip(start).take(140).collect();
                 let prefix = if start > 0 { "..." } else { "" };
@@ -741,7 +664,7 @@ fn make_snippet(content: &str, query: &str) -> String {
             }
         }
     }
-    take_chars(&content.replace('\n', " "), 120)
+    take_chars(content, 120).replace('\n', " ")
 }
 
 fn take_chars(s: &str, n: usize) -> String {
@@ -751,6 +674,33 @@ fn take_chars(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_clipboard_precedes_older_pins_on_home_only() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        db.insert_clipboard("较早固定", "text").unwrap();
+        db.conn
+            .execute("UPDATE clipboard_history SET pinned=1,created_at=0", [])
+            .unwrap();
+        db.insert_clipboard("刚刚复制", "text").unwrap();
+        assert_eq!(
+            db.search_clipboard("", 1, true).unwrap()[0].content,
+            "刚刚复制"
+        );
+        assert_eq!(
+            db.search_clipboard("", 1, false).unwrap()[0].content,
+            "较早固定"
+        );
+    }
+
+    #[test]
+    fn snippet_handles_unicode_case_expansion() {
+        assert!(make_snippet("İ中文资料", "中").contains("资料"));
+    }
 
     #[test]
     fn formats_apply_to_all_search_paths_before_limit() {
@@ -808,7 +758,29 @@ mod tests {
             conn: Connection::open_in_memory().unwrap(),
         };
         db.init_schema().unwrap();
-        db.seed_defaults_if_empty().unwrap();
+        assert!(db.search_quick_items("", None).unwrap().is_empty());
+        for (kind, title) in [("ip", "测试环境"), ("invoice", "开票资料"), ("url", "网站")]
+        {
+            db.upsert_quick_item(&QuickItem {
+                id: kind.into(),
+                kind: kind.into(),
+                title: title.into(),
+                note: "备注".into(),
+                value: "value_1".into(),
+                role: "all".into(),
+                tags: vec!["团队".into()],
+                pinned: false,
+                use_count: 1,
+                updated_at: 0,
+            })
+            .unwrap();
+        }
+        assert_eq!(
+            db.search_quick_items("kpzl 团队", None).unwrap()[0].kind,
+            "invoice"
+        );
+        assert_eq!(db.search_quick_items("CESHI", None).unwrap()[0].kind, "ip");
+        assert!(db.search_quick_items("%", None).unwrap().is_empty());
         db.conn
             .execute(
                 "UPDATE quick_items SET role='finance' WHERE kind='invoice'",
@@ -830,5 +802,44 @@ mod tests {
         let invoices = db.search_quick_items("", Some("invoice")).unwrap();
         assert_eq!(invoices.len(), 1);
         assert_eq!(db.search_quick_items("", None).unwrap().len(), 40);
+    }
+
+    #[test]
+    #[ignore = "manual timing fixture, run with --ignored --nocapture"]
+    fn quick_search_benchmark() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        for n in 0..5000 {
+            db.upsert_quick_item(&QuickItem {
+                id: n.to_string(),
+                title: format!("项目交付资料 {n}"),
+                kind: "snippet".into(),
+                value: format!("本周计划和进度说明 {n}"),
+                note: "客户资料".into(),
+                tags: vec!["交付".into()],
+                role: "all".into(),
+                pinned: n % 25 == 0,
+                use_count: n % 10,
+                updated_at: 0,
+            })
+            .unwrap();
+        }
+        for query in ["", "xmjf", "资料 4917"] {
+            let mut samples = Vec::new();
+            for _ in 0..25 {
+                let start = std::time::Instant::now();
+                let result = db.search_quick_items(query, None).unwrap();
+                assert!(!result.is_empty());
+                samples.push(start.elapsed().as_micros());
+            }
+            samples.sort();
+            eprintln!(
+                "5000 items query={query:?} median={}us p95={}us",
+                samples[12], samples[23]
+            );
+        }
     }
 }

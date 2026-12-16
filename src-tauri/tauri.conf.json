@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FlashFind",
+  "productName": "手边",
   "version": "0.1.2",
   "identifier": "io.github.fanfanle.flashfind",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "闪找 FlashFind",
+        "title": "手边 · At Hand",
         "width": 552,
         "height": 336,
         "focus": false,
@@ -29,7 +29,7 @@
       },
       {
         "label": "island",
-        "title": "闪找",
+        "title": "手边",
         "width": 112,
         "height": 32,
         "visible": false,

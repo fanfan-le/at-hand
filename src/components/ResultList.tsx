@@ -1,33 +1,44 @@
 import {
   Clipboard,
   FileText,
+  FileSpreadsheet,
+  FileImage,
   Globe,
   MessageSquareText,
-  Pin,
+  Bookmark,
   Receipt,
   Server,
   Terminal,
   Search,
+  ArrowUpRight,
+  Copy,
+  NotebookPen,
+  type LucideIcon,
 } from "lucide-react";
 import type { UnifiedResult } from "../types";
+import { isMac, primaryLabel, relativeTime } from "../launcher";
 
 const kinds = {
-  ip: [Server, "IP"],
+  ip: [Server, "地址"],
   url: [Globe, "网址"],
   command: [Terminal, "命令"],
   invoice: [Receipt, "开票"],
-  snippet: [MessageSquareText, "话术"],
+  snippet: [MessageSquareText, "文本"],
 } as const;
 
-function describe(entry: UnifiedResult) {
+function describe(entry: UnifiedResult, searching: boolean) {
   if (entry.type === "file") {
-    const { name, snippet, path, ocrUsed, ext } = entry.item;
+    const { name, snippet, path, ocrUsed, ext, modifiedAt } = entry.item;
+    const image = ["png", "jpeg", "jpg", "webp", "bmp"].includes(ext);
+    const sheet = ["xls", "xlsx", "csv", "tsv", "ods"].includes(ext);
+    const folder = path.split(/[\\/]/).slice(-3, -1).filter(Boolean).join(" / ");
     return {
-      icon: FileText,
-      label: ocrUsed ? "OCR" : ext,
+      icon: sheet ? FileSpreadsheet : image ? FileImage : FileText,
+      label: ext.toUpperCase() + (ocrUsed ? " · OCR" : ""),
       title: name,
-      sub: snippet || path,
-      kind: "file",
+      sub:
+        searching && snippet ? snippet : [folder, relativeTime(modifiedAt)].filter(Boolean).join(" · "),
+      kind: sheet ? "sheet" : image ? "image" : ext === "pdf" ? "pdf" : "file",
       pinned: false,
     };
   }
@@ -37,14 +48,14 @@ function describe(entry: UnifiedResult) {
       icon: Clipboard,
       label: "剪贴板",
       title: content,
-      sub: new Date(createdAt * 1000).toLocaleString(),
+      sub: relativeTime(createdAt) + "复制",
       kind: "clip",
       pinned,
     };
   }
   const { title, kind, value, pinned } = entry.item;
   const [icon, label] = kinds[kind] ?? kinds.snippet;
-  return { icon, label, title, sub: value, kind, pinned };
+  return { icon, label, title, sub: value.split(/\r?\n/, 1)[0], kind, pinned };
 }
 
 interface Props {
@@ -55,21 +66,58 @@ interface Props {
   empty: string;
   reset: () => void;
   resetLabel: string;
+  pending: boolean;
+  searching: boolean;
+  home: boolean;
+  configure: () => void;
 }
 
-export function ResultList({ entries, index, select, execute, empty, reset, resetLabel }: Props) {
-  if (!entries.length)
+function Glyph({ kind, icon: Icon }: { kind: string; icon: LucideIcon }) {
+  return (
+    <span className={"type-icon " + kind}>
+      <Icon size={17} strokeWidth={1.9} />
+    </span>
+  );
+}
+
+export function ResultList({
+  entries,
+  index,
+  select,
+  execute,
+  empty,
+  reset,
+  resetLabel,
+  searching,
+  pending,
+  home,
+  configure,
+}: Props) {
+  if (!entries.length) {
+    if (pending)
+      return (
+        <div className="empty" role="status">
+          正在查找…
+        </div>
+      );
     return (
       <div className="empty">
-        <Search size={24} />
+        {home ? <Glyph kind="file" icon={NotebookPen} /> : <Search size={21} />}
         <strong>{empty}</strong>
-        <button onClick={reset}>{resetLabel}</button>
+        {home && <p>留下一句常用回复，或选一个经常用的文件夹。</p>}
+        <div className="flex gap-2">
+          <button onClick={reset}>{resetLabel}</button>
+          {home && <button onClick={configure}>选择文件夹</button>}
+        </div>
       </div>
     );
+  }
   return (
     <div className="results" role="listbox" id="results" aria-label="搜索结果">
       {entries.map((entry, i) => {
-        const { icon: Icon, label, title, sub, kind, pinned } = describe(entry);
+        const { icon, label, title, sub, kind, pinned } = describe(entry, searching);
+        const hotkey = i < 9 ? (isMac ? "⌥" : "Alt+") + (i + 1) : "";
+        const open = entry.type === "file" || (entry.type === "quick" && entry.item.kind === "url");
         return (
           <div
             key={entry.type + entry.item.id}
@@ -77,21 +125,40 @@ export function ResultList({ entries, index, select, execute, empty, reset, rese
             role="option"
             aria-selected={i === index}
             className="result"
+            aria-keyshortcuts={i < 9 ? "Alt+" + (i + 1) : undefined}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => select(i)}
             onDoubleClick={() => execute(entry)}
           >
-            <span className={"type-icon " + kind}>
-              <Icon size={17} />
-            </span>
-            <div className="min-w-0 flex-1">
+            <Glyph kind={kind} icon={icon} />
+            <div className="row-copy min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <strong className="truncate">{title}</strong>
-                {pinned && <Pin size={11} className="shrink-0 text-amber-800" aria-label="已置顶" />}
+                <strong className="truncate">{title.slice(0, 210)}</strong>
+                {pinned && (
+                  <Bookmark
+                    size={12}
+                    className="shrink-0 text-blue-600"
+                    fill="currentColor"
+                    aria-label="已置顶"
+                  />
+                )}
               </div>
-              <div className="truncate subtitle">{sub}</div>
+              <div className="truncate subtitle">{sub.slice(0, 210)}</div>
             </div>
             <span className="kind-label">{label}</span>
+            <span
+              className="row-action"
+              aria-hidden="true"
+              title={[primaryLabel(entry), hotkey].filter(Boolean).join(" · ")}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (e.detail <= 1) execute(entry);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <small>{hotkey}</small>
+              {open ? <ArrowUpRight size={15} /> : <Copy size={14} />}
+            </span>
           </div>
         );
       })}

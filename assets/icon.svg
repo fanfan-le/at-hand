@@ -1,31 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>手边 · At Hand</title>
   <defs>
-    <linearGradient id="base" x1=".12" y1="0" x2=".62" y2="1">
-      <stop stop-color="#8bdcff"/>
-      <stop offset=".38" stop-color="#2287ff"/>
-      <stop offset=".72" stop-color="#1742db"/>
-      <stop offset="1" stop-color="#7e79ff"/>
+    <linearGradient id="tile" x2=".38" y2="1">
+      <stop stop-color="#69cfff"/><stop offset=".43" stop-color="#2681ff"/><stop offset="1" stop-color="#1749d4"/>
     </linearGradient>
-    <linearGradient id="light" x2=".45" y2="1">
-      <stop stop-color="#fff" stop-opacity=".9"/>
-      <stop offset=".52" stop-color="#edfbff" stop-opacity=".15"/>
-      <stop offset="1" stop-color="#fff" stop-opacity=".62"/>
+    <linearGradient id="leaf" x2=".9" y2=".55">
+      <stop stop-color="#fdfefe"/><stop offset=".78" stop-color="#f1f7ff"/><stop offset="1" stop-color="#c7e3ff"/>
     </linearGradient>
-    <linearGradient id="beam" x1=".7" y1=".1" x2=".22" y2=".85">
-      <stop stop-color="white"/>
-      <stop offset=".57" stop-color="#d9faff"/>
-      <stop offset="1" stop-color="#82dcff"/>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".83"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/>
     </linearGradient>
-    <clipPath id="tile"><rect x="6" y="6" width="244" height="244" rx="58"/></clipPath>
+    <linearGradient id="flag" x2=".2" y2="1">
+      <stop stop-color="#ffad36"/><stop offset=".38" stop-color="#ffd878"/><stop offset="1" stop-color="#ffb038"/>
+    </linearGradient>
   </defs>
-  <rect x="5" y="5" width="246" height="246" rx="59" fill="url(#base)"/>
-  <g clip-path="url(#tile)">
-    <path d="M-30 46Q160 224 271 58V-12H-30Z" fill="url(#light)" opacity=".55"/>
-    <path d="M-11 265C38 98 195 185 262 37V295Z" fill="url(#light)" opacity=".48"/>
-    <path d="M18 220C87 151 173 243 250 119V282H18Z" fill="#b8e6ff" opacity=".18"/>
-    <rect x="10" y="10" width="236" height="236" rx="55" fill="none" stroke="url(#light)" stroke-width="4"/>
+  <rect x="5" y="5" width="246" height="246" rx="58" fill="url(#tile)"/>
+  <rect x="7" y="7" width="242" height="242" rx="56" fill="none" stroke="url(#edge)" stroke-width="3"/>
+  <g transform="rotate(-10 128 128)">
+    <path fill="#173799" opacity=".4" d="M65 53H183Q198 53 198 68V201Q198 217 182 217H77Q55 217 55 196V65Q55 53 65 53Z"/>
+    <rect x="55" y="42" width="143" height="165" rx="16" fill="url(#leaf)"/>
+    <path d="M79 43V206" stroke="#b4d9ff" stroke-width="4"/>
+    <path d="M93 43H135V130L114 113L93 130Z" fill="#6494d7" opacity=".28"/>
+    <path d="M92 42H132V123L112 107L92 123Z" fill="url(#flag)"/>
   </g>
-  <path d="M58 122 91 65Q96 56 108 56H211L189 91Q185 97 176 97H113L98 122ZM119 114H185L76 222Q72 225 74 219L98 159H57L72 134H107Z" fill="#193092" opacity=".28"/>
-  <path fill="white" d="M58 117 91 60Q96 51 108 51H211L189 86Q185 92 176 92H113L98 117Z"/>
-  <path fill="url(#beam)" stroke="white" stroke-width="1.6" d="M119 109H185L76 217Q72 220 74 214L98 154H57L72 129H107Z"/>
+  <path d="M31 143C38 140 53 140 66 143C92 150 128 152 162 139L222 115V183Q222 224 180 224H76Q34 224 31 183Z" fill="#1351d9" opacity=".18"/>
+  <path d="M25 159Q25 142 42 147C92 162 145 158 204 130Q231 117 231 142V182Q231 232 179 232H78Q25 232 25 182Z" fill="#84d7ff" fill-opacity=".38" stroke="url(#edge)" stroke-width="3"/>
+  <path d="M25 158Q25 142 42 147C92 162 145 158 204 130Q231 117 231 142" stroke="#fff" stroke-width="4" stroke-opacity=".9" fill="none"/>
 </svg>

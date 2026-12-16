@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Search,
+  Bookmark,
   Minimize2,
   Maximize2,
   ScanLine,
@@ -40,7 +40,15 @@ import type {
 
 import logo from "../assets/icon.svg";
 import { ResultList } from "./components/ResultList";
-import { kindNames, invoiceFields, primaryLabel, scopes, modifier, summon } from "./launcher";
+import {
+  arrangeResults,
+  kindNames,
+  invoiceFields,
+  primaryLabel,
+  scopes,
+  modifier,
+  summon,
+} from "./launcher";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -269,17 +277,31 @@ export function App() {
   useEffect(() => {
     if (!active) return;
     refreshStats();
-    const timer = setInterval(refreshStats, 4000);
-    return () => clearInterval(timer);
   }, [active, refreshStats]);
+
+  // Poll only while indexing. Refresh an empty view as its first hits arrive,
+  // but do not change a selection out from under someone browsing results.
+  useEffect(() => {
+    if (!active || !stats?.indexing) return;
+    const timer = setTimeout(refreshStats, 1500);
+    return () => clearTimeout(timer);
+  }, [active, stats, refreshStats]);
 
   useEffect(() => {
     ++request.current;
     setToast(null);
-    if (!active || draft !== null) return;
+    if (!active) {
+      if (draft === null) {
+        setResolved("");
+        setResults({ quickItems: [], files: [], clipboard: [], elapsedMs: 0 });
+        setSelectedIdx(0);
+      }
+      return;
+    }
+    if (draft !== null) return;
     setDetail(false);
     setConfirmId("");
-    const t = setTimeout(refreshSearch, 45);
+    const t = setTimeout(refreshSearch, query ? 32 : 0);
     return () => clearTimeout(t);
   }, [active, refreshSearch]);
 
@@ -359,20 +381,31 @@ export function App() {
     };
   }, [active, modal, draft, collapse, updateState.downloading]);
 
-  const unified: UnifiedResult[] = useMemo(() => {
-    const list: UnifiedResult[] = [];
-    if (error) return list;
-    const quick = results.quickItems.filter((item) => filter === "all" || item.kind === filter);
-
-    if (scope === "all" || scope === "quick")
-      quick.forEach((item) => list.push({ type: "quick", item }));
-    if (scope === "all" || scope === "files")
-      results.files.forEach((item) => list.push({ type: "file", item }));
-    if (scope === "all" || scope === "clipboard")
-      results.clipboard.forEach((item) => list.push({ type: "clipboard", item }));
-    return list;
-  }, [results, scope, filter, error]);
-
+  const unified = useMemo(
+    () => (error ? [] : arrangeResults(results, scope, query, settings.enableClipboard)),
+    [results, scope, query, settings.enableClipboard, error],
+  );
+  const lastIndex = useRef<IndexStats | null>(null);
+  useEffect(() => {
+    const previous = lastIndex.current;
+    lastIndex.current = stats;
+    if (
+      !active ||
+      !stats ||
+      !previous ||
+      pending ||
+      modal ||
+      draft !== null ||
+      (scope !== "files" && scope !== "all")
+    )
+      return;
+    if (
+      (previous.indexing && !stats.indexing && selectedIdx === 0 && !detail) ||
+      (!unified.length && stats.totalFiles > previous.totalFiles)
+    )
+      void refreshSearch();
+  }, [active, stats, pending, modal, draft, scope, selectedIdx, detail, unified.length, refreshSearch]);
+  const home = scope === "all" && !query.trim() && !error;
   const selected = unified[selectedIdx] ?? null;
   const invoice =
     selected?.type === "quick" && selected.item.kind === "invoice" ? selected.item.value : "";
@@ -421,7 +454,7 @@ export function App() {
               ? draft
               : entry.item.value;
           if (!text.trim()) return;
-          await api.recordQuickUse(entry.item.id);
+
           if (entry.item.kind === "url") {
             await api.openPath(entry.item.value);
             notify(`已打开：${entry.item.title}`);
@@ -433,8 +466,11 @@ export function App() {
             }
           }
           setDraft(null);
+          // Usage accounting must not block copying or opening a link.
+          await api.recordQuickUse(entry.item.id).catch(() => {});
           if (!settings.hideAfterCopy || entry.item.kind === "url") refreshSearch();
         } else if (entry.type === "file") {
+          if (!isTauriEnv()) return notify("演示文件只用于预览");
           await api.openPath(entry.item.path);
           notify(`已打开文件：${entry.item.name}`);
         } else {
@@ -450,6 +486,46 @@ export function App() {
     },
     [collapse, notify, refreshSearch, settings.hideAfterCopy, pending, draft, selected],
   );
+
+  const secondary = useCallback(async () => {
+    if (!selected || pending) return;
+    if (selected.type === "clipboard") {
+      const clip = selected.item;
+      setEditingQuick({
+        id: "",
+        title: clip.content.split(/\r?\n/, 1)[0].slice(0, 24),
+        kind: clip.kind === "code" ? "command" : clip.kind === "text" ? "snippet" : clip.kind,
+        value: clip.content,
+        note: "来自剪贴板",
+        tags: [],
+        role: "all",
+        pinned: true,
+        useCount: 0,
+        updatedAt: 0,
+      });
+      return;
+    }
+    try {
+      if (selected.type === "file") {
+        if (!isTauriEnv()) return notify("演示文件只用于预览");
+        await api.revealInFolder(selected.item.path);
+        return;
+      }
+      await api.upsertQuickItem({ ...selected.item, pinned: !selected.item.pinned });
+      notify(selected.item.pinned ? "已取消置顶" : "已置顶到常用");
+      refreshSearch();
+    } catch (e) {
+      notify("操作失败 · " + String(e));
+    }
+  }, [selected, pending, refreshSearch, notify]);
+  const secondaryLabel =
+    selected?.type === "file"
+      ? "定位文件"
+      : selected?.type === "clipboard"
+        ? "存为常用"
+        : selected?.item.pinned
+          ? "取消置顶"
+          : "置顶";
 
   // Global keyboard navigation inside launcher
   useEffect(() => {
@@ -493,7 +569,20 @@ export function App() {
         inputRef.current?.select();
       } else if (mod && e.shiftKey && e.code === "Digit1") capture();
       else if (mod && key === "5") openVdi();
-      else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
+      else if (mod && key === "d") {
+        if (!e.repeat) void secondary();
+      } else if (
+        e.altKey &&
+        !mod &&
+        !e.shiftKey &&
+        /^Digit[1-9]$/.test(e.code) &&
+        !detail &&
+        !(e.target instanceof HTMLSelectElement)
+      ) {
+        const item = unified[Number(e.code.slice(-1)) - 1];
+        if (!item) return;
+        if (!e.repeat) void executePrimary(item);
+      } else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
       else if (((mod && key === "enter") || key === "f1") && selected && narrow) {
         if (detail) closeDetail();
         else setDetail(true);
@@ -519,7 +608,8 @@ export function App() {
     pending,
     editingQuick,
     showSettings,
-    unified.length,
+    unified,
+    secondary,
     selected,
     executePrimary,
     query,
@@ -531,7 +621,7 @@ export function App() {
 
   const handleSaveQuick = async (item: QuickItem) => {
     await api.upsertQuickItem(item);
-    notify(item.id ? "速查项已更新" : "已添加新速查项");
+    notify(item.id ? "常用内容已更新" : "已存到常用");
     refreshSearch();
     refreshStats();
   };
@@ -543,7 +633,7 @@ export function App() {
       notify("删除失败 · " + String(e));
       return;
     }
-    notify("已删除速查项");
+    notify("已删除常用内容");
     refreshSearch();
     refreshStats();
   };
@@ -558,10 +648,9 @@ export function App() {
         <div ref={launcher} className="launcher" data-detail={detail && narrow}>
           <header data-tauri-drag-region>
             <div className="brand" data-tauri-drag-region title="拖动窗口">
-              <img src={logo} alt="闪找" draggable={false} />
+              <img src={logo} alt="手边" draggable={false} />
             </div>
             <div className="searchbar glass-search">
-              <Search size={19} />
               <input
                 ref={inputRef}
                 autoFocus
@@ -577,9 +666,9 @@ export function App() {
                 aria-activedescendant={selected ? "result-" + selectedIdx : undefined}
                 placeholder={
                   scope === "all"
-                    ? "搜索速查、文件、剪贴板"
+                    ? "搜文件、常用内容或剪贴板"
                     : scope === "quick"
-                      ? "搜索名称、内容、标签或拼音"
+                      ? "搜名称、内容、标签或拼音"
                       : scope === "files"
                         ? "搜文件名、文档正文或截图文字"
                         : "搜索复制过的内容"
@@ -614,7 +703,7 @@ export function App() {
               <button
                 className="add"
                 onClick={() => setEditingQuick(null)}
-                title={`新增速查 (${modifier}N)`}
+                title={`添加常用内容 (${modifier}N)`}
                 aria-label="新增速查"
               >
                 <Plus size={16} />
@@ -654,8 +743,7 @@ export function App() {
                 title={modifier + (i + 1)}
                 onClick={() => changeScope(key)}
               >
-                {label}
-                {scope === key && <span>{unified.length}</span>}
+                {key === "all" && query ? "全部" : label}
               </button>
             ))}
             <button className="vdi-entry" title={`VDI 单向投递 (${modifier}5)`} onClick={openVdi}>
@@ -667,6 +755,7 @@ export function App() {
                 aria-label="文件格式"
                 title="按文件格式筛选"
                 className="format"
+                data-applied={!!format}
                 value={format}
                 onChange={(e) => {
                   changeScope("files");
@@ -727,13 +816,14 @@ export function App() {
                     await api.triggerReindex();
                     notify("正在刷新本地索引");
                     refreshStats();
+                    refreshSearch();
                   } catch (e) {
                     notify(String(e));
                   }
                 }}
               >
                 <RefreshCw size={13} className={stats?.indexing ? "animate-spin" : ""} />
-                <span>{stats?.indexing ? "索引中" : `${stats?.totalFiles ?? 0} 个文件`}</span>
+                {stats?.indexing && <span>索引中</span>}
               </button>
             )}
           </nav>
@@ -746,6 +836,10 @@ export function App() {
           <main aria-busy={pending} className={selected ? "" : "no-result"}>
             <ResultList
               entries={unified}
+              pending={pending}
+              searching={!!query.trim()}
+              home={home}
+              configure={() => setShowSettings(true)}
               index={selectedIdx}
               select={(i) => {
                 setSelectedIdx(i);
@@ -769,7 +863,11 @@ export function App() {
                           ? settings.enableClipboard
                             ? "暂无剪贴板记录"
                             : "剪贴板记录已关闭"
-                          : "还没有常用速查项"
+                          : home
+                            ? stats?.indexing
+                              ? "正在整理本地文件"
+                              : "把常用的东西放在手边"
+                            : "还没有常用内容"
               }
               resetLabel={
                 vdiQuery
@@ -782,7 +880,7 @@ export function App() {
                         ? "清空搜索"
                         : scope === "files" || scope === "clipboard"
                           ? "打开偏好设置"
-                          : "新增速查"
+                          : "添加常用内容"
               }
               reset={() => {
                 if (vdiQuery) setVdi([]);
@@ -795,7 +893,7 @@ export function App() {
                 else setEditingQuick(null);
               }}
             />
-            {selected && (
+            {selected && (!narrow || detail) && (
               <aside key={selected.type + selected.item.id} className="detail">
                 <button className="back" onClick={closeDetail}>
                   <ChevronLeft size={15} /> 返回结果
@@ -974,33 +1072,7 @@ export function App() {
                     </div>
 
                     <div className="space-y-2 pt-1">
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          onClick={() =>
-                            setEditingQuick({
-                              id: "",
-                              title: selected.item.content.slice(0, 18),
-                              kind:
-                                selected.item.kind === "url"
-                                  ? "url"
-                                  : selected.item.kind === "ip"
-                                    ? "ip"
-                                    : selected.item.kind === "code"
-                                      ? "command"
-                                      : "snippet",
-                              value: selected.item.content,
-                              note: "来自剪贴板",
-                              tags: [],
-                              role: "all",
-                              pinned: false,
-                              useCount: 0,
-                              updatedAt: 0,
-                            })
-                          }
-                          className="py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
-                        >
-                          存为常用速查
-                        </button>
+                      <div className="grid gap-2">
                         <button
                           onClick={async () => {
                             await api.togglePinClipboard(selected.item.id);
@@ -1029,15 +1101,37 @@ export function App() {
             )}
           </main>
           <footer>
-            <span>
+            {selected && (
+              <button
+                aria-label={secondaryLabel}
+                className="secondary"
+                onClick={secondary}
+                disabled={pending}
+                title={secondaryLabel + " · " + modifier + "D"}
+              >
+                {selected.type === "file" ? (
+                  <FolderOpen size={14} />
+                ) : (
+                  <Bookmark
+                    size={14}
+                    fill={selected.type === "quick" && selected.item.pinned ? "currentColor" : "none"}
+                  />
+                )}
+                {secondaryLabel}
+                <kbd>{modifier}D</kbd>
+              </button>
+            )}
+            <span className="legend">
               <kbd>↑ ↓</kbd> 选择
             </span>
             <span className="legend">
-              <kbd>Esc</kbd> {query ? "清空" : "收起"}
+              <kbd>Esc</kbd> {query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
             </span>
-            <span className="legend">
-              <kbd>{summon}</kbd> 呼出
-            </span>
+            {!selected && (
+              <span>
+                <kbd>{summon}</kbd> 呼出手边
+              </span>
+            )}
             {selected && (
               <>
                 {narrow && (
@@ -1064,7 +1158,7 @@ export function App() {
         {editingQuick !== undefined && (
           <QuickItemModal
             initial={editingQuick}
-            defaultKind={filter === "all" ? "ip" : filter}
+            defaultKind={filter === "all" ? "snippet" : filter}
             onClose={() => setEditingQuick(undefined)}
             onSave={handleSaveQuick}
           />
@@ -1095,6 +1189,8 @@ export function App() {
             onSaveSettings={async (s) => {
               await api.saveSettings(s);
               setSettings(s);
+              refreshStats();
+              refreshSearch();
             }}
             onCheckUpdate={() => handleCheckUpdate(false)}
             onInstallUpdate={handleInstallUpdate}

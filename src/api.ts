@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  ClipboardEntry,
   IndexStats,
   QuickItem,
   QuickKind,
@@ -11,42 +12,66 @@ import type {
 export const isTauriEnv = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+const now = Math.floor(Date.now() / 1000);
+const mockClipboard: ClipboardEntry[] = [
+  {
+    id: "copy-1",
+    content: "周四 14:30，三楼山茶会议室",
+    createdAt: now - 15,
+    kind: "text",
+    pinned: false,
+  },
+  {
+    id: "copy-2",
+    content: "https://example.com/notes/june",
+    createdAt: now - 1350,
+    kind: "url",
+    pinned: false,
+  },
+  {
+    id: "copy-3",
+    content: "快递请放在一楼前台，谢谢。",
+    createdAt: now - 3600 * 2,
+    kind: "text",
+    pinned: false,
+  },
+];
 const mockQuickItems: QuickItem[] = [
   {
-    id: "demo-1",
-    title: "内网测试 DNS 服务器",
-    kind: "ip",
-    value: "10.20.12.13:8080",
-    note: "研发联调与内网域名解析常用 IP（回车秒复制）",
-    tags: ["DNS", "内网", "研发"],
-    role: "all",
-    pinned: true,
-    useCount: 8,
-    updatedAt: Math.floor(Date.now() / 1000),
-  },
-  {
-    id: "demo-2",
-    title: "AI Space 创新成果展",
-    kind: "url",
-    value: "https://aispace.oyknowledge.site/activity",
-    note: "公司内部 AI 作品协作与参赛投稿入口",
-    tags: ["AI", "内网系统"],
-    role: "all",
-    pinned: true,
-    useCount: 5,
-    updatedAt: Math.floor(Date.now() / 1000),
-  },
-  {
     id: "demo-3",
-    title: "公司标准开票信息模板",
+    title: "公司开票信息",
     kind: "invoice",
-    value: "名称：XX科技有限公司\n税号：91XXXXXXXXXXXXXXXX\n开户行：招商银行XX支行",
-    note: "财务/市场高频开票信息，回车直接复制",
+    value: "名称：山谷设计工作室（示例）\n税号：91XXXXXXXXXXXXXXXX\n开户行：示例银行南山支行",
+    note: "按字段复制抬头或税号",
     tags: ["开票", "财务", "税号"],
     role: "all",
     pinned: true,
     useCount: 4,
-    updatedAt: Math.floor(Date.now() / 1000),
+    updatedAt: now - 86400,
+  },
+  {
+    id: "demo-1",
+    title: "测试环境 DNS",
+    kind: "ip",
+    value: "10.20.12.13:8080",
+    note: "可单独复制主机或端口",
+    tags: ["DNS", "内网", "研发"],
+    role: "all",
+    pinned: true,
+    useCount: 8,
+    updatedAt: now - 86400,
+  },
+  {
+    id: "demo-2",
+    title: "设计资料库",
+    kind: "url",
+    value: "https://example.com/library",
+    note: "设计参考与素材",
+    tags: ["AI", "内网系统"],
+    role: "all",
+    pinned: true,
+    useCount: 5,
+    updatedAt: now - 86400,
   },
   {
     id: "demo-4",
@@ -74,19 +99,23 @@ const mockQuickItems: QuickItem[] = [
   },
 ];
 
-const mockFiles = ["项目说明.pdf", "项目计划.xlsx", "项目预览.png", "会议记录.docx", "测试记录.log"].map(
-  (name, i) => ({
-    id: "sample-" + i,
-    name,
-    ext: name.split(".").pop()!,
-    path: "/示例/" + name,
-    size: 2048,
-    modifiedAt: 0,
-    snippet: "",
-    contentPreview: "演示文件",
-    ocrUsed: false,
-  }),
-);
+const mockFiles = [
+  "春季展览 · 项目提案.pdf",
+  "项目预算.xlsx",
+  "项目预览.png",
+  "会议记录.docx",
+  "测试记录.log",
+].map((name, i) => ({
+  id: "sample-" + i,
+  name,
+  ext: name.split(".").pop()!,
+  path: "/示例/文档/春季展览/" + name,
+  size: 2048,
+  modifiedAt: now - 240 - i * 610,
+  snippet: "",
+  contentPreview: "春季展览的时间、场地与设计安排。此为演示文件。",
+  ocrUsed: false,
+}));
 
 export const api = {
   takeDroppedFiles() {
@@ -110,13 +139,15 @@ export const api = {
         quickItems: mockQuickItems.filter(
           (it) =>
             (kind === "all" || it.kind === kind) &&
-            (!q || it.title.toLowerCase().includes(q) || it.value.toLowerCase().includes(q)),
+            (!q || [it.title, it.value, it.note, ...it.tags].join(" ").toLowerCase().includes(q)),
         ),
         files: mockFiles.filter(
           (file) =>
             (!extensions.length || extensions.includes(file.ext)) && file.name.toLowerCase().includes(q),
         ),
-        clipboard: [],
+        clipboard: mockClipboard
+          .filter((item) => item.content.toLowerCase().includes(q))
+          .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt),
         elapsedMs: 1,
       };
     }
@@ -130,10 +161,15 @@ export const api = {
 
   async upsertQuickItem(item: QuickItem): Promise<QuickItem> {
     if (!isTauriEnv()) {
-      const saved = { ...item, id: item.id || crypto.randomUUID() };
+      const saved = {
+        ...item,
+        id: item.id || crypto.randomUUID(),
+        updatedAt: Math.floor(Date.now() / 1000),
+      };
       const index = mockQuickItems.findIndex((it) => it.id === saved.id);
       if (index < 0) mockQuickItems.unshift(saved);
       else mockQuickItems[index] = saved;
+      mockQuickItems.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
       return saved;
     }
     return invoke<QuickItem>("upsert_quick_item", { item });
@@ -193,7 +229,7 @@ export const api = {
         fileExtensions: mockFiles.map((file) => file.ext).sort(),
         totalFiles: mockFiles.length,
         totalQuickItems: mockQuickItems.length,
-        totalClipboard: 0,
+        totalClipboard: mockClipboard.length,
         indexing: false,
         lastIndexedAt: null,
         dbPath: "browser-preview",
@@ -229,17 +265,28 @@ export const api = {
   },
 
   async deleteClipboardEntry(id: string): Promise<void> {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) {
+      const index = mockClipboard.findIndex((item) => item.id === id);
+      if (index >= 0) mockClipboard.splice(index, 1);
+      return;
+    }
     return invoke("delete_clipboard_entry", { id });
   },
 
   async togglePinClipboard(id: string): Promise<void> {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) {
+      const item = mockClipboard.find((item) => item.id === id);
+      if (item) item.pinned = !item.pinned;
+      return;
+    }
     return invoke("toggle_pin_clipboard", { id });
   },
 
   async clearClipboardHistory(): Promise<void> {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) {
+      mockClipboard.splice(0, mockClipboard.length, ...mockClipboard.filter((item) => item.pinned));
+      return;
+    }
     return invoke("clear_clipboard_history");
   },
 

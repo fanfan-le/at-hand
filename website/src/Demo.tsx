@@ -12,7 +12,6 @@ import {
   Globe,
   Receipt,
   Search,
-  Server,
   Terminal,
   X,
   MessageSquareText,
@@ -21,16 +20,23 @@ import logo from "../../assets/icon.svg";
 
 const items = [
   {
-    title: "测试环境 DNS",
-    value: "10.20.12.13",
-    type: "IP 地址",
-    icon: Server,
-    keywords: "ip ceshi cs",
+    title: "周四 14:30，三楼山茶会议室",
+    value: "周四 14:30，三楼山茶会议室",
+    type: "剪贴板",
+    icon: Clipboard,
+    keywords: "会议 时间 地点 地址",
   },
   {
-    title: "公司开票抬头",
-    value: "云杉设计有限公司（示例）",
-    type: "开票",
+    title: "春季展览 · 项目提案.pdf",
+    value: "春季展览的时间、场地与设计安排",
+    type: "PDF",
+    icon: FileText,
+    keywords: "pdf 提案 方案",
+  },
+  {
+    title: "公司开票信息",
+    value: "山谷设计工作室（示例）",
+    type: "常用",
     icon: Receipt,
     keywords: "kp kaipiao tt",
   },
@@ -136,10 +142,10 @@ export function Demo() {
             if (e.dataTransfer.files.length) showVdi(Array.from(e.dataTransfer.files, (f) => f.name));
           }}
           onClick={resume}
-          aria-label="打开闪找"
+          aria-label="打开手边"
         >
           <img src={logo} alt="" width="22" height="22" />
-          <b>闪找</b>
+          <b>手边</b>
           <Search size={14} />
         </button>
         <p>点击展开搜索，或拖入多个文件模拟投递</p>
@@ -169,8 +175,8 @@ export function Demo() {
     >
       <div className="demo-head">
         <img src={logo} width="29" height="29" alt="" />
-        <strong>闪找</strong>
-        <span className="local">本地搜索</span>
+        <strong>手边</strong>
+        <span className="local">示例内容</span>
         <button className="demo-send" onClick={() => (vdi ? resume() : showVdi())}>
           <Send size={14} />
           {vdi ? "返回搜索" : "VDI 投递"}
@@ -218,7 +224,7 @@ export function Demo() {
             <input
               aria-label="搜索示例内容"
               ref={input}
-              placeholder="试试 DNS、开票或报价"
+              placeholder="找刚复制的内容、文件和常用文字"
               value={query}
               onChange={(e) => search(e.target.value)}
               onKeyDown={(e) => {
@@ -260,7 +266,7 @@ export function Demo() {
                 </span>
                 <span className="item">
                   <b>{title}</b>
-                  <small>{value}</small>
+                  <small>{title === value ? "刚刚复制" : value}</small>
                 </span>
                 <span>{type}</span>
               </button>

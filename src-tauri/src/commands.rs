@@ -16,7 +16,7 @@ pub struct AppState {
 }
 
 #[tauri::command]
-pub fn search_all(
+pub async fn search_all(
     state: State<'_, AppState>,
     query: String,
     scope: String,
@@ -24,34 +24,42 @@ pub fn search_all(
     extensions: Option<Vec<String>>,
 ) -> Result<SearchResponse, String> {
     let start = Instant::now();
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let database = state.db.clone();
+    let clipboard_enabled = state.clipboard_enabled.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = database.lock().map_err(|e| e.to_string())?;
+        let quick_items = if scope == "all" || scope == "quick" {
+            db.search_quick_items(&query, kind.as_deref())
+                .map_err(|e| e.to_string())?
+        } else {
+            Vec::new()
+        };
 
-    let quick_items = if scope == "all" || scope == "quick" {
-        db.search_quick_items(&query, kind.as_deref())
-            .map_err(|e| e.to_string())?
-    } else {
-        Vec::new()
-    };
+        let files = if scope == "all" || scope == "files" {
+            db.search_files(&query, extensions.as_deref().unwrap_or_default(), 30)
+                .map_err(|e| e.to_string())?
+        } else {
+            Vec::new()
+        };
 
-    let files = if scope == "all" || scope == "files" {
-        db.search_files(&query, extensions.as_deref().unwrap_or_default(), 30)
-            .map_err(|e| e.to_string())?
-    } else {
-        Vec::new()
-    };
+        let clipboard = if clipboard_enabled.load(Ordering::Relaxed)
+            && (scope == "all" || scope == "clipboard")
+        {
+            db.search_clipboard(&query, 30, scope == "all")
+                .map_err(|e| e.to_string())?
+        } else {
+            Vec::new()
+        };
 
-    let clipboard = if scope == "all" || scope == "clipboard" {
-        db.search_clipboard(&query, 30).map_err(|e| e.to_string())?
-    } else {
-        Vec::new()
-    };
-
-    Ok(SearchResponse {
-        quick_items,
-        files,
-        clipboard,
-        elapsed_ms: start.elapsed().as_millis() as u64,
+        Ok(SearchResponse {
+            quick_items,
+            files,
+            clipboard,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -100,14 +108,18 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<(), String> {
-    state
-        .clipboard_enabled
-        .store(settings.enable_clipboard, Ordering::Relaxed);
-    {
+    let needs_reindex = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
+        let old = db.get_settings();
         db.save_settings(&settings).map_err(|e| e.to_string())?;
+        state
+            .clipboard_enabled
+            .store(settings.enable_clipboard, Ordering::Relaxed);
+        old.watched_dirs != settings.watched_dirs || old.enable_ocr != settings.enable_ocr
+    };
+    if needs_reindex {
+        state.indexer.spawn_reindex(state.db.clone());
     }
-    state.indexer.spawn_reindex(state.db.clone());
     Ok(())
 }
 

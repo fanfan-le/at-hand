@@ -2,7 +2,7 @@
   "name": "flashfind",
   "private": true,
   "version": "0.1.2",
-  "description": "闪找 FlashFind — Rust 驱动的跨平台桌面搜索、区域截图与 VDI 文件投递",
+  "description": "手边 · At Hand — Rust 驱动的跨平台桌面搜索、区域截图与 VDI 文件投递",
   "type": "module",
   "scripts": {
     "dev": "vite",

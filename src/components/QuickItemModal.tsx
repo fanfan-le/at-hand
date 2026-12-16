@@ -14,7 +14,7 @@ const KIND_OPTIONS: { value: QuickKind; label: string; placeholder: string }[] =
   { value: "url", label: "常用网址", placeholder: "例如：https://git.company.local/dashboard" },
   { value: "invoice", label: "开票 / 财务信息", placeholder: "输入公司抬头、税号、开户行与账号..." },
   { value: "command", label: "命令 / SQL", placeholder: "例如：docker logs -f --tail 200 gateway" },
-  { value: "snippet", label: "话术 / 常用文本", placeholder: "输入高频回复话术、地址或说明片段..." },
+  { value: "snippet", label: "常用文本 / 话术", placeholder: "输入回复、地址或一段常用文字" },
 ];
 
 export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose, onSave }) => {
@@ -68,7 +68,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
       <div className="quick-modal w-full max-w-lg rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60">
           <h2 className="text-sm font-semibold text-slate-950">
-            {initial?.id ? "编辑常用速查项" : "新增常用速查项"}
+            {initial?.id ? "编辑常用内容" : "存到常用"}
           </h2>
           <button
             aria-label="关闭编辑"
@@ -82,7 +82,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
         <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
           <div className="grid gap-3">
             <div>
-              <label className="block text-slate-600 mb-1">分类类型</label>
+              <label className="block text-slate-600 mb-1">类型</label>
               <select
                 value={kind}
                 onChange={(e) => setKind(e.target.value as QuickKind)}
@@ -98,14 +98,14 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
           </div>
 
           <div>
-            <label className="block text-slate-600 mb-1">名称（支持拼音首字母秒搜）</label>
+            <label className="block text-slate-600 mb-1">名称</label>
             <input
               type="text"
               required
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：测试环境跳板机、公司开票信息、禅道入口..."
+              placeholder="例如 会议地址、开票信息、报价回复"
               className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
             />
           </div>

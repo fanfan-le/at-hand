@@ -44,7 +44,7 @@ const features = [
   [
     ScanLine,
     "只需要屏幕上的一小块？",
-    "在浮窗中点截图，闪找自动让开。拖选区域后，直接粘贴到聊天或文档。",
+    "在浮窗中点截图，手边自动让开。拖选区域后，直接粘贴到聊天或文档。",
   ],
   [
     Send,
@@ -62,7 +62,7 @@ function Brand() {
   return (
     <a href="#top" className="brand">
       <img src={logo} width="36" height="36" alt="" />
-      闪找 <span>FlashFind</span>
+      手边 <span>At Hand</span>
     </a>
   );
 }
@@ -86,8 +86,9 @@ function Downloads() {
   return (
     <section id="downloads" className="wrap download-grid">
       <div>
-        <p className="kicker">下载闪找</p>
+        <p className="kicker">macOS 和 Windows</p>
         <h2>选择你的系统</h2>
+        <p>手边是闪找的下一版，目前下载提供已发布的闪找。</p>
         <p>
           {manifest?.ready
             ? manifest.version
@@ -127,12 +128,21 @@ function Downloads() {
           </summary>
           <p>
             打开苹果菜单中的「关于本机」。芯片名称为 Apple M 系列时选择 Apple Silicon，处理器为 Intel
-            时选择 Intel。打开下载的 DMG，把闪找拖到「应用程序」。当前版本未经过 Apple
+            时选择 Intel。打开下载的 DMG，把应用拖到「应用程序」。当前版本未经过 Apple
             公证，遇到安全提示请先核实下载来源。
           </p>
         </details>
       </div>
     </section>
+  );
+}
+
+function focusDemo() {
+  document
+    .querySelector<HTMLButtonElement>("#demo .island, #demo:has(.demo-delivery) .demo-send")
+    ?.click();
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLInputElement>("#demo input")?.focus({ preventScroll: true }),
   );
 }
 
@@ -144,7 +154,9 @@ export default function App() {
         <header className="wrap">
           <Brand />
           <nav>
-            <a href="#demo">体验搜索</a>
+            <a href="#demo" onClick={focusDemo}>
+              试一试
+            </a>
             <a href="#features">功能</a>
             <a href={repo} className="github" aria-label="GitHub">
               <Github size={18} /> <span>GitHub</span>
@@ -157,40 +169,40 @@ export default function App() {
         <main>
           <div className="headline">
             <p className="keys">
-              按下 <kbd>{mac ? "⌥ Option" : "Alt"}</kbd> <span>+</span> <kbd>Space</kbd> 呼出闪找
+              按下 <kbd>{mac ? "⌥ Option" : "Alt"}</kbd> <span>+</span> <kbd>Space</kbd> 呼出手边
             </p>
             <h1>
-              随手一搜，<em>一闪即达。</em>
+              刚用过的，<em>还在手边。</em>
             </h1>
             <p className="intro">
-              闲时只留一枚顶部胶囊，展开就能搜速查、文档和剪贴板。
+              找回上一条复制的地址，打开刚改过的文件。
               <br className="mobile-break" />
-              本地搜索，离线可用。
+              一个快捷键，接着做。
             </p>
             <div className="cta">
               <a href="#downloads" className="primary-glass">
-                <Download size={18} /> 下载闪找
+                <Download size={18} /> 选择下载版本
               </a>
-              <a href="#demo">
-                试用交互演示 <ArrowDown size={16} />
+              <a href="#demo" onClick={focusDemo}>
+                试试搜索 <ArrowDown size={16} />
               </a>
             </div>
           </div>
           <Waves />
           <Demo />
-          <p className="caption">输入关键词试试，点右上角「−」收起为胶囊 · 仅使用示例数据</p>
+          <p className="caption">输入「会议」或「开票」，按回车复制示例内容</p>
         </main>
       </div>
       <section id="features" className="wrap features">
         <div>
-          <p className="kicker">使用场景</p>
+          <p className="kicker">用手边做什么</p>
           <h2>
-            少切几次窗口，
+            少翻几次文件夹，
             <br />
-            接着做手头的事。
+            少问一次「发哪了」。
           </h2>
           <p>
-            搜地址，分开复制主机和端口。搜开票资料，点一下就能复制税号。搜客户回复，临时改写后再复制，原话术照常保留。
+            常用的开票资料能单独复制税号。反复发的回复可以临时改几个字，原文还在。用完自动收起，给正在做的事留出空间。
           </p>
         </div>
         <div>

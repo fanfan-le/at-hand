@@ -93,7 +93,7 @@ export const SettingsModal: React.FC<Props> = ({
   const handleSave = async () => {
     try {
       await onSaveSettings(draft);
-      onNotify("设置已保存，后台正在增量刷新本地索引");
+      onNotify("设置已保存");
       onClose();
     } catch (e) {
       onNotify("设置保存失败 · " + String(e));
@@ -105,7 +105,7 @@ export const SettingsModal: React.FC<Props> = ({
       <div className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60 shrink-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-slate-950">偏好设置 · 索引与自动更新</h2>
+            <h2 className="text-sm font-semibold text-slate-950">手边偏好设置</h2>
             <span className="settings-info text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
               100% 本地离线存储
             </span>
@@ -119,7 +119,7 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
-          {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条速查　{stats.totalClipboard} 条剪贴板记录</div>}
+          {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条常用内容　{stats.totalClipboard} 条剪贴板记录</div>}
           {/* Watched Folders */}
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -168,8 +168,8 @@ export const SettingsModal: React.FC<Props> = ({
                 className="mt-0.5 accent-blue-600"
               />
               <div>
-                <div className="font-medium text-slate-950">系统原生离线 OCR</div>
-                <div className="text-slate-600 mt-0.5">自动提取截图/发票图文字</div>
+                <div className="font-medium text-slate-950">识别图片文字</div>
+                <div className="text-slate-600 mt-0.5">使用系统离线 OCR</div>
               </div>
             </label>
             <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white/85 border border-slate-300/60 cursor-pointer">
@@ -180,7 +180,7 @@ export const SettingsModal: React.FC<Props> = ({
                 className="mt-0.5 accent-blue-600"
               />
               <div>
-                <div className="font-medium text-slate-950">剪贴板历史留痕</div>
+                <div className="font-medium text-slate-950">保留剪贴板历史</div>
                 <div className="text-slate-600 mt-0.5">过滤常见格式的私钥和令牌</div>
               </div>
             </label>
@@ -202,10 +202,10 @@ export const SettingsModal: React.FC<Props> = ({
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2">
             <div className="flex items-center gap-1.5 font-semibold text-slate-950">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
-              <span>合规单向导入目录（可选 · 适配 VDI 只进不出策略）</span>
+              <span>VDI 单向导入目录</span>
             </div>
             <p className="text-slate-600">
-              配置 IT 授权的 VDI 单向导入文件夹后，搜到文件可直接一键投递进去，无需反复切换翻目录。
+              请选择 IT 授权的文件夹。将一组文件拖到顶部胶囊，确认后即可投递。
             </p>
             <div className="flex gap-2">
               <input
@@ -228,9 +228,9 @@ export const SettingsModal: React.FC<Props> = ({
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <div className="font-semibold text-slate-950">团队速查清单导入 / 导出</div>
+                <div className="font-semibold text-slate-950">分享常用内容</div>
                 <div className="text-slate-600 mt-0.5">
-                  把常用内网 IP、系统网址、开票信息打包成 JSON，新人 10 秒一键配齐
+                  导出的 JSON 包含全部常用内容，分享前请检查敏感信息。
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -256,7 +256,7 @@ export const SettingsModal: React.FC<Props> = ({
                   rows={4}
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
-                  placeholder="粘贴同事分享的 FlashFind JSON 清单..."
+                  placeholder="粘贴同事分享的 手边 JSON 清单..."
                   className="w-full rounded-lg bg-slate-50 border border-slate-300 p-2 font-mono text-slate-800 focus:outline-none focus:border-sky-500"
                 />
                 <button
@@ -333,7 +333,7 @@ export const SettingsModal: React.FC<Props> = ({
               onClick={handleSave}
               className="px-4 py-1.5 rounded-lg primary-glass"
             >
-              保存并刷新索引
+              保存设置
             </button>
           </div>
         </div>

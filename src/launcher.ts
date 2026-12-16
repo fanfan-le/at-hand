@@ -1,8 +1,8 @@
-import type { QuickKind, SearchScope, UnifiedResult } from "./types";
+import type { QuickKind, SearchScope, SearchResponse, UnifiedResult } from "./types";
 
 export const scopes: [SearchScope, string][] = [
-  ["all", "全部"],
-  ["quick", "速查"],
+  ["all", "手边"],
+  ["quick", "常用"],
   ["files", "文件"],
   ["clipboard", "剪贴板"],
 ];
@@ -15,7 +15,7 @@ export function primaryLabel(entry: UnifiedResult) {
   if (entry.type === "file") return "打开文件";
   if (entry.type === "clipboard") return "复制内容";
   return (
-    { url: "打开网址", command: "复制命令", ip: "复制地址", invoice: "复制全部", snippet: "复制话术" }[
+    { url: "打开网址", command: "复制命令", ip: "复制地址", invoice: "复制全部", snippet: "复制文本" }[
       entry.item.kind
     ] ?? "复制内容"
   );
@@ -35,3 +35,67 @@ export const kindNames: Record<QuickKind, string> = {
   invoice: "开票资料",
   snippet: "话术",
 };
+
+/** Preserve native ranking within a source while keeping other sources visible.
+ * For explicit searches prefer direct title matches over incidental body hits.
+ */
+export function arrangeResults(
+  results: SearchResponse,
+  scope: SearchScope,
+  query: string,
+  clipboardEnabled: boolean,
+): UnifiedResult[] {
+  const quick = results.quickItems.map((item) => ({ type: "quick", item }) as const);
+  const files = results.files.map((item) => ({ type: "file", item }) as const);
+  const clips = clipboardEnabled
+    ? results.clipboard.map((item) => ({ type: "clipboard", item }) as const)
+    : [];
+  if (scope === "quick") return quick;
+  if (scope === "files") return files;
+  if (scope === "clipboard") return clips;
+
+  const q = query.trim().toLowerCase();
+  if (!q) clips.sort((a, b) => b.item.createdAt - a.item.createdAt);
+  const groups: UnifiedResult[][] = [clips, files, quick];
+  if (!q) {
+    // A just-copied value should win over an old pinned example. Do not let a
+    // months-old clipboard entry displace a document someone just edited.
+    const time = (entry?: UnifiedResult) =>
+      entry?.type === "file"
+        ? entry.item.modifiedAt
+        : entry?.type === "clipboard"
+          ? entry.item.createdAt
+          : (entry?.item.updatedAt ?? 0);
+    groups.sort((a, b) => time(b[0]) - time(a[0]));
+  }
+  const mixed: UnifiedResult[] = [];
+  const rows = Math.max(...groups.map((group) => group.length));
+  for (let i = 0; i < rows; i++) {
+    for (const group of groups) if (group[i]) mixed.push(group[i]);
+  }
+  if (!q) return mixed;
+  const buckets: UnifiedResult[][] = [[], [], [], []];
+  for (const entry of mixed) {
+    const title = (
+      entry.type === "quick"
+        ? entry.item.title
+        : entry.type === "file"
+          ? entry.item.name
+          : entry.item.content
+    ).toLowerCase();
+    const rank = title === q ? 0 : title.startsWith(q) ? 1 : title.includes(q) ? 2 : 3;
+    buckets[rank].push(entry);
+  }
+  return buckets.flat();
+}
+
+export function relativeTime(timestamp: number) {
+  if (!timestamp) return "";
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
+  if (age < 60) return "刚刚";
+  if (age < 3600) return Math.floor(age / 60) + " 分钟前";
+  if (age < 86400) return Math.floor(age / 3600) + " 小时前";
+  if (age < 604800) return Math.floor(age / 86400) + " 天前";
+  const d = new Date(timestamp * 1000);
+  return d.getMonth() + 1 + " 月 " + d.getDate() + " 日";
+}

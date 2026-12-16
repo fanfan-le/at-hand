@@ -28,10 +28,7 @@ a:hover {
   margin: 0 auto;
 }
 .sky {
-  background:
-    radial-gradient(ellipse at 94% 52%, #d2c9ff, transparent 50%),
-    radial-gradient(ellipse at 8% 55%, #bfdeff, transparent 49%),
-    linear-gradient(#fcfdff, #eff6ff 40%, #fff);
+  background: linear-gradient(180deg, #f5f9ff, #e5f1ff 29%, #fffaf1 62%, #cee9ff);
 }
 header,
 .brand,
@@ -70,8 +67,11 @@ header {
   margin-right: 3px;
 }
 .brand span {
-  font-weight: 630;
-  letter-spacing: -0.9px;
+  font-weight: 500;
+  font-size: 16px;
+  margin-left: 2px;
+  color: #435571;
+  letter-spacing: -0.6px;
 }
 nav {
   gap: 32px;
@@ -138,10 +138,6 @@ h1 {
 h1 em {
   font-style: normal;
   color: #185bd4;
-  background: linear-gradient(114deg, #0066d9, #315beb 55%, #7951df);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 .intro {
   font-size: clamp(15px, 1.3vw, 19px);
@@ -177,13 +173,13 @@ h1 em {
   left: 0;
   z-index: -1;
   width: 100%;
-  height: min(46vw, 680px);
+  height: min(46vw, 670px);
   min-height: 535px;
 }
 .demo {
   position: relative;
-  margin: 50px auto 0;
-  width: min(668px, 88%);
+  margin: 38px auto 0;
+  width: min(586px, 88%);
   padding: 14px 16px 0;
   text-align: left;
   color: var(--ink);
@@ -295,10 +291,10 @@ h1 em {
     0 1px 3px #10337722;
 }
 .match:nth-child(2) .glyph {
-  background: linear-gradient(150deg, #525e78, #1c2537);
+  background: linear-gradient(150deg, #ff9384, #db493f);
 }
 .match:nth-child(3) .glyph {
-  background: linear-gradient(150deg, #aa96ff, #6349da);
+  background: linear-gradient(150deg, #ffc15a, #e48a07);
 }
 .item {
   display: block;
@@ -344,7 +340,12 @@ h1 em {
 }
 .caption {
   position: relative;
-  color: #354568;
+  width:fit-content;
+  max-width:94%;
+  padding:6px 14px;
+  border-radius:16px;
+  background: #153979ce;
+  color: #fff;
   font-size: 13px;
   margin: 28px auto 0;
 }
@@ -523,8 +524,8 @@ footer img {
   }
   .waves {
     min-height: 480px;
-    width: 176%;
-    left: -38%;
+    width: 100%;
+    left: 0;
   }
   .demo::before {
     border-width: 3px;
@@ -687,7 +688,7 @@ footer img {
 }
 .demo-rest {
   position: relative;
-  margin: 50px auto 0;
+  margin: 38px auto 0;
   display: grid;
   justify-items: center;
   align-content: start;
@@ -753,4 +754,14 @@ footer img {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.demo-rest p {
+  color: #1c4166;
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .caption {
+    background:#fff;
+    color: var(--ink);
+  }
 }
