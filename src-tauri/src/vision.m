@@ -15,10 +15,12 @@ char *shot_vision_read(const uint8_t *pixels, uint32_t width, uint32_t height) {
         CGImageRelease(image);
         VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
         request.usesLanguageCorrection = NO; // Avoid dictionary substitutions in URLs.
-        if (@available(macOS 11.0, *)) {
+        // Rust's final Intel link omits the compiler runtime helper used by @available.
+        NSOperatingSystemVersion minimum = {11, 0, 0};
+        if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:minimum]) {
             request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
         }
-        if (![handler performRequests:@[request] error:nil]) return NULL;
+        if (![handler performRequests:@[request] error:NULL]) return NULL;
         NSMutableArray<NSString *> *lines = [NSMutableArray array];
         for (VNRecognizedTextObservation *line in request.results) {
             NSString *text = [line topCandidates:1].firstObject.string;

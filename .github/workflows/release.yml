@@ -2,6 +2,7 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
+    branches: ["main"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -11,6 +12,11 @@ permissions:
 
 jobs:
   create-release:
+    # Only the v0.1.4 repair push can start a branch build.
+    if: >-
+      github.event_name != 'push' || github.ref_type == 'tag' ||
+      (github.event.before == '60485ca74caa527b5c15dae7e7f2a126a6fb42df' &&
+       github.event.head_commit.message == 'fix: 修复 Intel Mac 识字模块链接并重建手边 v0.1.4')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -32,6 +38,10 @@ jobs:
 
           EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
           if [ -n "${EXISTING_ID}" ]; then
+            # A retry can use a newer commit. Keep the future tag on the same source as its assets.
+            gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
+            gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
+              -f target_commitish="${{ github.sha }}"
             echo "Reusing existing release ID: ${EXISTING_ID}"
             echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
             exit 0
