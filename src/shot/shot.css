@@ -1,0 +1,238 @@
+.shot,
+.shot-pin {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: #253047;
+  user-select: none;
+  font-size: 13px;
+  overflow: hidden;
+  color: #19283e;
+}
+.shot {
+  z-index: 130;
+}
+.shot-input,
+.shot-selection,
+.shot-paper {
+  position: absolute;
+}
+.shot-input {
+  cursor: crosshair;
+  touch-action: none;
+  inset: 0;
+  z-index: 1;
+}
+.shot-paper canvas,
+.shot-selection canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.shot-selection {
+  outline: 2px solid #3888ff;
+  box-shadow: 0 0 0 100vmax #0b183b75;
+  pointer-events: none;
+}
+.shot-selection > span,
+.shot [role="status"],
+.shot-pin [role="status"] {
+  position: absolute;
+  left: 0;
+  background: #14213ce8;
+  color: white;
+  border-radius: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 9px;
+  white-space: nowrap;
+  z-index: 3;
+}
+.shot-text {
+  position: absolute;
+  z-index: 4;
+  background: white;
+  width: 180px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  outline: 2px solid #4b8ffa;
+}
+.shot-hint,
+.shot-menu,
+.shot-pin-tools {
+  position: absolute;
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  width: max-content;
+  border: 1px solid #d7dfec;
+  border-radius: 15px;
+  padding: 5px;
+  box-shadow:
+    0 8px 28px #13275535,
+    0 1px 3px #13275515;
+  background: #fffffffa;
+}
+.shot-hint,
+.shot-menu > div,
+.shot-pin-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+.shot-hint {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 18px;
+}
+.shot-hint b {
+  padding: 4px 12px;
+}
+.shot button,
+.shot label,
+.shot-pin button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.shot button:hover,
+.shot label:hover,
+.shot-pin button:hover {
+  background: #ecf1f9;
+}
+.shot button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.shot button[aria-pressed="true"] {
+  background: #e4efff;
+  color: #095dcc;
+}
+.shot .shot-copy {
+  color: white;
+  background: #1668e6;
+  padding: 0 12px;
+}
+.shot .shot-copy:hover {
+  background: #1051b4;
+}
+.shot-menu {
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+}
+.shot-menu i {
+  width: 1px;
+  height: 16px;
+  background: #dce2ec;
+  margin-inline: 4px;
+}
+.shot-menu .shot-palette {
+  border-top: 1px solid #e6eaf1;
+  padding-top: 4px;
+  margin-top: 4px;
+  justify-content: start;
+}
+.shot-palette strong {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.shot-palette button {
+  width: 27px;
+  min-width: 27px;
+  height: 26px;
+  padding: 0;
+}
+.shot-palette b {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.shot-palette button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px #98baed;
+}
+.shot [role="status"],
+.shot-pin [role="status"] {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.shot-pin {
+  z-index: 95;
+  outline: none;
+  background: #f7f9fd;
+}
+.shot-pin:focus-within {
+  z-index: 96;
+}
+.shot-pin img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: grab;
+  touch-action: none;
+}
+.shot-pin img:active {
+  cursor: grabbing;
+}
+.shot-pin-tools {
+  top: 5px;
+  right: 5px;
+  border-radius: 10px;
+  padding: 3px;
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.shot-pin:hover .shot-pin-tools,
+.shot-pin-tools:focus-within {
+  opacity: 1;
+}
+.shot-pin-tools button {
+  min-width: 27px;
+  height: 27px;
+  padding: 4px;
+}
+.browser-stage .shot-pin {
+  inset: auto;
+  border-radius: 9px;
+  box-shadow: 0 8px 28px #172c5b40;
+  border: 1px solid #ffffff;
+}
+.browser-stage:has(.shot) .island {
+  visibility: hidden;
+}
+
+.shot .shot-reading {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: min(480px, 94vw);
+  background: white;
+  padding: 16px;
+  border-radius: 16px;
+  box-shadow: 0 12px 60px #09224245;
+}
+.shot-reading textarea {
+  display: block;
+  width: 100%;
+  height: min(180px, 50vh);
+  resize: none;
+  margin: 12px 0;
+  padding: 10px;
+  background: #f2f6fb;
+  user-select: text;
+  border-radius: 8px;
+  line-height: 1.6;
+}
+.shot-reading footer { display: flex; justify-content: space-between; }
+.shot [role="status"] { max-width: 95%; white-space: normal; overflow-wrap: anywhere; }

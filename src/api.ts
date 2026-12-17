@@ -117,12 +117,41 @@ const mockFiles = [
   ocrUsed: false,
 }));
 
+// Switching targets is explicit. Keep the old target first and never infer a replacement.
+export function withVdiHistory(next: AppSettings, previous: string): AppSettings {
+  const target = next.vdiDropDir;
+  const paths = target ? [previous, ...next.vdiRecentDirs] : next.vdiRecentDirs;
+  const seen = new Set<string>();
+  const key = (dir: string) => /^[a-z]:[\\/]|^\\\\/i.test(dir)
+    ? dir.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase()
+    : dir.replace(/\/+$/, "") || "/";
+  if (target) seen.add(key(target));
+  const vdiRecentDirs = paths.filter((path) => {
+    if (!path || seen.has(key(path))) return false;
+    seen.add(key(path));
+    return true;
+  }).slice(0, 5);
+  return { ...next, vdiRecentDirs };
+}
+
+// The demo stores only its own destination preferences, never desktop settings.
+const demoVdi = "at-hand-demo-vdi";
+function previewDirectories() {
+  try {
+    const value = JSON.parse(localStorage.getItem(demoVdi) || "null");
+    if (typeof value?.vdiDropDir === "string" && Array.isArray(value.vdiRecentDirs)
+      && value.vdiRecentDirs.every((p:unknown) => typeof p === "string"))
+      return { vdiDropDir: value.vdiDropDir as string, vdiRecentDirs: value.vdiRecentDirs as string[] };
+  } catch { /* Local storage may be unavailable. */ }
+  return { vdiDropDir: "", vdiRecentDirs: [] };
+}
+
 export const api = {
   takeDroppedFiles() {
     return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
   },
-  captureRegion() {
-    return invoke<void>("capture_region");
+  captureRegion(quick: boolean) {
+    return invoke<void>("capture_region", { quick });
   },
   resizeLauncher(compact: boolean) {
     return invoke<void>("resize_launcher", { compact });
@@ -205,7 +234,7 @@ export const api = {
         watchedDirs: ["~/Desktop", "~/Downloads"],
         enableOcr: true,
         enableClipboard: true,
-        vdiDropDir: "",
+        ...previewDirectories(),
         shortcut: "Alt+Space",
         hideAfterCopy: true,
       };
@@ -214,7 +243,11 @@ export const api = {
   },
 
   async saveSettings(settings: AppSettings): Promise<void> {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) {
+      const { vdiDropDir, vdiRecentDirs } = settings;
+      localStorage.setItem(demoVdi, JSON.stringify({ vdiDropDir, vdiRecentDirs }));
+      return;
+    }
     return invoke("save_settings", { settings });
   },
 

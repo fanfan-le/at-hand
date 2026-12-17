@@ -1,3 +1,4 @@
+import { Greeter } from "../../assets/Greeter";
 import { useState, useRef } from "react";
 import {
   ArrowDown,
@@ -137,6 +138,7 @@ export function Demo() {
       <div className="demo-rest" id="demo">
         <button
           className="island"
+          data-side="right"
           data-drag={drag}
           onDragOver={(e) => {
             e.preventDefault();
@@ -152,10 +154,10 @@ export function Demo() {
           aria-label="打开手边"
         >
           <span className="island-face">
-            {drag ? <Send size={22} /> : <img src={logo} alt="" draggable={false} />}
+            {drag ? <Send size={22} /> : <Greeter shape="ball" />}
           </span>
         </button>
-        <p>点击右侧悬浮球展开，或拖入文件模拟投递</p>
+        <p>点右侧挥手的小海獭展开，或拖入文件模拟投递</p>
       </div>
     );
   return (

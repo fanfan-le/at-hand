@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { Send } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import logo from "../../assets/icon.svg";
+
 import { summon } from "../launcher";
 import { isTauriEnv } from "../api";
 
+import { Greeter } from "../../assets/Greeter";
+import { dockSide, previewPosition, setDock, useDock } from "../dock";
+
+// Small pointer motions are clicks. Only an intentional drag changes the anchor.
 export function Island({
   onOpen,
   onFiles,
@@ -13,16 +18,22 @@ export function Island({
   onOpen: () => void;
   onFiles?: (paths: string[]) => void;
 }) {
+  const dock = useDock();
+  const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
+  const [greeting, setGreeting] = useState(0);
+  const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState(false);
-  const grip = useRef<{ id: number; y: number; start: number } | null>(null);
+  const grip = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(
+    null,
+  );
   const moved = useRef(false);
   const moveFrame = useRef(0);
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
-  function moveWindow(grabY: number, finished: boolean) {
+  function moveWindow(grabX: number, grabY: number, finished: boolean) {
     cancelAnimationFrame(moveFrame.current);
     const update = () => {
-      void invoke("move_island", { grabY, finished }).catch(console.error);
+      void invoke("move_island", { grabX, grabY, free: dock.free, finished }).catch(console.error);
     };
     if (finished) update();
     else moveFrame.current = requestAnimationFrame(update);
@@ -33,35 +44,64 @@ export function Island({
     const point = grip.current;
     if (!point || point.id !== e.pointerId) return;
     if (finished) grip.current = null;
-    if (Math.abs(e.screenY - point.start) >= 4) moved.current = true;
+    if (Math.hypot(e.screenX - point.startX, e.screenY - point.startY) >= 4) moved.current = true;
     if (!moved.current) return;
+    setMoving(!finished);
     if (isTauriEnv()) {
-      moveWindow(point.y, finished);
+      moveWindow(point.x, point.y, finished);
     } else {
-      const y = e.clientY - point.y + e.currentTarget.offsetHeight / 2;
-      document.body.style.setProperty("--dock-y", (y / window.innerHeight) * 100 + "%");
+      const clamp = (n: number) => Math.max(0, Math.min(1, n));
+      const x = clamp((e.clientX - point.x + e.currentTarget.offsetWidth / 2) / window.innerWidth);
+      const y = clamp((e.clientY - point.y + e.currentTarget.offsetHeight / 2) / window.innerHeight);
+      if (!finished) return previewPosition(x, y);
+      const horizontal = Math.min(x, 1 - x) * innerWidth <= Math.min(y, 1 - y) * innerHeight;
+      const inner = (v: number) => Math.max(0.001, Math.min(0.999, v));
+      void setDock({
+        ...dock,
+        dock_x: dock.free ? x : horizontal ? Math.round(x) : inner(x),
+        dock_y: dock.free ? y : horizontal ? inner(y) : Math.round(y),
+      });
     }
   }
 
   useEffect(() => {
     if (!isTauriEnv()) return;
+    const copied = listen<NonNullable<typeof timing>>("ocr-copied", ({ payload }) =>
+      setTiming(payload),
+    );
+    const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
       if (payload.type !== "over") setDrag(payload.type === "enter");
     });
     return () => {
       cancelAnimationFrame(moveFrame.current);
+      copied.then((off) => off());
+      greet.then((off) => off());
       unlisten.then((off) => off());
     };
   }, []);
+  useEffect(() => {
+    if (!timing) return;
+    const timer = setTimeout(() => setTiming(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [timing]);
   return (
     <button
       className="island"
       data-drag={drag}
+      data-shape={dock.shape}
+      data-side={moving ? "free" : dockSide(dock)}
       onPointerDown={(e) => {
         if (!e.isPrimary || e.button !== 0) return;
         moved.current = false;
-        const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-        grip.current = { id: e.pointerId, y, start: e.screenY };
+        const rect = e.currentTarget.getBoundingClientRect();
+        grip.current = {
+          id: e.pointerId,
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          startX: e.screenX,
+          startY: e.screenY,
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => move(e, false)}
@@ -70,11 +110,13 @@ export function Island({
         if (grip.current?.id !== e.pointerId) return;
         cancelAnimationFrame(moveFrame.current);
         grip.current = null;
+        setMoving(false);
+        if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
       }}
       onClick={(e) => {
         if (!e.detail || !moved.current) onOpen();
       }}
-      title={`打开手边 · ${summon}，上下拖动调位置，拖入文件可投递到 VDI`}
+      title={`打开手边 · ${summon}，拖动调整位置，拖入文件可投递到 VDI`}
       aria-label="打开手边"
       onDragOver={(e) => {
         e.preventDefault();
@@ -88,9 +130,21 @@ export function Island({
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
-      <span className="island-face">
-        {drag ? <Send size={22} /> : <img src={logo} alt="" draggable={false} />}
-      </span>
+      {timing && !drag ? (
+        <span
+          className="copy-timing"
+          role="status"
+          title={"识字 " + timing.read + " ms · 写入 " + timing.copy + " ms"}
+        >
+          已复制
+          <br />
+          {timing.total} ms
+        </span>
+      ) : (
+        <span className="island-face">
+          {drag ? <Send size={19} /> : <Greeter key={greeting} shape={dock.shape} />}
+        </span>
+      )}
     </button>
   );
 }

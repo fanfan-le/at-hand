@@ -1,0 +1,658 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { emitTo } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  ArrowUpRight,
+  Circle,
+  Copy,
+  Download,
+  Highlighter,
+  ImagePlus,
+  Monitor,
+  Pencil,
+  Pin,
+  Redo2,
+  Scan,
+  Shield,
+  TextSelect,
+  Square,
+  Type,
+  Undo2,
+  X,
+} from "lucide-react";
+import { api, isTauriEnv } from "../api";
+import { bounds, compose, png, surface, type Box, type Mark, type Point } from "./drawing";
+import { fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
+import { chord, labelKey, readKeys } from "./keys";
+import { Pinned, type PinData } from "./Pinned";
+import "./shot.css";
+
+const tools = [
+  ["arrow", "箭头", ArrowUpRight],
+  ["rect", "矩形", Square],
+  ["ellipse", "椭圆", Circle],
+  ["pen", "画笔", Pencil],
+  ["highlight", "高亮", Highlighter],
+  ["text", "文字", Type],
+  ["mask", "遮挡", Shield],
+] as const;
+const colors = [
+  ["红色", "#ee4253"],
+  ["橙色", "#ffad17"],
+  ["绿色", "#12aa78"],
+  ["蓝色", "#2563eb"],
+  ["黑色", "#172137"],
+];
+const native = isTauriEnv();
+const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max));
+const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+// Desktop screenshots get a dedicated native window. Demo pins stay on the example desktop.
+export function ShotHost() {
+  const [quick, setQuick] = useState(() => native && getCurrentWindow().label.startsWith("shot-text-"));
+  const [editing, setEditing] = useState(native);
+  const [pins, setPins] = useState<(PinData & { id: number })[]>([]);
+  const serial = useRef(0);
+  useEffect(() => {
+    const open = (e: Event) => {
+      setQuick((e as CustomEvent<boolean>).detail);
+      setEditing(true);
+    };
+    window.addEventListener("preview-shot", open);
+    return () => window.removeEventListener("preview-shot", open);
+  }, []);
+  const close = () => {
+    if (native) void getCurrentWindow().close();
+    else setEditing(false);
+  };
+  return (
+    <>
+      {pins.map((pin) => (
+        <Pinned
+          key={pin.id}
+          pin={pin}
+          close={() => {
+            if (native) close();
+            else setPins((prev) => prev.filter((item) => item !== pin));
+          }}
+        />
+      ))}
+      {editing && (
+        <Editor
+          quick={quick}
+          close={close}
+          onPin={(pin) => {
+            const id = ++serial.current;
+            setPins((prev) => [...prev, { ...pin, id }]);
+            setEditing(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// Keep the original frame immutable, so undo/redo never accumulates compression artifacts.
+function Editor({
+  quick,
+  close,
+  onPin,
+}: {
+  /** Copy recognized text on pointer release. */ quick: boolean;
+  close: () => void;
+  onPin: (pin: PinData) => void;
+}) {
+  const [{ keys: bindings }] = useState(readKeys);
+  const [image, setImage] = useState<HTMLCanvasElement>();
+  const [view, setView] = useState(viewport);
+  const [box, setBox] = useState<Box>();
+  const [history, setHistory] = useState<Mark[]>([]);
+  const [index, setIndex] = useState(0);
+  const [tool, setTool] = useState<Mark["tool"]>("arrow");
+  const [color, setColor] = useState(colors[0][1]);
+  const [weight, setWeight] = useState(3);
+  const [line, setLine] = useState<Mark>();
+  const [typing, setTyping] = useState<Point>();
+  const [message, setMessage] = useState("");
+  const [reading, setReading] = useState<string>();
+  const [instant, setInstant] = useState(quick);
+  const requestId = useRef(0);
+  const recognizing = useRef(false);
+  useEffect(
+    () => () => {
+      requestId.current++;
+    },
+    [],
+  );
+  const [busy, setBusy] = useState(false);
+  const [bar, setBar] = useState({ width: 620, height: 100 });
+  const drag = useRef<{ start: Point; id: number; selecting: boolean }>();
+  const layer = useRef<HTMLCanvasElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const ratio = image ? Math.min(view.width / image.width, view.height / image.height) : 1;
+  const left = (view.width - (image?.width || 0) * ratio) / 2;
+  const top = (view.height - (image?.height || 0) * ratio) / 2;
+  const selected = box && box.width > 0 && box.height > 0 && !drag.current?.selecting;
+  const textSize = Math.max(2, Math.round(weight / ratio));
+
+  useEffect(() => {
+    const resize = () => setView(viewport());
+    window.addEventListener("resize", resize);
+    let disposed = false;
+    initialFrame()
+      .then((frame) => {
+        if (!disposed) setImage(frame);
+      })
+      .catch(async (e) => {
+        setMessage("无法加载截图 · " + String(e));
+        if (native) await getCurrentWindow().show();
+      });
+    return () => {
+      disposed = true;
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!image) return;
+    if (native)
+      void getCurrentWindow()
+        .show()
+        .then(() => getCurrentWindow().setFocus());
+    setView(viewport());
+  }, [image]);
+  useLayoutEffect(() => {
+    if (!menu.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { offsetWidth: width, offsetHeight: height } = entry.target as HTMLElement;
+      setBar({ width, height });
+    });
+    observer.observe(menu.current);
+    return () => observer.disconnect();
+  }, [selected, busy, reading]);
+  useLayoutEffect(() => {
+    if (!image || !box || !layer.current || !selected) return;
+    const marks = history.slice(0, index);
+    if (line) marks.push(line);
+    compose(layer.current, image, box, marks);
+  }, [image, box, history, index, selected, line]);
+
+  // Map pointer capture beyond the picture back to its nearest valid pixel.
+  function point(e: React.PointerEvent): Point {
+    const p = { x: Math.round((e.clientX - left) / ratio), y: Math.round((e.clientY - top) / ratio) };
+    const rect =
+      box && !drag.current?.selecting
+        ? box
+        : { x: 0, y: 0, width: image!.width, height: image!.height };
+    return {
+      x: rect.x + clamp(p.x - rect.x, rect.width),
+      y: rect.y + clamp(p.y - rect.y, rect.height),
+    };
+  }
+
+  function commit(mark: Mark) {
+    setHistory((prev) => [...prev.slice(0, index), mark]);
+    setIndex(index + 1);
+  }
+
+  // Finish inline text on blur or Enter, including IME composition.
+  function finishText() {
+    const text = input.current?.value.trim();
+    if (typing && text && box) {
+      // Keep the end of a short caption visible when the click was near the crop edge.
+      const ctx = layer.current!.getContext("2d")!;
+      ctx.font = "600 " + textSize * 6 + "px system-ui, sans-serif";
+      const x = Math.max(box.x, Math.min(typing.x, box.x + box.width - ctx.measureText(text).width));
+      const y = Math.max(box.y, Math.min(typing.y, box.y + box.height - textSize * 7));
+      commit({ tool: "text", color, weight: textSize, points: [{ x, y }], text });
+    }
+    setTyping(undefined);
+  }
+
+  // Selection and annotation are exclusive. Clicking outside a crop never silently discards edits.
+  function start(e: React.PointerEvent<HTMLDivElement>) {
+    if (reading !== undefined || !image || e.button !== 0 || !e.isPrimary || busy || typing) return;
+    const p = point(e);
+    // Without preventing the default pointer focus, the new input blurs on the same click.
+    if (box && tool === "text") {
+      e.preventDefault();
+      setTyping(p);
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { start: p, selecting: !box, id: e.pointerId };
+    if (!box) setBox(bounds(p, p));
+    else setLine({ tool, color, weight: textSize, points: [p] });
+    setMessage("");
+  }
+
+  // Freehand strokes keep the complete path. Geometric marks need just two endpoints.
+  function move(e: React.PointerEvent, end = false) {
+    const grip = drag.current;
+    if (!grip || grip.id !== e.pointerId) return;
+    const p = point(e);
+    if (end) drag.current = undefined;
+    if (grip.selecting) {
+      const rect = bounds(grip.start, p);
+      const valid = rect.width >= 3 && rect.height >= 3;
+      setBox(end && !valid ? undefined : rect);
+      if (end && valid && instant) void readText(rect, true);
+    } else if (line) {
+      const next = { ...line, points: tool === "pen" ? [...line.points, p] : [grip.start, p] };
+      if (end) {
+        if (tool === "pen" || Math.hypot(p.x - grip.start.x, p.y - grip.start.y) > 1) commit(next);
+        setLine(undefined);
+      } else setLine(next);
+    }
+  }
+
+  // Discard late OCR replies when the crop is cancelled. Never copy an empty result.
+  async function readText(rect: Box, direct: boolean) {
+    if (busy || !image) return;
+    const start = performance.now();
+    const id = ++requestId.current;
+    setBusy(true);
+    recognizing.current = true;
+    setMessage("正在本地识字…");
+    try {
+      const crop = surface(rect.width, rect.height);
+      compose(crop, image, rect, history.slice(0, index));
+      const text = await recognize(crop);
+      if (id !== requestId.current) return;
+      recognizing.current = false;
+      const recognized = performance.now();
+      if (!direct) {
+        setReading(text);
+        setMessage("");
+        return;
+      }
+      await api.copyText(text);
+      const end = performance.now();
+      // The island receives timing only. Returning focus never waits for a toast timeout.
+      await emitTo("island", "ocr-copied", {
+        total: Math.round(end - start),
+        read: Math.round(recognized - start),
+        copy: Math.round(end - recognized),
+      }).catch(() => {});
+      close();
+    } catch (e) {
+      if (id === requestId.current) setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (id === requestId.current) {
+        recognizing.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  // Let users check ambiguous characters before copying from a regular screenshot.
+  async function copyReading() {
+    if (!reading?.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api.copyText(reading);
+      close();
+    } catch (e) {
+      setMessage("复制失败 · " + String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function reset() {
+    requestId.current++;
+    setReading(undefined);
+    setBox(undefined);
+    setHistory([]);
+    setIndex(0);
+    setMessage("");
+    setTyping(undefined);
+  }
+
+  // Export just the crop. Native pinning reuses the editor window so the pin stays in place.
+  async function perform(action: "copy" | "save" | "pin") {
+    if (busy || !image || !box || !selected || drag.current) return;
+    setBusy(true);
+    try {
+      const result = surface(box.width, box.height);
+      compose(result, image, box, history.slice(0, index));
+      const blob = await png(result);
+      if (action === "pin") {
+        const pin = {
+          x: left + box.x * ratio,
+          y: top + box.y * ratio,
+          width: box.width * ratio,
+          height: box.height * ratio,
+        };
+        if (native)
+          await invoke("pin_frame", {
+            x: pin.x / view.width,
+            y: pin.y / view.height,
+            width: Math.min(1, pin.width / view.width),
+            height: Math.min(1, pin.height / view.height),
+          });
+        onPin({ ...pin, blob });
+      } else if (await output(blob, action)) close();
+    } catch (e) {
+      setMessage("操作失败 · " + String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    // Preserve native typing shortcuts while text is being entered.
+    function keys(e: KeyboardEvent) {
+      if (e.isComposing || e.defaultPrevented || typing || e.repeat) return;
+      if (reading !== undefined && !busy) {
+        if (e.key === "Escape") setReading(undefined);
+        else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void copyReading();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (busy) {
+        if (e.key === "Escape" && recognizing.current) {
+          requestId.current++;
+          close();
+        }
+        return;
+      }
+      const key = chord(e);
+      const toolChoice = tools.find(([id]) => bindings[id] === key);
+      if (e.key === "Escape") close();
+      else if (key === bindings.ocr && !drag.current) {
+        if (selected && box) void readText(box, false);
+        else setInstant(!instant);
+      } else if (!selected) return;
+      else if (key === bindings.undo) setIndex(Math.max(0, index - 1));
+      else if (key === bindings.redo) setIndex(Math.min(history.length, index + 1));
+      else if (key === bindings.save) void perform("save");
+      else if (key === bindings.copy || (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)))
+        void perform("copy");
+      else if (key === bindings.pin) void perform("pin");
+      else if (toolChoice) setTool(toolChoice[0]);
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+
+  // Prefer the nearest clear space, then keep all controls reachable on small screens.
+  const crop = box && {
+    left: left + box.x * ratio,
+    top: top + box.y * ratio,
+    width: box.width * ratio,
+    height: box.height * ratio,
+  };
+  const bottom = crop ? crop.top + crop.height : 0;
+  const toolbarY =
+    bottom + bar.height + 22 <= view.height
+      ? bottom + 11
+      : crop && crop.top > bar.height + 20
+        ? crop.top - bar.height - 10
+        : view.height - bar.height - 10;
+
+  return (
+    <div className="shot" role="dialog" aria-label="截图标注">
+      {image && (
+        <div
+          className="shot-paper"
+          ref={(el) => {
+            if (el && el.firstChild !== image) el.replaceChildren(image);
+          }}
+          style={{ left, top, width: image.width * ratio, height: image.height * ratio }}
+        />
+      )}
+      <div
+        className="shot-input"
+        style={selected ? crop : undefined}
+        onPointerDown={start}
+        onPointerMove={(e) => move(e)}
+        onPointerUp={(e) => move(e, true)}
+        onLostPointerCapture={() => {
+          if (drag.current?.selecting) setBox(undefined);
+          drag.current = undefined;
+          setLine(undefined);
+        }}
+      />
+      {crop && box && (
+        <div className="shot-selection" style={crop}>
+          <span style={{ top: crop.top > 32 ? -30 : 5 }}>
+            {box.width} × {box.height}
+          </span>
+          {selected && <canvas ref={layer} />}
+        </div>
+      )}
+      {typing && (
+        <input
+          autoFocus
+          aria-label="输入标注文字"
+          className="shot-text"
+          ref={input}
+          style={{
+            left: clamp(left + typing.x * ratio, view.width - 185),
+            top: clamp(top + typing.y * ratio, view.height - 42),
+            color,
+            fontSize: Math.max(15, textSize * 6 * ratio),
+          }}
+          placeholder="输入文字"
+          onBlur={finishText}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setTyping(undefined);
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+        />
+      )}
+      {reading !== undefined && (
+        <div className="shot-reading" role="dialog" aria-label="识别结果">
+          <strong>识别结果</strong>
+          <textarea
+            autoFocus
+            aria-label="识别文字"
+            value={reading}
+            spellCheck={false}
+            onChange={(e) => setReading(e.target.value)}
+            disabled={busy}
+          />
+          <footer>
+            <button disabled={busy} onClick={() => setReading(undefined)}>
+              返回标注
+            </button>
+            <button className="shot-copy" disabled={busy || !reading.trim()} onClick={copyReading}>
+              <Copy size={16} />
+              复制文字
+            </button>
+          </footer>
+        </div>
+      )}
+      {!box && (
+        <div className="shot-hint">
+          <b>{native ? "拖动框选" : "示例画面 · 拖动框选"}</b>
+          <button
+            aria-pressed={instant}
+            title={"框选后自动识别并复制 · " + labelKey(bindings.ocr)}
+            onClick={() => setInstant(!instant)}
+          >
+            <TextSelect size={17} />
+            {instant ? "松手复制文字" : "框选识字"}
+          </button>
+          {!native && (
+            <>
+              <label>
+                <ImagePlus size={16} />
+                选图片
+                <input
+                  hidden
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f)
+                      fromImage(f)
+                        .then(setImage)
+                        .catch(() => setMessage("无法打开图片"));
+                  }}
+                />
+              </label>
+              {typeof navigator.mediaDevices?.getDisplayMedia === "function" && (
+                <button
+                  onClick={() =>
+                    sharedFrame()
+                      .then(setImage)
+                      .catch(() => setMessage("未获取共享画面"))
+                  }
+                >
+                  <Monitor size={16} />
+                  截屏
+                </button>
+              )}
+            </>
+          )}
+          <button
+            disabled={!image}
+            onClick={() => {
+              if (!image) return;
+              const all = { x: 0, y: 0, width: image.width, height: image.height };
+              setBox(all);
+              if (instant) void readText(all, true);
+            }}
+          >
+            全选
+          </button>
+          <button title="取消截图 (Esc)" onClick={close}>
+            <X size={17} />
+          </button>
+        </div>
+      )}
+      {selected && crop && reading === undefined && !busy && (
+        <div
+          ref={menu}
+          className="shot-menu"
+          style={{
+            top: Math.max(6, toolbarY),
+            left:
+              clamp(crop.left + crop.width / 2 - bar.width / 2 - 8, view.width - bar.width - 16) + 8,
+          }}
+        >
+          <div role="toolbar" aria-label="标注工具">
+            {tools.map(([id, name, Icon]) => (
+              <button
+                key={id}
+                title={name + " · " + labelKey(bindings[id])}
+                aria-label={name}
+                aria-pressed={tool === id}
+                onClick={() => setTool(id)}
+              >
+                <Icon size={18} />
+              </button>
+            ))}
+            <i />
+            <button
+              aria-label="撤销"
+              title={"撤销 · " + labelKey(bindings.undo)}
+              disabled={index === 0}
+              onClick={() => setIndex(index - 1)}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              aria-label="重做"
+              title={"重做 · " + labelKey(bindings.redo)}
+              disabled={index === history.length}
+              onClick={() => setIndex(index + 1)}
+            >
+              <Redo2 size={17} />
+            </button>
+            <button title="重新框选" onClick={reset}>
+              <Scan size={17} />
+            </button>
+            <i />
+            <button
+              aria-label="提取文字"
+              title={"提取文字 · " + labelKey(bindings.ocr)}
+              onClick={() => box && readText(box, false)}
+            >
+              <TextSelect size={17} />
+              提取文字
+            </button>
+            <button
+              aria-label="钉图"
+              title={"钉图 · " + labelKey(bindings.pin)}
+              disabled={busy}
+              onClick={() => perform("pin")}
+            >
+              <Pin size={16} />
+              钉图
+            </button>
+            <button
+              aria-label="保存 PNG"
+              title={"保存 PNG · " + labelKey(bindings.save)}
+              disabled={busy}
+              onClick={() => perform("save")}
+            >
+              <Download size={17} />
+            </button>
+            <button
+              className="shot-copy"
+              aria-label="复制截图"
+              title={"复制截图 · " + labelKey(bindings.copy)}
+              disabled={busy}
+              onClick={() => perform("copy")}
+            >
+              <Copy size={16} />
+              复制
+            </button>
+            <button title="关闭截图 (Esc)" onClick={close}>
+              <X size={17} />
+            </button>
+          </div>
+          <div className="shot-palette">
+            <strong>{tools.find(([id]) => id === tool)?.[1]}</strong>
+            {tool === "mask" ? (
+              <span>拖动方框，用纯色遮住内容</span>
+            ) : (
+              <>
+                {colors.map(([name, hex]) => (
+                  <button
+                    key={hex}
+                    title={name}
+                    aria-pressed={color === hex}
+                    onClick={() => setColor(hex)}
+                  >
+                    <b style={{ background: hex }} />
+                  </button>
+                ))}
+                {tool !== "highlight" && (
+                  <>
+                    <i />
+                    {[2, 3, 5].map((n, i) => (
+                      <button
+                        key={n}
+                        title={["细", "中", "粗"][i]}
+                        aria-pressed={weight === n}
+                        onClick={() => setWeight(n)}
+                      >
+                        <b style={{ width: n * 2 + 1, height: n * 2 + 1 }} />
+                      </button>
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {message && <p role="status">{message}</p>}
+    </div>
+  );
+}

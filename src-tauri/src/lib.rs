@@ -6,6 +6,8 @@ mod extractor;
 mod indexer;
 mod layout;
 mod models;
+mod screenshot;
+mod shot_ocr;
 
 use commands::AppState;
 use db::Database;
@@ -28,6 +30,7 @@ fn show_island(app: &tauri::AppHandle) {
         if let Some(pill) = app.get_webview_window("island") {
             let _ = layout::place_island(&pill);
             let _ = pill.show();
+            let _ = pill.emit("greet", ());
         }
     }
 }
@@ -94,6 +97,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(app_state)
+        .manage(screenshot::Capture::default())
+        .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
@@ -102,9 +107,16 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if *shortcut == Shortcut::new(Some(Modifiers::ALT), Code::Space) {
                         toggle_window(app);
+                    } else {
+                        // The main webview guards open forms and forwards capture to the editor.
+                        let quick = app.state::<screenshot::CaptureKey>().quick(shortcut);
+                        let _ = app.emit_to("main", "capture-shortcut", quick);
                     }
                 })
                 .build(),
@@ -129,7 +141,7 @@ pub fn run() {
                 None::<&str>,
             )?;
             let island_i =
-                MenuItem::with_id(app, "island", "显示 / 隐藏右侧悬浮球", true, None::<&str>)?;
+                MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
             let reindex_i =
                 MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
             let update_i =
@@ -201,6 +213,13 @@ pub fn run() {
                     drops::receive(window, paths);
                 }
             }
+            // Screenshot windows are disposable. Closing a pin must release its image.
+            if window.label().starts_with("shot-") {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    screenshot::finish(window.app_handle(), window.label());
+                }
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window.label() == "main" {
@@ -215,6 +234,8 @@ pub fn run() {
             open_launcher,
             layout::resize_launcher,
             layout::move_island,
+            layout::get_dock,
+            layout::set_dock,
             commands::search_all,
             commands::upsert_quick_item,
             commands::delete_quick_item,
@@ -227,7 +248,12 @@ pub fn run() {
             commands::get_stats,
             commands::get_default_watch_dirs,
             commands::copy_text,
-            commands::capture_region,
+            screenshot::bind_capture,
+            screenshot::capture_region,
+            screenshot::take_frame,
+            shot_ocr::read_selection,
+            screenshot::pin_frame,
+            screenshot::export_frame,
             commands::open_path,
             commands::reveal_in_folder,
             commands::deliver_to_vdi_dir,

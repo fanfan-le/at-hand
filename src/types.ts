@@ -39,6 +39,8 @@ export interface AppSettings {
   enableOcr: boolean;
   enableClipboard: boolean;
   vdiDropDir: string;
+  /** Previous confirmed import directories, most recent first. */
+  vdiRecentDirs: string[];
   shortcut: string;
   hideAfterCopy: boolean;
 }

@@ -30,8 +30,8 @@
       {
         "label": "island",
         "title": "手边",
-        "width": 52,
-        "height": 52,
+        "width": 88,
+        "height": 86,
         "visible": false,
         "focus": false,
         "focusable": false,

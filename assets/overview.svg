@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="478" viewBox="0 0 1160 478" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" fill="#182c4d">
+  <title>手边开发版示意图 · 搜索、标注与钉图</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".5"><stop stop-color="#f0f6ff"/><stop offset=".55" stop-color="#c6e2ff"/><stop offset="1" stop-color="#ceccfa"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-35%" width="180%" height="190%"><feDropShadow dx="0" dy="13" stdDeviation="16" flood-color="#304988" flood-opacity=".19"/></filter>
+    <g id="pin" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"><path d="M6 3H18L16 6V11L20 15V17H4V15L8 11V6Z M12 17V23"/></g>
+  </defs>
+  <rect width="1160" height="478" rx="26" fill="url(#sky)"/>
+  <path d="M0 25V348Q620 464 813 0H25Q0 0 0 25" fill="#fff" opacity=".29"/>
+  <path d="M350 478Q669 183 1160 298V453Q1160 478 1135 478" fill="#f4f9ff" opacity=".37"/>
+  <g transform="translate(58 53)">
+    <rect width="578" height="371" rx="22" fill="white" filter="url(#shadow)"/>
+    <rect x="20" y="20" width="391" height="46" rx="12" fill="#f7faff" stroke="#8fb8fb"/>
+    <g stroke="#165cbf" fill="none" stroke-width="2.4" stroke-linecap="round">
+      <circle cx="45" cy="41" r="8"/><path d="M51 47L57 53"/>
+      <circle cx="445" cy="35" r="4"/><circle cx="445" cy="51" r="4"/><path d="M448 38L463 53M448 48L463 33"/>
+    </g>
+    <text x="73" y="50" font-size="19">春季展览</text>
+    <rect x="484" y="25" width="74" height="36" rx="10" fill="#eaf3ff"/><text x="498" y="49" font-size="16" fill="#1554af">收起 »</text>
+    <g font-size="16" fill="#586984"><text x="30" y="101" fill="#1057c4" font-weight="bold">全部</text><text x="94" y="101">常用</text><text x="157" y="101">文件</text><text x="221" y="101">剪贴板</text><text x="302" y="101">VDI 投递</text></g>
+    <path d="M0 119H578M0 313H578" stroke="#e1e9f5"/>
+    <rect x="12" y="129" width="554" height="57" rx="12" fill="#eaf3ff"/>
+    <g transform="translate(26 139)">
+      <rect width="37" height="37" rx="10" fill="#316fee"/><rect x="11" y="10" width="15" height="19" rx="3" fill="none" stroke="white" stroke-width="2"/><rect x="15" y="7" width="7" height="6" rx="2" fill="white"/>
+      <rect y="59" width="37" height="37" rx="10" fill="#ffe2dc"/><path d="M11 68H21L26 73V88H11ZM14 77H23M14 82H20" stroke="#ae4738" stroke-width="2" fill="none"/>
+      <rect y="118" width="37" height="37" rx="10" fill="#d5f7e7"/><path d="M10 128H27V145H10ZM10 134H27M16 134V145" fill="none" stroke="#128361" stroke-width="2"/>
+    </g>
+    <g font-size="17" font-weight="600"><text x="78" y="154">春季展览 · 周四会议安排</text><text x="78" y="213">春季展览 · 项目提案.pdf</text><text x="78" y="272">春季展览预算表.xlsx</text></g>
+    <g fill="#647592" font-size="14"><text x="78" y="175">刚刚复制</text><text x="78" y="234">文档 / 春季展览 · 4 分钟前</text><text x="78" y="293">文档 / 春季展览 · 14 分钟前</text><text x="480" y="163">剪贴板</text><text x="480" y="222">PDF</text><text x="480" y="281">XLSX</text></g>
+    <text x="30" y="347" font-size="15" fill="#576d8c">↑ ↓　选择　　 Esc　收起</text>
+    <rect x="433" y="323" width="122" height="37" rx="10" fill="#1963dd"/><text x="451" y="347" font-size="16" fill="white">复制内容 ↵</text>
+  </g>
+  <g transform="translate(699 94)">
+    <rect width="400" height="208" rx="13" fill="white" filter="url(#shadow)"/>
+    <use href="#pin" x="346" y="21" color="#316fee"/>
+    <text x="27" y="40" font-size="15" fill="#316fee" font-weight="bold" letter-spacing="2">AT HAND　 /　 项目笔记</text>
+    <text x="27" y="86" font-size="27" font-weight="bold">春季展览 · 会议安排</text>
+    <path d="M27 105H373" stroke="#dbe5ef"/>
+    <rect x="26" y="130" width="103" height="23" rx="3" fill="#ffdf8b"/>
+    <text x="28" y="147" font-size="19">周四 14:30　 三楼山茶会议室</text>
+    <path d="M352 181L268 159M280 172L268 159 286 155" stroke="#eb4654" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <rect x="17" y="227" width="366" height="57" rx="15" fill="white" filter="url(#shadow)"/>
+    <g transform="translate(32 238)" fill="none" stroke="#304563" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+      <rect width="34" height="34" rx="8" fill="#e2efff" stroke="none"/><path d="M10 24L24 10M12 10H24V22" stroke="#2465dd"/>
+      <rect x="51" y="9" width="17" height="17" rx="2"/><circle cx="99" cy="17" r="9"/><path d="M131 10H149M140 10V25M136 25H144"/>
+      <path d="M166 6V28" stroke="#d8e2ef"/>
+    </g>
+    <use href="#pin" x="210" y="242" color="#203453"/><text x="238" y="261" font-size="16">钉图</text>
+    <rect x="292" y="238" width="77" height="34" rx="10" fill="#1963dd"/><text x="314" y="261" fill="white" font-size="16">复制</text>
+  </g>
+</svg>

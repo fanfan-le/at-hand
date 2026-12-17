@@ -8,7 +8,7 @@ import {
   Laptop,
   Monitor,
   ChevronDown,
-  ScanLine,
+  Scissors,
   FolderSearch,
   Clipboard,
   LockKeyhole,
@@ -42,14 +42,14 @@ const features = [
     "从剪贴板找回最近复制的文字。常用的地址和回复可以直接存进速查库。",
   ],
   [
-    ScanLine,
+    Scissors,
     "只需要屏幕上的一小块？",
-    "在浮窗中点截图，手边自动让开。拖选区域后，直接粘贴到聊天或文档。",
+    "开发版可用剪刀框选、标注和钉图。按 Ctrl / ⌘ + Shift + 2 框住一行字，松开即可离线识别并复制。",
   ],
   [
     Send,
     "要把文件送进云桌面？",
-    "把多个文件拖到右侧悬浮球，核对文件和 IT 授权目录后一次投递。失败的文件可以单独重试。",
+    "拖入多个文件，从最近目录中选择 IT 授权的目标，确认后一起投递。失败的文件可以单独重试。",
   ],
   [
     LockKeyhole,

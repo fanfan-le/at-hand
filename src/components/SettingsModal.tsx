@@ -12,10 +12,22 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { version } from "../../package.json";
 import { api, isTauriEnv } from "../api";
+import { KeySettings } from "../shot/KeySettings";
+import type { ShotKeys } from "../shot/keys";
+import { Greeter } from "../../assets/Greeter";
+import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
 
 interface Props {
+  /** Shared screen anchor and floating shape. */
+  dock: Dock;
+  /** Key bindings last committed successfully. */
+  shotKeys: ShotKeys;
+  /** Global capture registration failure at startup. */
+  shortcutError: string;
+  /** Verify OS availability and persist the complete key map. */
+  onSaveKeys: (keys:ShotKeys) => Promise<void>;
   settings: AppSettings;
   stats: IndexStats | null;
   updateState: UpdateState;
@@ -28,6 +40,10 @@ interface Props {
 }
 
 export const SettingsModal: React.FC<Props> = ({
+  dock,
+  shotKeys,
+  shortcutError,
+  onSaveKeys,
   settings,
   stats,
   updateState,
@@ -38,7 +54,11 @@ export const SettingsModal: React.FC<Props> = ({
   onNotify,
   onImported,
 }) => {
-  const [draft, setDraft] = useState<AppSettings>({ ...settings });
+  const [keys, changeKeys] = useState(shotKeys);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(shortcutError);
+  const [floating, setFloating] = useState(dock);
+  const [draft, setDraft] = useState<AppSettings>(settings);
   const [importText, setImportText] = useState("");
   const [showImportBox, setShowImportBox] = useState(false);
 
@@ -91,13 +111,25 @@ export const SettingsModal: React.FC<Props> = ({
     }
   };
 
+  // Check OS availability first. Restore the old bindings if remaining settings fail.
   const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    let rebound = false;
     try {
-      await onSaveSettings(draft);
+      if (keys !== shotKeys || shortcutError) {
+        await onSaveKeys(keys);
+        rebound = true;
+      }
+      if (draft !== settings) await onSaveSettings(draft);
+      if (floating !== dock) await setDock(floating);
       onNotify("设置已保存");
       onClose();
     } catch (e) {
-      onNotify("设置保存失败 · " + String(e));
+      if (rebound) await onSaveKeys(shotKeys).catch(() => {});
+      setSaveError(String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -120,6 +152,27 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
+          <section className="dock-options">
+            <div><strong>悬浮入口</strong><button onClick={() => setFloating(defaultDock)}>恢复默认</button></div>
+            <div role="group" aria-label="悬浮形状">
+              {(Object.keys(dockShapes) as Dock["shape"][]).map(shape => (
+                <button key={shape} aria-pressed={floating.shape === shape}
+                  onClick={() => setFloating({ ...floating, shape })}>
+                  <Greeter shape={shape} />{dockShapes[shape].name}
+                </button>
+              ))}
+            </div>
+            <div role="group" aria-label="悬浮位置">
+              {(Object.keys(sides) as Side[]).map(side => (
+                <button key={side} aria-pressed={dockSide(floating) === side}
+                  onClick={() => setFloating(anchor(floating, side))}>
+                  {sides[side]}
+                </button>
+              ))}
+            </div>
+            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。鼠标靠近时会挥手。"}</p>
+          </section>
+          <KeySettings value={keys} change={next => { changeKeys(next); setSaveError(""); }} />
           {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条常用内容　{stats.totalClipboard} 条剪贴板记录</div>}
           {/* Watched Folders */}
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2.5">
@@ -206,7 +259,7 @@ export const SettingsModal: React.FC<Props> = ({
               <span>VDI 单向导入目录</span>
             </div>
             <p className="text-slate-600">
-              请选择 IT 授权的文件夹。将一组文件拖到右侧悬浮球，确认后即可投递。
+              请选择 IT 授权的文件夹。将一组文件拖到悬浮入口，确认后即可投递。
             </p>
             <div className="flex gap-2">
               <input
@@ -223,6 +276,23 @@ export const SettingsModal: React.FC<Props> = ({
                 选择目录
               </button>
             </div>
+            {draft.vdiRecentDirs.length > 0 && (
+              <details className="vdi-history">
+                <summary>最近目录 · 选择可切换，移除仅清除记录</summary>
+                {draft.vdiRecentDirs.map((dir) => (
+                  <div key={dir}>
+                    <button title={dir} aria-pressed={draft.vdiDropDir === dir}
+                      onClick={() => setDraft({ ...draft, vdiDropDir: dir })}>
+                      <span>{dir}</span>
+                    </button>
+                    <button aria-label={"移除记录 " + dir} title="移除记录"
+                      onClick={() => setDraft({ ...draft, vdiRecentDirs: draft.vdiRecentDirs.filter(d => d !== dir) })}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </details>
+            )}
           </div>
 
           {/* Team Share Import/Export */}
@@ -320,9 +390,9 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-300/60 shrink-0 text-xs">
-          <span className="text-slate-600">
+          {saveError ? <span role="alert" className="text-rose-700 flex-1">{saveError}</span> : <span className="text-slate-600">
             呼出 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">{summon}</kbd>
-          </span>
+          </span>}
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
@@ -332,6 +402,7 @@ export const SettingsModal: React.FC<Props> = ({
             </button>
             <button
               onClick={handleSave}
+              disabled={saving}
               className="px-4 py-1.5 rounded-lg primary-glass"
             >
               保存设置

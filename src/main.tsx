@@ -5,13 +5,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriEnv } from "./api";
 import { Island } from "./components/Island";
 import App from "./App";
+import { ShotHost } from "./shot/Editor";
 import "./index.css";
 import "../assets/material.css";
 
-const island = isTauriEnv() && getCurrentWindow().label === "island";
+const label = isTauriEnv() ? getCurrentWindow().label : "preview";
 if (!isTauriEnv()) document.body.classList.add("browser-stage");
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    {island ? <Island onOpen={() => invoke("open_launcher")} /> : <App />}
-  </React.StrictMode>,
+  <>
+    {label.startsWith("shot-") || label === "preview" ? <ShotHost /> : null}
+    <React.StrictMode>
+      {label === "island" ? (
+        <Island onOpen={() => invoke("open_launcher")} />
+      ) : (
+        !label.startsWith("shot-") && <App />
+      )}
+    </React.StrictMode>
+  </>,
 );

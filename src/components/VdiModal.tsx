@@ -9,6 +9,8 @@ interface Props {
   removeFile: (path: string) => void;
   clearFiles: () => void;
   directory: string;
+  /** Previously confirmed destinations. Selecting one only changes this draft. */
+  recent: string[];
   saveDirectory: (path: string) => Promise<void>;
   onClose: () => void;
 }
@@ -22,11 +24,14 @@ export function VdiModal({
   removeFile,
   clearFiles,
   directory,
+  recent,
   saveDirectory,
   onClose,
 }: Props) {
   const [chosen, setFolder] = useState<string>();
   const folder = chosen ?? directory;
+  // Keep the active destination reachable when the user changes their mind before confirming.
+  const alternatives = [directory, ...recent].filter((dir) => dir && dir !== folder);
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
@@ -203,6 +208,20 @@ export function VdiModal({
             <strong title={folder}>{folder || "设置 VDI 导入目录"}</strong>
             <span>{folder ? "更换目录" : "选择目录"}</span>
           </button>
+        )}
+        {!complete && alternatives.length > 0 && (
+          <details className="vdi-history">
+            <summary>最近目录 · {alternatives.length}</summary>
+            {alternatives.map((dir) => (
+              <button disabled={busy} key={dir} title={dir} onClick={(event) => {
+                setFolder(dir);
+                setError("");
+                event.currentTarget.closest("details")?.removeAttribute("open");
+              }}>
+                <FolderOpen size={14} /><span>{dir}</span>
+              </button>
+            ))}
+          </details>
         )}
         {error && (
           <p role="alert" className="text-rose-700 mt-2 break-all">

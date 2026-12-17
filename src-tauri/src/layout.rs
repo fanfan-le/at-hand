@@ -2,7 +2,40 @@
 // of the work area so its position survives changes in scale and resolution.
 use crate::commands::AppState;
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    #[default]
+    Ball,
+    Pill,
+    Tab,
+    Panda,
+    Fox,
+    Dino,
+    Bot,
+    Duck,
+    Astro,
+}
+
+impl Shape {
+    // Match the visible control rather than leaving a large invisible hit area.
+    fn size(self, scale: f64) -> PhysicalSize<u32> {
+        let (w, h): (f64, f64) = match self {
+            Self::Ball
+            | Self::Panda
+            | Self::Fox
+            | Self::Dino
+            | Self::Bot
+            | Self::Duck
+            | Self::Astro => (88., 86.),
+            Self::Pill => (84., 82.),
+            Self::Tab => (80., 78.),
+        };
+        PhysicalSize::new((w * scale).round() as u32, (h * scale).round() as u32)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(default)]
@@ -11,6 +44,9 @@ pub struct Layout {
     height: f64,
     // Old layouts only had x/y for the top capsule. Start those users at mid-height.
     dock_y: f64,
+    dock_x: f64,
+    free: bool,
+    shape: Shape,
 }
 
 impl Default for Layout {
@@ -19,6 +55,9 @@ impl Default for Layout {
             width: 552.,
             height: 336.,
             dock_y: 0.5,
+            dock_x: 1.,
+            free: false,
+            shape: Shape::Ball,
         }
     }
 }
@@ -77,6 +116,59 @@ pub fn remember(win: &WebviewWindow) {
     }
 }
 
+#[tauri::command]
+pub fn get_dock(window: WebviewWindow) -> Layout {
+    saved(&window)
+}
+
+// Both webviews use the same saved position. Never overwrite the panel dimensions from JS.
+#[tauri::command]
+pub fn set_dock(
+    window: WebviewWindow,
+    dock_x: f64,
+    dock_y: f64,
+    free: bool,
+    shape: Shape,
+) -> Result<(), String> {
+    if window.label() != "main" || !dock_x.is_finite() || !dock_y.is_finite() {
+        return Err("无效的悬浮位置".into());
+    }
+    persist(&window, |layout| {
+        layout.shape = shape;
+        layout.free = free;
+        (layout.dock_x, layout.dock_y) = snap(dock_x, dock_y, 1., 1., free);
+    })
+}
+
+// Compare distances in physical pixels, keeping just one edge coordinate exact at corners.
+fn snap(x: f64, y: f64, width: f64, height: f64, free: bool) -> (f64, f64) {
+    let (x, y) = (x.clamp(0., 1.), y.clamp(0., 1.));
+    if free {
+        return (x, y);
+    }
+    if x.min(1. - x) * width <= y.min(1. - y) * height {
+        (x.round(), y.clamp(0.001, 0.999))
+    } else {
+        (x.clamp(0.001, 0.999), y.round())
+    }
+}
+
+// Release the database lock before notifying the panel and the floating control.
+fn persist(window: &WebviewWindow, change: impl FnOnce(&mut Layout)) -> Result<(), String> {
+    let state = window.state::<AppState>();
+    let layout = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let mut layout = db.layout().unwrap_or_default();
+        change(&mut layout);
+        db.save_layout(layout).map_err(|e| e.to_string())?;
+        layout
+    };
+    window
+        .app_handle()
+        .emit("dock-changed", layout)
+        .map_err(|e| e.to_string())
+}
+
 // Match the transparent webview to the target monitor before it becomes visible.
 pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
     let target = win
@@ -86,11 +178,17 @@ pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
         .or_else(|| win.primary_monitor().ok().flatten());
     if let Some(monitor) = target {
         let area = monitor.work_area();
-        let side = (52. * monitor.scale_factor()).round() as u32;
-        let x = dock(area.position.x, area.size.width, side, 1.);
-        let y = dock(area.position.y, area.size.height, side, saved(win).dock_y);
+        let layout = saved(win);
+        let size = layout.shape.size(monitor.scale_factor());
+        let x = dock(area.position.x, area.size.width, size.width, layout.dock_x);
+        let y = dock(
+            area.position.y,
+            area.size.height,
+            size.height,
+            layout.dock_y,
+        );
         win.set_position(PhysicalPosition::new(x, y))?;
-        win.set_size(PhysicalSize::new(side, side))?;
+        win.set_size(size)?;
     }
     Ok(())
 }
@@ -98,8 +196,14 @@ pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
 // Only the island can reposition itself. Use physical cursor coordinates to avoid
 // accumulating CSS rounding errors and persist just once when the user lets go.
 #[tauri::command]
-pub fn move_island(window: WebviewWindow, grab_y: f64, finished: bool) -> Result<(), String> {
-    if window.label() != "island" || !grab_y.is_finite() {
+pub fn move_island(
+    window: WebviewWindow,
+    grab_x: f64,
+    grab_y: f64,
+    free: bool,
+    finished: bool,
+) -> Result<(), String> {
+    if window.label() != "island" || !grab_x.is_finite() || !grab_y.is_finite() {
         return Err("无效的悬浮球位置".into());
     }
     let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? else {
@@ -111,25 +215,31 @@ pub fn move_island(window: WebviewWindow, grab_y: f64, finished: bool) -> Result
     let height = area.size.height.max(1) as f64;
     let center = cursor.y - area.position.y as f64 - grab_y * monitor.scale_factor()
         + size.height as f64 / 2.;
-    let y = dock(area.position.y, area.size.height, size.height, center / height);
-    let x = dock(area.position.x, area.size.width, size.width, 1.);
+    let width = area.size.width.max(1) as f64;
+    let center_x = cursor.x - area.position.x as f64 - grab_x * monitor.scale_factor()
+        + size.width as f64 / 2.;
+    let (dock_x, dock_y) = snap(
+        center_x / width,
+        center / height,
+        width,
+        height,
+        !finished || free,
+    );
+    let y = dock(area.position.y, area.size.height, size.height, dock_y);
+    let x = dock(area.position.x, area.size.width, size.width, dock_x);
     window
         .set_position(PhysicalPosition::new(x, y))
         .map_err(|e| e.to_string())?;
     if finished {
-        let state = window.state::<AppState>();
-        let db = state.db.lock().map_err(|e| e.to_string())?;
-        let dock_y = ((y - area.position.y) as f64 + size.height as f64 / 2.) / height;
-        db.save_layout(Layout {
-            dock_y,
-            ..db.layout().unwrap_or_default()
-        })
-        .map_err(|e| e.to_string())?;
+        persist(&window, |layout| {
+            layout.dock_y = dock_y;
+            layout.dock_x = dock_x;
+        })?;
     }
     Ok(())
 }
 
-// Reopen at the right edge, centered on the same point for both panel sizes.
+// Reopen at the saved anchor, centered on the same point for both panel sizes.
 pub fn place(win: &WebviewWindow, compact: Option<bool>) -> tauri::Result<()> {
     let target = win
         .cursor_position()
@@ -152,7 +262,7 @@ pub fn place(win: &WebviewWindow, compact: Option<bool>) -> tauri::Result<()> {
         area.size.width,
         scale,
         layout.width,
-        1.,
+        layout.dock_x,
         420.,
     );
     let (y, h) = fit(
@@ -203,9 +313,34 @@ mod tests {
     }
 
     #[test]
+    fn snap_and_free_positions_follow_shape_size() {
+        assert_eq!(snap(0.1, 0.5, 1600., 900., false), (0., 0.5));
+        assert_eq!(snap(0.9, 0.5, 1600., 900., false), (1., 0.5));
+        assert_eq!(snap(0.35, 0.8, 1600., 900., true), (0.35, 0.8));
+        assert_eq!(snap(-0.1, 0.5, 1600., 900., true), (0., 0.5));
+        assert_eq!(snap(0.2, 0.25, 1600., 900., false), (0.2, 0.));
+        assert_eq!(snap(0.5, 0.95, 1600., 900., false), (0.5, 1.));
+        assert_eq!(Shape::Tab.size(1.5), PhysicalSize::new(120, 117));
+        assert_eq!(dock(-1000, 1000, Shape::Pill.size(1.).width, 1.), -84);
+    }
+
+    #[test]
+    fn every_companion_round_trips() {
+        for name in [
+            "ball", "pill", "tab", "panda", "fox", "dino", "bot", "duck", "astro",
+        ] {
+            let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
+            assert_eq!(serde_json::to_value(shape).unwrap(), name);
+        }
+    }
+
+    #[test]
     fn upgrade_preserves_size_without_restoring_the_top_capsule() {
         let old = r#"{"width":864,"height":540,"x":0.5,"y":0}"#;
         let layout: Layout = serde_json::from_str(old).unwrap();
-        assert_eq!((layout.width, layout.height, layout.dock_y), (864., 540., 0.5));
+        assert_eq!(
+            (layout.width, layout.height, layout.dock_y),
+            (864., 540., 0.5)
+        );
     }
 }

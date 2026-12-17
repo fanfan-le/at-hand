@@ -132,6 +132,7 @@ impl Database {
             enable_ocr: true,
             enable_clipboard: true,
             vdi_drop_dir: String::new(),
+            vdi_recent_dirs: vec![],
             shortcut: "Alt+Space".into(),
             hide_after_copy: true,
         }
@@ -733,6 +734,27 @@ mod tests {
             assert_eq!(db.search_files(q, &[], 30).unwrap().len(), 30);
             assert!(db.search_files(q, &["png".into()], 30).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn vdi_history_migrates_without_resetting_preferences() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        let mut json = serde_json::to_value(db.get_settings()).unwrap();
+        json.as_object_mut().unwrap().remove("vdiRecentDirs");
+        json["vdiDropDir"] = "/old".into();
+        json["enableClipboard"] = false.into();
+        let mut settings: AppSettings = serde_json::from_value(json).unwrap();
+        assert!(settings.vdi_recent_dirs.is_empty());
+        settings.vdi_recent_dirs.push("/other".into());
+        db.save_settings(&settings).unwrap();
+        let loaded = db.get_settings();
+        assert_eq!(loaded.vdi_drop_dir, "/old");
+        assert_eq!(loaded.vdi_recent_dirs, ["/other"]);
+        assert!(!loaded.enable_clipboard);
     }
 
     #[test]

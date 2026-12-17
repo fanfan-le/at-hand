@@ -1,0 +1,110 @@
+import { invoke } from "@tauri-apps/api/core";
+import { isTauriEnv } from "../api";
+import { isMac } from "../launcher";
+
+const mod = isMac ? "Super+" : "Ctrl+";
+const defaults = {
+  capture: mod + "Shift+1",
+  quick: mod + "Shift+2",
+  ocr: "O",
+  pin: "Shift+P",
+  copy: mod + "C",
+  save: mod + "S",
+  undo: mod + "Z",
+  redo: mod + "Shift+Z",
+  arrow: "A",
+  rect: "R",
+  ellipse: "E",
+  pen: "P",
+  text: "T",
+  highlight: "H",
+  mask: "M",
+};
+export type Action = keyof typeof defaults;
+export const keyLabels: Record<Action, string> = {
+  capture: "开始截图",
+  quick: "框选识字",
+  ocr: "提取文字",
+  pin: "钉图",
+  copy: "复制",
+  save: "保存 PNG",
+  undo: "撤销",
+  redo: "重做",
+  arrow: "箭头",
+  rect: "矩形",
+  ellipse: "椭圆",
+  pen: "画笔",
+  text: "文字",
+  highlight: "高亮",
+  mask: "遮挡",
+};
+export const defaultKeys = { global: false, keys: defaults };
+export type ShotKeys = typeof defaultKeys;
+const storage = "at-hand-shot-keys";
+
+// Share the same origin's preferences with newly opened native editor windows.
+export function readKeys(): ShotKeys {
+  try {
+    const data = JSON.parse(localStorage.getItem(storage) || "null");
+    if (data) return { global: data.global === true, keys: { ...defaults, ...data.keys } };
+  } catch {
+    /* Use defaults when browser storage is unavailable. */
+  }
+  return defaultKeys;
+}
+
+export function labelKey(key: string) {
+  return key.replace("Super", isMac ? "⌘" : "Win").replace("Alt", isMac ? "⌥" : "Alt");
+}
+
+// Use physical key codes so Shift+1 is recorded as 1 instead of an exclamation mark.
+export function chord(e: KeyboardEvent) {
+  if (!/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2]))$/.test(e.code)) return "";
+  return [
+    e.ctrlKey && "Ctrl",
+    e.metaKey && "Super",
+    e.altKey && "Alt",
+    e.shiftKey && "Shift",
+    e.code.replace(/^(Key|Digit)/, ""),
+  ]
+    .filter(Boolean)
+    .join("+");
+}
+
+export function validateKey(settings: ShotKeys, action: Action, key: string) {
+  if (!key) return "请按字母、数字或 F1–F12，可搭配修饰键。";
+  if (action === "capture" || action === "quick") {
+    if (!/^(Ctrl|Super|Alt)\+/.test(key)) return "截图和框选识字需搭配 Ctrl、Alt 或 Command。";
+    if (
+      ["1", "2", "3", "4", "5", "D", "K", "N", "C", "V", "X", "A", "Z", "S", "W", "Q", "R", "T"].some(
+        (k) => mod + k === key,
+      ) ||
+      /^Alt\+[1-9]$/.test(key) ||
+      key === "Alt+F4"
+    )
+      return "与常用操作冲突，请换一组按键。";
+  }
+  const conflict = (Object.keys(settings.keys) as Action[]).find(
+    (k) => k !== action && settings.keys[k] === key,
+  );
+  return conflict ? "已用于「" + keyLabels[conflict] + "」，请换一组按键。" : "";
+}
+
+export async function bindKey(settings: ShotKeys) {
+  if (isTauriEnv())
+    await invoke("bind_capture", {
+      keys: settings.global ? [settings.keys.capture, settings.keys.quick] : [],
+    });
+}
+
+// Reject conflicts before persisting, and roll back the OS binding on storage failure.
+export async function saveKeys(settings: ShotKeys) {
+  const old = readKeys();
+  await bindKey(settings);
+  try {
+    localStorage.setItem(storage, JSON.stringify(settings));
+  } catch (e) {
+    await bindKey(old);
+    throw e;
+  }
+}

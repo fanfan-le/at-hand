@@ -1,0 +1,439 @@
+use std::sync::Mutex;
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::DialogExt;
+
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut};
+
+// Global capture is opt-in. Register a replacement before releasing the working shortcut.
+#[derive(Default)]
+pub struct CaptureKey(Mutex<Vec<Shortcut>>);
+
+impl CaptureKey {
+    // Order is fixed: regular screenshot, then direct OCR.
+    pub fn quick(&self, shortcut: &Shortcut) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|keys| keys.get(1) == Some(shortcut))
+    }
+}
+
+// Treat both registrations as a unit so a failed replacement leaves the original pair active.
+#[tauri::command]
+pub fn bind_capture(window: WebviewWindow, keys: Vec<String>) -> Result<(), String> {
+    if window.label() != "main" || !matches!(keys.len(), 0 | 2) {
+        return Err("请从主面板设置截图快捷键".into());
+    }
+    let next = keys
+        .iter()
+        .map(|v| v.parse::<Shortcut>().map_err(err))
+        .collect::<Result<Vec<_>, _>>()?;
+    if next.windows(2).any(|k| k[0] == k[1])
+        || next.iter().any(|v| {
+            !v.mods
+                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+        })
+    {
+        return Err("请使用两个不同的组合键".into());
+    }
+    let state = window.state::<CaptureKey>();
+    let mut previous = state.0.lock().map_err(err)?;
+    let manager = window.global_shortcut();
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    for &value in next.iter().filter(|k| !previous.contains(k)) {
+        if manager.is_registered(value) || manager.register(value).is_err() {
+            for k in added {
+                let _ = manager.unregister(k);
+            }
+            return Err(format!("快捷键 {value} 已被占用或系统不支持，请换一组键"));
+        }
+        added.push(value);
+    }
+    for &old in previous.iter().filter(|k| !next.contains(k)) {
+        if let Err(error) = manager.unregister(old) {
+            for k in added {
+                let _ = manager.unregister(k);
+            }
+            for k in removed {
+                let _ = manager.register(k);
+            }
+            return Err(error.to_string());
+        }
+        removed.push(old);
+    }
+    *previous = next;
+    Ok(())
+}
+
+// Only one selection may cover the screen. Pinned windows are independent.
+#[derive(Default)]
+pub struct Capture(Mutex<Option<Session>>);
+struct Session {
+    label: String,
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    pixels: Option<Vec<u8>>,
+}
+
+fn err(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+// A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
+pub fn finish(app: &tauri::AppHandle, label: &str) {
+    let state = app.state::<Capture>();
+    let Ok(mut active) = state.0.lock() else {
+        return;
+    };
+    if active.as_ref().is_some_and(|s| s.label == label) {
+        *active = None;
+        drop(active);
+        crate::show_island(app);
+    }
+}
+
+// Freeze only the launcher's monitor, after the launcher has actually left the desktop.
+#[tauri::command]
+pub async fn capture_region(window: WebviewWindow, quick: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("请从手边面板发起截图".into());
+    }
+    // A hidden launcher may be on another display after a global shortcut.
+    let visible = window.is_visible().map_err(err)?;
+    let monitor = if visible {
+        window.current_monitor().map_err(err)?
+    } else {
+        window
+            .cursor_position()
+            .ok()
+            .and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten())
+    }
+    .or_else(|| window.primary_monitor().ok().flatten())
+    .ok_or("未找到当前屏幕")?;
+    let origin = *monitor.position();
+    let size = *monitor.size();
+    let scale = monitor.scale_factor();
+    if size.width as u64 * size.height as u64 > 40_000_000 {
+        return Err("屏幕尺寸过大，请降低分辨率后再试".into());
+    }
+    let app = window.app_handle().clone();
+    let mode = if quick { "text" } else { "edit" };
+    let label = format!("shot-{mode}-{}", uuid::Uuid::new_v4());
+    {
+        let state = app.state::<Capture>();
+        let mut active = state.0.lock().map_err(err)?;
+        if active.is_some() {
+            return Err("请先完成当前截图".into());
+        }
+        *active = Some(Session {
+            label: label.clone(),
+            origin,
+            size,
+            pixels: None,
+        });
+    }
+    let result: Result<(), String> = async {
+        if visible {
+            crate::layout::remember(&window);
+            window.hide().map_err(err)?;
+            let _ = window.emit("flashfind:rest", ());
+        }
+        if let Some(entry) = app.get_webview_window("island") {
+            entry.hide().map_err(err)?;
+        }
+        let pixels = tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(windows)]
+            {
+                if quick {
+                    crate::shot_ocr::warm_up();
+                }
+                // SAFETY: wait for the compositor to remove the launcher; no handles are retained.
+                if unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } < 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+            #[cfg(not(windows))]
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            freeze(origin, size, scale)
+        })
+        .await
+        .map_err(err)??;
+        app.state::<Capture>()
+            .0
+            .lock()
+            .map_err(err)?
+            .as_mut()
+            .ok_or("截图已取消")?
+            .pixels = Some(pixels);
+        WebviewWindowBuilder::new(&app, label.clone(), WebviewUrl::default())
+            .title("手边 · 截图标注")
+            .decorations(false)
+            .shadow(false)
+            .always_on_top(true)
+            .visible(false)
+            .skip_taskbar(true)
+            .resizable(false)
+            .build()
+            .map_err(err)?;
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        crate::open_launcher(app.clone());
+        finish(&app, &label);
+    }
+    result
+}
+
+// Transfer each frame once as binary IPC. Never poll the user's clipboard for images.
+#[tauri::command]
+pub fn take_frame(window: WebviewWindow) -> Result<Response, String> {
+    let state = window.state::<Capture>();
+    let (origin, size, bytes) = {
+        let mut active = state.0.lock().map_err(err)?;
+        let session = active
+            .as_mut()
+            .filter(|s| s.label == window.label())
+            .ok_or("截图会话无效")?;
+        (
+            session.origin,
+            session.size,
+            session.pixels.take().ok_or("截图已读取")?,
+        )
+    };
+    window.set_position(origin).map_err(err)?;
+    window.set_size(size).map_err(err)?;
+    Ok(Response::new(bytes))
+}
+
+// Keep the original screen coordinates when turning a selection into a floating reference.
+#[tauri::command]
+pub fn pin_frame(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let state = window.state::<Capture>();
+    let (origin, size) = {
+        let active = state.0.lock().map_err(err)?;
+        let session = active
+            .as_ref()
+            .filter(|s| s.label == window.label())
+            .ok_or("截图会话无效")?;
+        (session.origin, session.size)
+    };
+    if ![x, y, width, height]
+        .iter()
+        .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+        || width == 0.
+        || height == 0.
+    {
+        return Err("选区无效".into());
+    }
+    let scale = window.scale_factor().map_err(err)?;
+    let (left, w) = pin_axis(origin.x, size.width, x, width, 136. * scale);
+    let (top, h) = pin_axis(origin.y, size.height, y, height, 58. * scale);
+    window.set_size(PhysicalSize::new(w, h)).map_err(err)?;
+    window
+        .set_position(PhysicalPosition::new(left, top))
+        .map_err(err)?;
+    let _ = window.set_title("手边 · 钉图");
+    finish(window.app_handle(), window.label());
+    Ok(())
+}
+
+// Leave space for the close/copy buttons even for tiny crops at screen edges.
+fn pin_axis(origin: i32, size: u32, start: f64, fraction: f64, min: f64) -> (i32, u32) {
+    let len = (fraction * size as f64).max(min).round() as u32;
+    let len = len.min(size);
+    (
+        origin + ((start * size as f64).round() as u32).min(size - len) as i32,
+        len,
+    )
+}
+
+// Only the cropped, flattened PNG crosses this boundary. The user chooses any save path.
+#[tauri::command]
+pub async fn export_frame(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
+    if !window.label().starts_with("shot-") {
+        return Err("无效的截图窗口".into());
+    }
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少 PNG 数据".into());
+    };
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("图像格式无效".into());
+    }
+    if request
+        .headers()
+        .get("x-output")
+        .is_some_and(|v| v == "save")
+    {
+        let name = chrono::Local::now()
+            .format("手边-%Y%m%d-%H%M%S.png")
+            .to_string();
+        let Some(path) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .add_filter("PNG", &["png"])
+            .set_file_name(name)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = path.into_path().map_err(err)?;
+        if !path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("png"))
+        {
+            return Err("请以 .png 为扩展名保存".into());
+        }
+        std::fs::write(path, bytes).map_err(err)?;
+    } else {
+        let image = tauri::image::Image::from_bytes(bytes).map_err(err)?;
+        let mut cb = arboard::Clipboard::new().map_err(err)?;
+        cb.set_image(arboard::ImageData {
+            width: image.width() as usize,
+            height: image.height() as usize,
+            bytes: std::borrow::Cow::Borrowed(image.rgba()),
+        })
+        .map_err(err)?;
+    }
+    Ok(true)
+}
+
+// Transfer a top-down 32-bit DIB with a little-endian width/height prefix.
+#[cfg(windows)]
+fn freeze(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    _scale: f64,
+) -> Result<Vec<u8>, String> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let (w, h) = (size.width as i32, size.height as i32);
+    let mut pixels = vec![0; 8 + size.width as usize * size.height as usize * 4];
+    pixels[..4].copy_from_slice(&size.width.to_le_bytes());
+    pixels[4..8].copy_from_slice(&size.height.to_le_bytes());
+    // SAFETY: each GDI handle lives only on this worker. Restore the previous bitmap
+    // before reading, then release all resources on both success and failure.
+    let ok = unsafe {
+        let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return Err("无法访问当前屏幕".into());
+        }
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let mut ok = false;
+        if !dc.is_null() && !bitmap.is_null() {
+            let old = SelectObject(dc, bitmap);
+            if !old.is_null() {
+                let copied = BitBlt(
+                    dc,
+                    0,
+                    0,
+                    w,
+                    h,
+                    screen,
+                    origin.x,
+                    origin.y,
+                    SRCCOPY | CAPTUREBLT,
+                );
+                SelectObject(dc, old);
+                let mut info = BITMAPINFO::default();
+                info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                info.bmiHeader.biWidth = w;
+                info.bmiHeader.biHeight = -h;
+                info.bmiHeader.biPlanes = 1;
+                info.bmiHeader.biBitCount = 32;
+                info.bmiHeader.biCompression = BI_RGB;
+                ok = copied != 0
+                    && GetDIBits(
+                        screen,
+                        bitmap,
+                        0,
+                        size.height,
+                        pixels[8..].as_mut_ptr().cast(),
+                        &mut info,
+                        DIB_RGB_COLORS,
+                    ) == h;
+            }
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !dc.is_null() {
+            DeleteDC(dc);
+        }
+        ReleaseDC(null_mut(), screen);
+        ok
+    };
+    if !ok {
+        return Err("无法读取当前屏幕".into());
+    }
+    for px in pixels[8..].chunks_exact_mut(4) {
+        px.swap(0, 2);
+        px[3] = 255;
+    }
+    Ok(pixels)
+}
+
+// macOS supplies a PNG. Use a private temporary directory and remove it before editing.
+#[cfg(target_os = "macos")]
+fn freeze(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) -> Result<Vec<u8>, String> {
+    use std::{fs, os::unix::fs::DirBuilderExt, process::Command};
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(err)?;
+    let path = dir.join("capture.png");
+    let rect = format!(
+        "-R{:.0},{:.0},{:.0},{:.0}",
+        origin.x as f64 / scale,
+        origin.y as f64 / scale,
+        size.width as f64 / scale,
+        size.height as f64 / scale
+    );
+    let result = Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "png", &rect])
+        .arg(&path)
+        .status()
+        .map_err(err)
+        .and_then(|status| {
+            if !status.success() {
+                return Err("请在系统设置中允许手边录制屏幕".into());
+            }
+            fs::read(&path).map_err(err)
+        });
+    let _ = fs::remove_file(path);
+    let _ = fs::remove_dir(dir);
+    result
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn freeze(_: PhysicalPosition<i32>, _: PhysicalSize<u32>, _: f64) -> Result<Vec<u8>, String> {
+    Err("当前系统不支持区域截图".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pin_stays_within_monitor() {
+        assert_eq!(pin_axis(-1920, 1920, 0.25, 0.5, 136.), (-1440, 960));
+        assert_eq!(pin_axis(0, 1000, 0.99, 0.01, 136.), (864, 136));
+        assert_eq!(pin_axis(20, 80, 0., 1., 136.), (20, 80));
+    }
+}

@@ -6,7 +6,7 @@ import {
   PinOff,
   Minimize2,
   Maximize2,
-  ScanLine,
+  Scissors,
   X,
   CornerDownLeft,
   ChevronLeft,
@@ -22,13 +22,15 @@ import {
   ChevronsRight,
   Search,
 } from "lucide-react";
+import { bindKey, chord, labelKey, readKeys, saveKeys } from "./shot/keys";
+import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiModal } from "./components/VdiModal";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { api, isTauriEnv } from "./api";
+import { withVdiHistory, api, isTauriEnv } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
 import type {
@@ -85,6 +87,10 @@ const fileGroups = [
   ["配置", "json,yaml,yml,toml,xml,ini,conf,cfg"],
 ];
 export function App() {
+  const dock = useDock();
+  const side = dockSide(dock);
+  const [shotKeys, setShotKeys] = useState(readKeys);
+  const [shortcutError, setShortcutError] = useState("");
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(false);
@@ -138,6 +144,7 @@ export function App() {
     enableOcr: true,
     enableClipboard: true,
     vdiDropDir: "",
+    vdiRecentDirs: [],
     shortcut: "Alt+Space",
     hideAfterCopy: true,
   });
@@ -174,14 +181,32 @@ export function App() {
     closeDetail();
   }
 
-  async function capture() {
-    if (!isTauriEnv()) return notify("请在桌面客户端使用区域截图");
-    try {
-      await api.captureRegion();
-    } catch (e) {
-      notify("无法启动系统截图 · " + String(e));
+  // Hide the simulated panel before opening the same editor used by native captures.
+  const capture = useCallback(async (quick = false) => {
+    if (!isTauriEnv()) {
+      setActive(false);
+      window.dispatchEvent(new CustomEvent("preview-shot", { detail: quick }));
+      return;
     }
-  }
+    try {
+      await api.captureRegion(quick);
+    } catch (e) {
+      notify("无法截图 · " + String(e));
+    }
+  }, [notify]);
+
+  // Only the main window registers global capture. Avoid interrupting forms or file delivery.
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    void bindKey(readKeys()).catch(e => setShortcutError(String(e)));
+  }, []);
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    const stop = listen<boolean>("capture-shortcut", ({payload}) => {
+      if (!showSettings && editingQuick === undefined && vdi === null && !updateState.downloading) void capture(payload);
+    });
+    return () => { void stop.then(off => off()); };
+  }, [capture, showSettings, editingQuick, vdi, updateState.downloading]);
 
   async function resize() {
     if (!isTauriEnv()) {
@@ -554,6 +579,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+      if (!isTauriEnv() && (document.querySelector(".shot") || (e.target instanceof Element && e.target.closest(".shot-pin")))) return;
       if (!isTauriEnv() && e.altKey && e.code === "Space" && !e.repeat) {
         e.preventDefault();
         setActive(!active);
@@ -585,13 +611,14 @@ export function App() {
         } else if (format) changeScope("files");
         else if (filter !== "all") changeScope("all");
         else collapse();
+      } else if ([shotKeys.keys.capture, shotKeys.keys.quick].includes(chord(e))) {
+        if (!e.repeat && (!isTauriEnv() || !shotKeys.global || shortcutError)) void capture(chord(e) === shotKeys.keys.quick);
       } else if (mod && key === "n") setEditingQuick(null);
       else if (mod && key === ",") setShowSettings(true);
       else if (mod && key === "k") {
         closeDetail();
         inputRef.current?.select();
-      } else if (mod && e.shiftKey && e.code === "Digit1") capture();
-      else if (mod && key === "5") openVdi();
+      } else if (mod && key === "5") openVdi();
       else if (mod && key === "d") {
         if (!e.repeat) void secondary();
       } else if (
@@ -640,6 +667,9 @@ export function App() {
     filter,
     narrow,
     confirmId,
+    shotKeys,
+    shortcutError,
+    capture,
   ]);
 
   const handleSaveQuick = async (item: QuickItem) => {
@@ -741,11 +771,11 @@ export function App() {
             <div className="tools">
               <button
                 className="capture"
-                onClick={capture}
-                title={`区域截图并复制 (${modifier}Shift+1)`}
+                onClick={() => capture()}
+                title={`截图、标注与钉图 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
                 aria-label="区域截图"
               >
-                <ScanLine size={17} />
+                <Scissors size={17} />
                 <span>截图</span>
               </button>
               <button
@@ -778,8 +808,8 @@ export function App() {
               >
                 <Settings size={16} />
               </button>
-              <button className="dock-close" onClick={collapse} title="收起到右侧 (Esc)" aria-label="收起">
-                收起 <ChevronsRight size={16} aria-hidden="true" />
+              <button className="dock-close" onClick={collapse} title="收起到悬浮入口 (Esc)" aria-label="收起">
+                收起 <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
               </button>
             </div>
           </header>
@@ -1211,10 +1241,11 @@ export function App() {
             clearFiles={() => setVdi([])}
             removeFile={(path) => setVdi((prev) => prev?.filter((p) => p !== path) ?? null)}
             directory={settings.vdiDropDir}
+            recent={settings.vdiRecentDirs}
             onClose={() => setVdi(null)}
             saveDirectory={async (path) => {
               const latest = isTauriEnv() ? await api.getSettings() : settings;
-              const next = { ...latest, vdiDropDir: path };
+              const next = withVdiHistory({ ...latest, vdiDropDir: path }, latest.vdiDropDir);
               await api.saveSettings(next);
               setSettings(next);
             }}
@@ -1222,13 +1253,22 @@ export function App() {
         )}
         {showSettings && (
           <SettingsModal
+            dock={dock}
+            shotKeys={shotKeys}
+            shortcutError={shortcutError}
+            onSaveKeys={async next => {
+              await saveKeys(next);
+              setShotKeys(next);
+              setShortcutError("");
+            }}
             settings={settings}
             stats={stats}
             updateState={updateState}
             onClose={() => setShowSettings(false)}
             onSaveSettings={async (s) => {
-              await api.saveSettings(s);
-              setSettings(s);
+              const next = withVdiHistory(s, settings.vdiDropDir);
+              await api.saveSettings(next);
+              setSettings(next);
               refreshStats();
               refreshSearch();
             }}

@@ -54,6 +54,9 @@ pub struct AppSettings {
     pub enable_ocr: bool,
     pub enable_clipboard: bool,
     pub vdi_drop_dir: String,
+    // Legacy installs have only the active destination.
+    #[serde(default)]
+    pub vdi_recent_dirs: Vec<String>,
     pub shortcut: String,
     pub hide_after_copy: bool,
 }

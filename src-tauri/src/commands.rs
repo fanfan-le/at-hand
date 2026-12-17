@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 pub struct AppState {
     pub db: Arc<Mutex<Database>>,
@@ -107,7 +107,29 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<(), String> {
+pub async fn save_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<(), String> {
+    // Check only a changed destination. A disconnected share must not block unrelated preferences.
+    let current = state
+        .db
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_settings()
+        .vdi_drop_dir;
+    if !settings.vdi_drop_dir.is_empty() && settings.vdi_drop_dir != current {
+        let path = settings.vdi_drop_dir.clone();
+        let available = tauri::async_runtime::spawn_blocking(move || {
+            let dir = Path::new(&path);
+            dir.is_absolute() && dir.is_dir()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if !available {
+            return Err("导入目录不可用，请检查挂载或重新选择。原目录已保留。".into());
+        }
+    }
     let needs_reindex = {
         let db = state.db.lock().map_err(|e| e.to_string())?;
         let old = db.get_settings();
@@ -311,55 +333,4 @@ pub fn clear_clipboard_history(state: State<'_, AppState>) -> Result<(), String>
 #[tauri::command]
 pub fn hide_main_window(app: AppHandle) {
     crate::collapse(&app);
-}
-
-/// The OS owns the selection UI and clipboard. Never read image bytes into
-/// FlashFind or create screenshot files in the index.
-#[tauri::command]
-pub async fn capture_region(window: tauri::WebviewWindow) -> Result<(), String> {
-    crate::layout::remember(&window);
-    window.hide().map_err(|e| e.to_string())?;
-    let _ = tauri::Emitter::emit(&window, "flashfind:rest", ());
-    #[cfg(target_os = "windows")]
-    let app = window.app_handle().clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        // Allow the compositor to finish hiding the launcher.
-        std::thread::sleep(std::time::Duration::from_millis(160));
-        #[cfg(target_os = "macos")]
-        {
-            // Escape may return a nonzero status. Don't claim a successful copy.
-            Command::new("/usr/sbin/screencapture")
-                .args(["-i", "-s", "-c", "-d"])
-                .status()
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }
-        #[cfg(target_os = "windows")]
-        {
-            use tauri_plugin_shell::ShellExt;
-            #[allow(deprecated)]
-            app.shell()
-                .open("ms-screenclip:", None)
-                .map_err(|e| e.to_string())
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        {
-            Err("当前系统不支持区域截图".to_string())
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
-    .and_then(|r| r);
-    if result.is_err() {
-        crate::open_launcher(window.app_handle().clone());
-    } else {
-        #[cfg(target_os = "windows")]
-        tauri::async_runtime::spawn_blocking(|| {
-            std::thread::sleep(std::time::Duration::from_millis(650))
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        crate::show_island(window.app_handle());
-    }
-    result
 }
