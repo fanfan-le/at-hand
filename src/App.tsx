@@ -23,7 +23,7 @@ import {
   ChevronsRight,
   Search,
 } from "lucide-react";
-import { bindKey, chord, labelKey, readKeys, saveKeys } from "./shot/keys";
+import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
 import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiPanel } from "./components/VdiPanel";
@@ -89,6 +89,7 @@ export function App() {
   const dock = useDock();
   const side = dockSide(dock);
   const [shotKeys, setShotKeys] = useState(readKeys);
+  const [capturing, setCapturing] = useState(false);
   const [shortcutError, setShortcutError] = useState("");
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
@@ -109,7 +110,7 @@ export function App() {
   const vdiQuery = scope === "all" && /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
   const collapse = useCallback(() => {
     if (isTauriEnv()) void api.hideWindow();
-    else setActive(false);
+    else if (!document.querySelector(".shot")) setActive(false);
   }, []);
   const [filter, setFilter] = useState<QuickKind | "all">("all");
   const [detail, setDetail] = useState(false);
@@ -190,16 +191,17 @@ export function App() {
     closeDetail();
   }
 
-  // Hide the simulated panel before opening the same editor used by native captures.
-  const capture = useCallback(async (quick = false) => {
+  // Shortcuts keep the current view. Only the scissors button clears the panel.
+  const capture = useCallback(async (quick = false, clearPanel = false) => {
     if (!isTauriEnv()) {
-      setActive(false);
       window.dispatchEvent(new CustomEvent("preview-shot", { detail: quick }));
       return;
     }
     try {
-      await api.captureRegion(quick);
+      setCapturing(true);
+      await api.captureRegion(quick, clearPanel);
     } catch (e) {
+      setCapturing(false);
       notify("无法截图 · " + String(e));
     }
   }, [notify]);
@@ -207,20 +209,22 @@ export function App() {
   // Keep global capture available while browsing either file pane.
   useEffect(() => {
     if (!isTauriEnv()) return;
+    const ended = listen("capture-ended", () => setCapturing(false));
     const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
     void bindKey(readKeys()).catch(e => {
       setShortcutError(String(e));
       notify("全局快捷键不可用，请在偏好设置中更换或使用托盘截图");
     });
-    return () => { void errors.then(off => off()); };
+    return () => {
+      for (const event of [errors, ended]) void event.then(off => off());
+    };
   }, [notify]);
   useEffect(() => {
-    if (!isTauriEnv()) return;
-    const stop = listen<boolean>("capture-shortcut", ({payload}) => {
-      if (!showSettings && editingQuick === undefined && !updateState.downloading) void capture(payload);
-    });
-    return () => { void stop.then(off => off()); };
-  }, [capture, showSettings, editingQuick, updateState.downloading]);
+    // Settings is a capture target too. Keep the quick-item and updater guards.
+    if (!active || capturing || editingQuick !== undefined || updateState.downloading) return;
+    const stop = listenForCapture(shotKeys, !!shortcutError, capture);
+    return () => { void stop(); };
+  }, [active, capturing, capture, shotKeys, shortcutError, editingQuick, updateState.downloading]);
 
   async function resize() {
     if (!isTauriEnv()) {
@@ -339,7 +343,8 @@ export function App() {
   }, [vdi]);
   useEffect(() => {
     // Leave the destination visible while the user switches to Explorer to drag files in.
-    if (!active || modal || vdiOpen || draft !== null || updateState.downloading) return;
+    // Focus moves to the editor. Cancel any pending blur timer until closing or pinning.
+    if (!active || capturing || modal || vdiOpen || draft !== null || updateState.downloading) return;
     let composing = false;
     let idle: number, blur: number;
     const reset = () => {
@@ -379,7 +384,7 @@ export function App() {
       window.removeEventListener("pointerdown", onOutsidePress, true);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, modal, vdiOpen, draft, collapse, updateState.downloading]);
+  }, [active, capturing, modal, vdiOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => (error ? [] : arrangeResults(results, scope, query, settings.enableClipboard)),
@@ -575,8 +580,6 @@ export function App() {
         } else if (format) changeScope("files");
         else if (filter !== "all") changeScope("all");
         else collapse();
-      } else if ([shotKeys.keys.capture, shotKeys.keys.quick].includes(chord(e))) {
-        if (!e.repeat && (!isTauriEnv() || !shotKeys.global || shortcutError)) void capture(chord(e) === shotKeys.keys.quick);
       } else if (mod && key === "n") setEditingQuick(null);
       else if (mod && key === ",") setShowSettings(true);
       else if (mod && key === "k") {
@@ -632,9 +635,6 @@ export function App() {
     filter,
     narrow,
     confirmId,
-    shotKeys,
-    shortcutError,
-    capture,
   ]);
 
   const handleSaveQuick = async (item: QuickItem) => {
@@ -743,8 +743,8 @@ export function App() {
             <div className="tools">
               <button
                 className="capture"
-                onClick={() => capture()}
-                title={`截图、标注与钉图 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
+                onClick={() => capture(false, true)}
+                title={`点击暂时隐藏面板截图 · 保留当前画面按 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
                 aria-label="区域截图"
               >
                 <Scissors size={17} />

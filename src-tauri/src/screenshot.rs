@@ -108,11 +108,64 @@ struct Session {
     label: String,
     origin: PhysicalPosition<i32>,
     size: PhysicalSize<u32>,
-    pixels: Option<Vec<u8>>,
+    panel: Panel,
+    frame: Option<Frame>,
+}
+
+// A shortcut freezes the current desktop immediately. The scissors button waits
+// until the editor is ready before briefly clearing the panel from the desktop.
+enum Frame {
+    Running(tauri::async_runtime::JoinHandle<Result<Vec<u8>, String>>),
+    AfterHide(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Panel {
+    Keep,
+    Clear,
+    Hidden,
+}
+
+impl Panel {
+    fn for_capture(visible: bool, clear_panel: bool) -> Self {
+        match (visible, clear_panel) {
+            (false, _) => Self::Hidden,
+            (true, true) => Self::Clear,
+            (true, false) => Self::Keep,
+        }
+    }
+}
+
+impl Capture {
+    // The editor taking focus is not a request to dismiss the launcher.
+    pub fn active(&self) -> bool {
+        self.0.lock().is_ok_and(|session| session.is_some())
+    }
 }
 
 fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+// Keep the screen stationary when Windows shows the full-screen editor or hides
+// the scissors panel. This flag is local to our own HWND, never a system setting.
+#[cfg(windows)]
+fn suppress_transition(window: &WebviewWindow, suppress: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
+    };
+    if let Ok(handle) = window.hwnd() {
+        let value = i32::from(suppress);
+        // SAFETY: DWM copies this BOOL during the call. Unsupported effects are optional.
+        unsafe {
+            DwmSetWindowAttribute(
+                handle.0,
+                DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                std::ptr::from_ref(&value).cast(),
+                std::mem::size_of_val(&value) as u32,
+            );
+        }
+    }
 }
 
 // A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
@@ -121,23 +174,63 @@ pub fn finish(app: &tauri::AppHandle, label: &str) {
     let Ok(mut active) = state.0.lock() else {
         return;
     };
-    if active.as_ref().is_some_and(|s| s.label == label) {
-        *active = None;
-        drop(active);
-        crate::show_island(app);
+    // Closing an old pin must never release another editor's session.
+    let Some(session) = active.take_if(|s| s.label == label) else {
+        return;
+    };
+    drop(active);
+    match session.panel {
+        Panel::Clear => {
+            if let Some(main) = app.get_webview_window("main") {
+                // Restore the same window, position and draft without running launcher layout.
+                let _ = main.show();
+                let _ = main.set_focus();
+                #[cfg(windows)]
+                suppress_transition(&main, false);
+            }
+        }
+        Panel::Hidden => crate::show_island(app),
+        Panel::Keep => {}
     }
+    let _ = app.emit_to("main", "capture-ended", ());
+}
+
+// Only wait for a compositor update if we actually removed a window.
+fn start_frame(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+    removed: bool,
+) -> tauri::async_runtime::JoinHandle<Result<Vec<u8>, String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if removed {
+            #[cfg(windows)]
+            // SAFETY: DwmFlush takes no handles and runs off the UI thread.
+            if unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } < 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            #[cfg(not(windows))]
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+        freeze(origin, size, scale)
+    })
 }
 
 pub const ALREADY_ACTIVE: &str = "请先完成当前截图";
 
-// Freeze only the launcher's monitor, after the launcher has actually left the desktop.
+// Reserve one session before starting any screen access or changing window visibility.
 #[tauri::command]
-pub async fn capture_region(window: WebviewWindow, quick: bool) -> Result<(), String> {
+pub async fn capture_region(
+    window: WebviewWindow,
+    quick: bool,
+    clear_panel: bool,
+) -> Result<(), String> {
     if window.label() != "main" {
         return Err("请从手边面板发起截图".into());
     }
     // A hidden launcher may be on another display after a global shortcut.
     let visible = window.is_visible().map_err(err)?;
+    let panel = Panel::for_capture(visible, clear_panel);
     let monitor = if visible {
         window.current_monitor().map_err(err)?
     } else {
@@ -167,67 +260,57 @@ pub async fn capture_region(window: WebviewWindow, quick: bool) -> Result<(), St
             label: label.clone(),
             origin,
             size,
-            pixels: None,
+            panel,
+            frame: None,
         });
     }
-    let result: Result<(), String> = async {
-        if visible {
-            crate::layout::remember(&window);
-            window.hide().map_err(err)?;
-            let _ = window.emit("flashfind:rest", ());
-        }
+    let result = (|| {
+        let mut removed = false;
         if let Some(entry) = app.get_webview_window("island") {
-            entry.hide().map_err(err)?;
-        }
-        let pixels = tauri::async_runtime::spawn_blocking(move || {
-            #[cfg(windows)]
-            {
-                if quick {
-                    crate::shot_ocr::warm_up();
-                }
-                // SAFETY: wait for the compositor to remove the launcher; no handles are retained.
-                if unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } < 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
+            if entry.is_visible().map_err(err)? {
+                entry.hide().map_err(err)?;
+                removed = true;
             }
-            #[cfg(not(windows))]
-            std::thread::sleep(std::time::Duration::from_millis(80));
-            freeze(origin, size, scale)
-        })
-        .await
-        .map_err(err)??;
+        }
+        let frame = match panel {
+            Panel::Clear => Frame::AfterHide(scale),
+            _ => Frame::Running(start_frame(origin, size, scale, removed)),
+        };
+        #[cfg(windows)]
+        if quick {
+            crate::shot_ocr::warm_up();
+        }
         app.state::<Capture>()
             .0
             .lock()
             .map_err(err)?
             .as_mut()
             .ok_or("截图已取消")?
-            .pixels = Some(pixels);
+            .frame = Some(frame);
         WebviewWindowBuilder::new(&app, label.clone(), WebviewUrl::default())
             .title("手边 · 截图标注")
             .decorations(false)
             .shadow(false)
             .always_on_top(true)
+            .focused(false)
             .visible(false)
             .skip_taskbar(true)
             .resizable(false)
             .build()
             .map_err(err)?;
         Ok(())
-    }
-    .await;
+    })();
     if result.is_err() {
-        crate::open_launcher(app.clone());
         finish(&app, &label);
     }
     result
 }
 
-// Transfer each frame once as binary IPC. Never poll the user's clipboard for images.
+// Transfer each frame once. Drop the session lock before calling window APIs or awaiting IPC.
 #[tauri::command]
-pub fn take_frame(window: WebviewWindow) -> Result<Response, String> {
+pub async fn take_frame(window: WebviewWindow) -> Result<Response, String> {
     let state = window.state::<Capture>();
-    let (origin, size, bytes) = {
+    let (origin, size, frame) = {
         let mut active = state.0.lock().map_err(err)?;
         let session = active
             .as_mut()
@@ -236,12 +319,24 @@ pub fn take_frame(window: WebviewWindow) -> Result<Response, String> {
         (
             session.origin,
             session.size,
-            session.pixels.take().ok_or("截图已读取")?,
+            session.frame.take().ok_or("截图已读取")?,
         )
     };
+    #[cfg(windows)]
+    suppress_transition(&window, true);
     window.set_position(origin).map_err(err)?;
     window.set_size(size).map_err(err)?;
-    Ok(Response::new(bytes))
+    let task = match frame {
+        Frame::Running(task) => task,
+        Frame::AfterHide(scale) => {
+            let main = window.get_webview_window("main").ok_or("找不到手边面板")?;
+            #[cfg(windows)]
+            suppress_transition(&main, true);
+            main.hide().map_err(err)?;
+            start_frame(origin, size, scale, true)
+        }
+    };
+    Ok(Response::new(task.await.map_err(err)??))
 }
 
 // Keep the original screen coordinates when turning a selection into a floating reference.
@@ -475,6 +570,14 @@ mod tests {
         for value in ["P", "Shift+A", "1", "Alt+F4"] {
             assert!(!valid_capture_key(&value.parse().unwrap()));
         }
+    }
+
+    #[test]
+    fn shortcut_keeps_settings_and_only_scissors_clear_a_visible_panel() {
+        assert_eq!(Panel::for_capture(true, false), Panel::Keep);
+        assert_eq!(Panel::for_capture(true, true), Panel::Clear);
+        assert_eq!(Panel::for_capture(false, false), Panel::Hidden);
+        assert_eq!(Panel::for_capture(false, true), Panel::Hidden);
     }
 
     #[test]

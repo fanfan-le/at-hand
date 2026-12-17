@@ -48,7 +48,7 @@ export function KeySettings({
             checked={value.global}
             onChange={(e) => change({ ...value, global: e.target.checked })}
           />
-          面板收起后也能截图和框选识字（全局快捷键）
+          全局快捷键（默认开启，面板收起后也能截图和框选识字）
         </label>
       )}
       <div className="key-list">
@@ -57,6 +57,7 @@ export function KeySettings({
             key={action}
             aria-label={"设置" + keyLabels[action] + "快捷键"}
             aria-pressed={recording === action}
+            data-recording-shortcut={recording === action || undefined}
             onClick={() => {
               record(action);
               warn("");

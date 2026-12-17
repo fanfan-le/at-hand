@@ -38,6 +38,10 @@ fn show_island(app: &tauri::AppHandle) {
 }
 
 fn collapse(app: &tauri::AppHandle) {
+    // Ignore the blur and idle timers while the screenshot editor owns focus.
+    if app.state::<screenshot::Capture>().active() {
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
         if !win.is_visible().unwrap_or(false) {
             return;
@@ -111,7 +115,7 @@ fn start_capture(app: &tauri::AppHandle, quick: bool) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = screenshot::capture_region(window.clone(), quick).await {
+        if let Err(error) = screenshot::capture_region(window.clone(), quick, false).await {
             // Never steal focus from the active editor on key repeat.
             if error != screenshot::ALREADY_ACTIVE {
                 open_launcher(window.app_handle().clone());

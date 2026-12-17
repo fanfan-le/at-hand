@@ -150,8 +150,8 @@ export const api = {
   takeDroppedFiles() {
     return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
   },
-  captureRegion(quick: boolean) {
-    return invoke<void>("capture_region", { quick });
+  captureRegion(quick: boolean, clearPanel: boolean) {
+    return invoke<void>("capture_region", { quick, clearPanel });
   },
   resizeLauncher(compact: boolean) {
     return invoke<void>("resize_launcher", { compact });
