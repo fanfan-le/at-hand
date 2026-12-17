@@ -11,12 +11,25 @@ permissions:
   contents: write
 
 jobs:
+  align-release-tag:
+    if: github.ref == 'refs/heads/main' && github.event.before == 'e07d5aefed73dffeaaf28cbda9d52ac53f281ec7'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Align the v0.1.4 release with its signed update feed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="repos/${{ github.repository }}"
+          sha="e07d5aefed73dffeaaf28cbda9d52ac53f281ec7"
+          release="$repo/releases/485798128"
+          gh api "$release" | jq -e --arg sha "$sha" '.target_commitish == $sha and .tag_name == "untagged-32e2ab02057af9523714" and .name == "手边 At Hand v0.1.4"'
+          gh api --method POST "$repo/git/refs" -f ref=refs/tags/v0.1.4 -f sha="$sha"
+          gh api --method PATCH "$release" -f tag_name=v0.1.4 -f target_commitish="$sha" -f make_latest=true | jq -e '.tag_name == "v0.1.4"'
+          gh api "$repo/releases/latest" | jq -e '.tag_name == "v0.1.4" and .id == 485798128'
+
   create-release:
-    # Only the v0.1.4 repair push can start a branch build.
-    if: >-
-      github.event_name != 'push' || github.ref_type == 'tag' ||
-      (github.event.before == '60485ca74caa527b5c15dae7e7f2a126a6fb42df' &&
-       github.event.head_commit.message == 'fix: 修复 Intel Mac 识字模块链接并重建手边 v0.1.4')
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -41,7 +54,7 @@ jobs:
             # A retry can use a newer commit. Keep the future tag on the same source as its assets.
             gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
             gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
-              -f target_commitish="${{ github.sha }}"
+              -f tag_name="${TAG}" -f target_commitish="${{ github.sha }}"
             echo "Reusing existing release ID: ${EXISTING_ID}"
             echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
             exit 0
@@ -155,5 +168,5 @@ jobs:
               -f name="$name" -f label="手边 At Hand_${name#At-Hand_}"
           done
           gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \
-            -F draft=false
+            -f tag_name="${{ needs.create-release.outputs.tag_name }}" -F draft=false
           gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
