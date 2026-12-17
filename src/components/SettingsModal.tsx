@@ -19,6 +19,7 @@ import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
+import type { CompanionWeekStats } from "../companionCare";
 
 interface Props {
   /** Shared screen anchor and floating shape. */
@@ -27,6 +28,14 @@ interface Props {
   shotKeys: ShotKeys;
   /** Global capture registration failure at startup. */
   shortcutError: string;
+  /** Configurable pocket max file limit (default 10). */
+  pocketLimit: number;
+  onChangePocketLimit: (limit: number) => void;
+  /** Gentle break reminder interval in minutes (0 disables). */
+  careMinutes: number;
+  onChangeCareMinutes: (minutes: number) => void;
+  /** Local-only weekly companion activity summary. */
+  weekStats: CompanionWeekStats;
   /** Verify OS availability and persist the complete key map. */
   onSaveKeys: (keys:ShotKeys) => Promise<void>;
   settings: AppSettings;
@@ -46,6 +55,11 @@ export const SettingsModal: React.FC<Props> = ({
   dock,
   shotKeys,
   shortcutError,
+  pocketLimit,
+  onChangePocketLimit,
+  careMinutes,
+  onChangeCareMinutes,
+  weekStats,
   onSaveKeys,
   settings,
   stats,
@@ -199,7 +213,41 @@ export const SettingsModal: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。鼠标靠近时，伙伴会用自己的方式回应。"}</p>
+            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。把微信/桌面文件拖到灵宠身上，它会叼住文件并显示角标。"}</p>
+            <div className="companion-care-box">
+              <div className="companion-week-line">
+                <strong>{dockShapes[floating.shape].name} · 本周陪伴</strong>
+                <span>
+                  已完成 {weekStats.actions} 次速查 · 叼住 {weekStats.pocketCatches} 个文件 · 少敲约{" "}
+                  {weekStats.savedChars.toLocaleString()} 字
+                </span>
+              </div>
+              <div className="companion-care-controls">
+                <label>
+                  随手口袋上限（1–50）
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={pocketLimit}
+                    onChange={(e) => onChangePocketLimit(Number(e.target.value) || 10)}
+                  />
+                </label>
+                <label>
+                  柔和护眼 / 喝水提醒
+                  <select
+                    value={careMinutes}
+                    onChange={(e) => onChangeCareMinutes(Number(e.target.value))}
+                  >
+                    <option value={0}>关闭</option>
+                    <option value={30}>每 30 分钟</option>
+                    <option value={45}>每 45 分钟（推荐）</option>
+                    <option value={60}>每 60 分钟</option>
+                    <option value={90}>每 90 分钟</option>
+                  </select>
+                </label>
+              </div>
+            </div>
           </section>
           <KeySettings value={keys} change={next => { changeKeys(next); setSaveError(""); }} />
           {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条常用内容　{stats.totalClipboard} 条剪贴板记录</div>}

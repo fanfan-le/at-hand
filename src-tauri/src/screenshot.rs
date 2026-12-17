@@ -870,7 +870,15 @@ mod tests {
         for n in 1..=24 {
             assert!(valid_capture_key(&format!("F{n}").parse().unwrap()));
         }
-        for value in ["Shift+F1", "Ctrl+Shift+1", "Super+F8"] {
+        for value in [
+            "Shift+F1",
+            "Ctrl+Shift+1",
+            "Super+Shift+1",
+            "Super+Shift+2",
+            "Super+Alt+A",
+            "Alt+A",
+            "Super+F8",
+        ] {
             assert!(valid_capture_key(&value.parse().unwrap()));
         }
         for value in ["P", "Shift+A", "1", "Alt+F4"] {

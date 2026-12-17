@@ -55,6 +55,10 @@ interface Props {
   basket: string[];
   /** Persist staging across panel collapses. */
   setBasket: Dispatch<SetStateAction<string[]>>;
+  /** Configurable max number of staged files in the pocket (default 10). */
+  pocketLimit: number;
+  /** Update the pocket max capacity. */
+  onChangePocketLimit: (limit: number) => void;
   /** Optional snippet selected in the main list. */
   template: string;
   /** Show hidden recent files again. */
@@ -81,6 +85,8 @@ export function Workbench({
   change,
   basket,
   setBasket,
+  pocketLimit,
+  onChangePocketLimit,
   template,
   restore,
   send,
@@ -403,11 +409,24 @@ export function Workbench({
                   onClick={() =>
                     run(async () => {
                       const paths = await open({ multiple: true, directory: false });
-                      if (paths) setBasket((old) => Array.from(new Set([...old, ...paths])));
+                      if (paths) {
+                        const list = Array.isArray(paths) ? paths : [paths];
+                        const merged = Array.from(new Set([...basket, ...list]));
+                        setBasket(merged.slice(0, pocketLimit));
+                        if (merged.length > pocketLimit) {
+                          return `随手口袋上限 ${pocketLimit} 个，已跳过超出文件`;
+                        }
+                      }
                     })
                   }
                 >
                   选取文件
+                </button>
+                <button
+                  disabled={!basket.length || busy}
+                  onClick={() => copy(basket.join("\n"))}
+                >
+                  复制全部路径
                 </button>
                 <button disabled={!basket.length || busy} onClick={() => send(basket)}>
                   加入 VDI
@@ -456,10 +475,33 @@ export function Workbench({
                   恢复最近列表
                 </button>
               </div>
-              <p>随手口袋：可从列表右键加入或直接拖入文件/图片，支持一键拼图、转格式、打包 ZIP 或投递 VDI。</p>
+              <div className="desk-actions">
+                <span>
+                  随手口袋：{basket.length}/{pocketLimit} 个 · 可直接拖文件到悬浮灵宠挂起，随时复制路径、拼图或打包 ZIP。
+                </span>
+                <label>
+                  上限
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={pocketLimit}
+                    style={{ width: 54, marginLeft: 4 }}
+                    onChange={(e) => onChangePocketLimit(Number(e.target.value) || 10)}
+                  />
+                </label>
+              </div>
               {basket.map((path) => (
                 <div className="desk-row" key={path}>
                   <span title={path}>{path}</span>
+                  <button disabled={busy} onClick={() => copy(path)}>
+                    复制路径
+                  </button>
+                  {native && (
+                    <button disabled={busy} onClick={() => run(() => api.revealInFolder(path))}>
+                      定位
+                    </button>
+                  )}
                   <button
                     aria-label="移除"
                     disabled={busy}

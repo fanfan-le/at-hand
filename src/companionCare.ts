@@ -1,0 +1,132 @@
+// Pure local preferences and weekly companion stats for the floating companion & pocket.
+export const DEFAULT_POCKET_LIMIT = 10;
+export const MIN_POCKET_LIMIT = 1;
+export const MAX_POCKET_LIMIT = 50;
+export const DEFAULT_CARE_MINUTES = 45;
+
+const POCKET_LIMIT_KEY = "at-hand-pocket-limit";
+const CARE_MINUTES_KEY = "at-hand-care-minutes";
+const STATS_KEY = "at-hand-companion-week";
+
+export interface CompanionWeekStats {
+  week: string;
+  actions: number;
+  savedChars: number;
+  pocketCatches: number;
+}
+
+export const CARE_WHISPERS = ["喝口水呀", "歇歇眼吧", "伸个懒腰", "活动肩颈"] as const;
+
+export function clampPocketLimit(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_POCKET_LIMIT;
+  return Math.max(MIN_POCKET_LIMIT, Math.min(MAX_POCKET_LIMIT, Math.round(value)));
+}
+
+export function readPocketLimit(): number {
+  try {
+    const raw = Number(localStorage.getItem(POCKET_LIMIT_KEY));
+    return raw ? clampPocketLimit(raw) : DEFAULT_POCKET_LIMIT;
+  } catch {
+    return DEFAULT_POCKET_LIMIT;
+  }
+}
+
+export function savePocketLimit(limit: number): number {
+  const clamped = clampPocketLimit(limit);
+  try {
+    localStorage.setItem(POCKET_LIMIT_KEY, String(clamped));
+  } catch {
+    /* Ignore storage errors. */
+  }
+  return clamped;
+}
+
+export function mergePocketPaths(
+  existing: string[],
+  incoming: string[],
+  limit: number,
+): { next: string[]; added: number; overflow: number } {
+  const cap = clampPocketLimit(limit);
+  const seen = new Set(existing);
+  const next = [...existing];
+  let added = 0;
+  let overflow = 0;
+  for (const path of incoming) {
+    if (!path || seen.has(path)) continue;
+    if (next.length >= cap) {
+      overflow++;
+      continue;
+    }
+    seen.add(path);
+    next.push(path);
+    added++;
+  }
+  return { next, added, overflow };
+}
+
+export function readCareMinutes(): number {
+  try {
+    const raw = localStorage.getItem(CARE_MINUTES_KEY);
+    if (raw === null) return DEFAULT_CARE_MINUTES;
+    const n = Number(raw);
+    return [0, 30, 45, 60, 90].includes(n) ? n : DEFAULT_CARE_MINUTES;
+  } catch {
+    return DEFAULT_CARE_MINUTES;
+  }
+}
+
+export function saveCareMinutes(minutes: number): number {
+  const safe = [0, 30, 45, 60, 90].includes(minutes) ? minutes : DEFAULT_CARE_MINUTES;
+  try {
+    localStorage.setItem(CARE_MINUTES_KEY, String(safe));
+  } catch {
+    /* Ignore storage errors. */
+  }
+  return safe;
+}
+
+export function isoWeekKey(date = new Date()): string {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+export function readWeekStats(date = new Date()): CompanionWeekStats {
+  const week = isoWeekKey(date);
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STATS_KEY) || "null");
+    if (parsed && parsed.week === week) {
+      return {
+        week,
+        actions: Number(parsed.actions) || 0,
+        savedChars: Number(parsed.savedChars) || 0,
+        pocketCatches: Number(parsed.pocketCatches) || 0,
+      };
+    }
+  } catch {
+    /* Ignore malformed storage. */
+  }
+  return { week, actions: 0, savedChars: 0, pocketCatches: 0 };
+}
+
+export function recordCompanionActivity(
+  delta: { actions?: number; savedChars?: number; pocketCatches?: number },
+  date = new Date(),
+): CompanionWeekStats {
+  const current = readWeekStats(date);
+  const next: CompanionWeekStats = {
+    week: current.week,
+    actions: current.actions + (delta.actions ?? 0),
+    savedChars: current.savedChars + Math.min(5000, Math.max(0, delta.savedChars ?? 0)),
+    pocketCatches: current.pocketCatches + (delta.pocketCatches ?? 0),
+  };
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(next));
+  } catch {
+    /* Ignore storage errors. */
+  }
+  return next;
+}

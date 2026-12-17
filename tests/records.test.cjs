@@ -333,3 +333,35 @@ test("pocket helpers detect image formats and build stable dated filenames", () 
     "手边口袋-20261217-2205.zip",
   );
 });
+
+test("companion care enforces configurable pocket limits and rolls weekly local stats", () => {
+  const store = new Map();
+  const care = helpers("companionCare", {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+  });
+  assert.equal(care.readPocketLimit(), 10);
+  assert.equal(care.savePocketLimit(99), 50);
+  assert.equal(care.savePocketLimit(0), 1);
+  assert.equal(care.savePocketLimit(3), 3);
+
+  const merged = care.mergePocketPaths(["/a.txt"], ["/a.txt", "/b.txt", "/c.txt", "/d.txt"], 3);
+  assert.deepEqual(Array.from(merged.next), ["/a.txt", "/b.txt", "/c.txt"]);
+  assert.equal(merged.added, 2);
+  assert.equal(merged.overflow, 1);
+
+  assert.equal(care.readCareMinutes(), 45);
+  assert.equal(care.saveCareMinutes(0), 0);
+  assert.equal(care.readCareMinutes(), 0);
+
+  const d1 = new Date(2026, 11, 17);
+  const s1 = care.recordCompanionActivity({ actions: 2, savedChars: 120, pocketCatches: 3 }, d1);
+  assert.equal(s1.actions, 2);
+  assert.equal(s1.savedChars, 120);
+  assert.equal(s1.pocketCatches, 3);
+  const s2 = care.recordCompanionActivity({ actions: 1, savedChars: 80 }, d1);
+  assert.equal(s2.actions, 3);
+  assert.equal(s2.savedChars, 200);
+});

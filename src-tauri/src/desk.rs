@@ -278,6 +278,19 @@ pub fn desk_pocket_count(window: WebviewWindow, count: usize) {
     }
 }
 
+// Relay lightweight local companion micro-reactions (happy, care, catch) to the floating island.
+#[tauri::command]
+pub fn companion_mood(window: WebviewWindow, mood: String, text: Option<String>) {
+    if window.label() == "main" && matches!(mood.as_str(), "happy" | "care" | "catch") {
+        let safe_text = text.map(|s| s.chars().take(16).collect::<String>());
+        let _ = window.app_handle().emit_to(
+            "island",
+            "companion-mood",
+            serde_json::json!({ "mood": mood, "text": safe_text }),
+        );
+    }
+}
+
 // Read a single staged regular image file (<= 20 MiB) for local pocket stitching or conversion.
 #[tauri::command]
 pub async fn desk_read_image(window: WebviewWindow, path: String) -> Result<Response, String> {

@@ -131,3 +131,29 @@ test("color formatting and pixel diff highlight only changed or out-of-bounds pi
   // Second pixel highlighted in magenta (#ff2d78)
   assert.deepEqual(Array.from(res.data.slice(4, 8)), [255, 45, 120, 255]);
 });
+
+test("macOS chord and validateKey accept Command, Option, Ctrl, IME and dead-key combinations", () => {
+  const keys = load("keys", { localStorage: { getItem: () => null } }, {
+    "../api": { isTauriEnv: () => true },
+    "../launcher": { isMac: true },
+    "@tauri-apps/api/core": { invoke: () => {} },
+    "@tauri-apps/api/event": { listen: async () => () => {} },
+  });
+  const base = keys.defaultKeys;
+  assert.equal(
+    keys.chord({ metaKey: true, shiftKey: true, ctrlKey: false, altKey: false, key: "A", code: "KeyA" }),
+    "Super+Shift+A",
+  );
+  assert.equal(
+    keys.chord({ metaKey: false, shiftKey: false, ctrlKey: false, altKey: true, key: "Dead", code: "KeyE" }),
+    "Alt+E",
+  );
+  assert.equal(
+    keys.chord({ metaKey: true, shiftKey: false, ctrlKey: false, altKey: true, key: "Process", code: "Digit1" }),
+    "Super+Alt+1",
+  );
+  assert.equal(keys.validateKey(base, "capture", "Super+Shift+A"), "");
+  assert.equal(keys.validateKey(base, "capture", "Alt+E"), "");
+  assert.equal(keys.validateKey(base, "capture", "Super+Alt+1"), "");
+  assert.equal(keys.validateKey(base, "capture", "F4"), "");
+});

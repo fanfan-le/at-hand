@@ -31,6 +31,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
 import { classifyAppContext, prioritizeQuickItems, prioritizeUnified, type AppContext } from "./context";
 import { pocketImagePaths } from "./pocket";
+import {
+  CARE_WHISPERS,
+  mergePocketPaths,
+  readCareMinutes,
+  readPocketLimit,
+  readWeekStats,
+  recordCompanionActivity,
+  saveCareMinutes,
+  savePocketLimit,
+  type CompanionWeekStats,
+} from "./companionCare";
 import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiPanel } from "./components/VdiPanel";
@@ -128,10 +139,41 @@ export function App() {
   }, [desk]);
   const [template,setTemplate]=useState("");
   const [basket,setBasket]=useState<string[]>([]);
+  const [pocketLimit, setPocketLimitState] = useState(readPocketLimit);
+  const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
+  const [weekStats, setWeekStats] = useState<CompanionWeekStats>(() => readWeekStats());
   const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
     try { return JSON.parse(localStorage.getItem("hidden-recent") || "[]"); } catch {return [];}
   });
-  const stash=useCallback((paths:string[])=>setBasket(old=>Array.from(new Set([...old,...paths]))),[]);
+  const emitMood = useCallback((mood: "happy" | "care" | "catch", text?: string) => {
+    if (isTauriEnv()) void invoke("companion_mood", { mood, text }).catch(() => {});
+  }, []);
+  const bumpStats = useCallback((delta: { actions?: number; savedChars?: number; pocketCatches?: number }) => {
+    setWeekStats(recordCompanionActivity(delta));
+  }, []);
+  const updatePocketLimit = useCallback((next: number) => {
+    const saved = savePocketLimit(next);
+    setPocketLimitState(saved);
+    setBasket((old) => (old.length > saved ? old.slice(0, saved) : old));
+  }, []);
+  const updateCareMinutes = useCallback((next: number) => {
+    setCareMinutesState(saveCareMinutes(next));
+  }, []);
+  const stash = useCallback(
+    (paths: string[]) => {
+      let overflow = 0;
+      let added = 0;
+      setBasket((old) => {
+        const merged = mergePocketPaths(old, paths, pocketLimit);
+        overflow = merged.overflow;
+        added = merged.added;
+        return merged.next;
+      });
+      if (added > 0) bumpStats({ actions: 1, pocketCatches: added });
+      return { added, overflow };
+    },
+    [pocketLimit, bumpStats],
+  );
   const addFiles = useCallback((paths: string[]) => {
     if (!paths.length) return;
     setVdiOpen(true);
@@ -276,6 +318,20 @@ export function App() {
     void invoke("desk_pocket_count", { count: basket.length }).catch(() => {});
   }, [basket.length]);
 
+  // Gentle break / eye-care whisper on the floating companion while main launcher is collapsed.
+  useEffect(() => {
+    if (!isTauriEnv() || !careMinutes) return;
+    let tipIdx = 0;
+    const timer = window.setInterval(() => {
+      if (!active) {
+        const text = CARE_WHISPERS[tipIdx % CARE_WHISPERS.length];
+        tipIdx++;
+        emitMood("care", text);
+      }
+    }, careMinutes * 60_000);
+    return () => clearInterval(timer);
+  }, [careMinutes, active, emitMood]);
+
   const openReplay = useCallback(async () => {
     if (!isTauriEnv()) {
       notify("30 秒闪过报错回看仅在桌面版可用");
@@ -419,6 +475,42 @@ export function App() {
       listener.then((off) => off());
     };
   }, [addFiles, notify, desk, stash]);
+
+  // Files dropped directly onto the floating companion stay hanging in the pocket without popping VDI.
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let disposed = false;
+    const receivePocket = async () => {
+      if (disposed) return;
+      try {
+        const { paths, skipped } = await invoke<{ paths: string[]; skipped: number }>("take_pocket_drops");
+        if (!paths.length && !skipped) return;
+        let overflow = 0;
+        let added = 0;
+        setBasket((old) => {
+          const merged = mergePocketPaths(old, paths, pocketLimit);
+          overflow = merged.overflow;
+          added = merged.added;
+          return merged.next;
+        });
+        if (added > 0) bumpStats({ actions: 1, pocketCatches: added });
+        if (overflow > 0) {
+          emitMood("catch", `口袋已满 ${pocketLimit}`);
+          notify(`随手口袋上限 ${pocketLimit} 个，已跳过 ${overflow} 个文件（可在偏好设置调整上限）`);
+        } else if (skipped > 0) {
+          notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
+        }
+      } catch {
+        notify("无法暂存拖入的文件，请重试");
+      }
+    };
+    const listener = listen("flashfind:pocket-ready", receivePocket);
+    listener.then(receivePocket);
+    return () => {
+      disposed = true;
+      listener.then((off) => off());
+    };
+  }, [pocketLimit, bumpStats, emitMood, notify]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Explorer can cover the target as soon as a file is picked up. Release topmost on tab change.
   useEffect(() => {
@@ -586,6 +678,8 @@ export function App() {
   async function copyPart(value: string, label: string) {
     try {
       await api.copyText(value);
+      bumpStats({ actions: 1, savedChars: value.length });
+      emitMood("happy", "已复制");
       notify("已复制" + label);
     } catch {
       notify("复制失败，请重试");
@@ -608,9 +702,12 @@ export function App() {
 
           if (entry.item.kind === "url") {
             await api.openPath(entry.item.value);
+            bumpStats({ actions: 1 });
             notify(`已打开：${entry.item.title}`);
           } else {
             await api.copyText(text);
+            bumpStats({ actions: 1, savedChars: text.length });
+            emitMood("happy", "已递给你");
             notify(`已复制：${entry.item.title}`);
             if (settings.hideAfterCopy) {
               collapse();
@@ -623,9 +720,12 @@ export function App() {
         } else if (entry.type === "file") {
           if (!isTauriEnv()) return notify("演示文件只用于预览");
           await api.openPath(entry.item.path);
+          bumpStats({ actions: 1 });
           notify(`已打开文件：${entry.item.name}`);
         } else {
           await api.copyText(entry.item.content);
+          bumpStats({ actions: 1, savedChars: entry.item.content.length });
+          emitMood("happy", "已复制");
           notify("已复制到剪贴板");
           if (settings.hideAfterCopy) {
             collapse();
@@ -1064,15 +1164,66 @@ export function App() {
             </div>
           )}
           {basket.length > 0 && !vdiOpen && !desk && (
-            <div className="pocket-strip">
-              <Briefcase size={13} />
-              <span>
-                随手口袋 · <strong>{basket.length}</strong> 个文件
-                {pocketImagePaths(basket).length > 0 ? `（含 ${pocketImagePaths(basket).length} 张图）` : ""}
-              </span>
-              <button onClick={() => setDesk("文件")}>打开加工</button>
-              <button onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
-              <button onClick={() => setBasket([])}>清空</button>
+            <div className="pocket-card">
+              <div className="pocket-card-head">
+                <Briefcase size={13} />
+                <span>
+                  随手口袋 · 灵宠叼住 <strong>{basket.length}/{pocketLimit}</strong> 个文件
+                  {pocketImagePaths(basket).length > 0 ? `（含 ${pocketImagePaths(basket).length} 张图）` : ""}
+                </span>
+                <button onClick={() => void copyPart(basket.join("\n"), `全部 ${basket.length} 条路径`)}>
+                  复制全部路径
+                </button>
+                {isTauriEnv() && (
+                  <button
+                    onClick={() =>
+                      void invoke<string | null>("desk_files", { paths: basket, zip: false })
+                        .then((msg) => {
+                          if (msg) {
+                            emitMood("happy", "已复制");
+                            notify(msg);
+                          }
+                        })
+                        .catch((e) => notify(String(e)))
+                    }
+                  >
+                    复制文件
+                  </button>
+                )}
+                <button onClick={() => setDesk("文件")}>加工</button>
+                <button onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
+                <button onClick={() => setBasket([])}>清空</button>
+              </div>
+              <div className="pocket-card-list">
+                {basket.map((path) => {
+                  const name = path.split(/[\\/]/).pop() || path;
+                  return (
+                    <div className="pocket-row" key={path}>
+                      <span title={path}>{name}</span>
+                      <button
+                        title={`复制路径：${path}`}
+                        onClick={() => void copyPart(path, "文件路径")}
+                      >
+                        复制路径
+                      </button>
+                      {isTauriEnv() && (
+                        <button
+                          title="在访达/资源管理器中定位"
+                          onClick={() => void api.revealInFolder(path).catch((e) => notify(String(e)))}
+                        >
+                          定位
+                        </button>
+                      )}
+                      <button
+                        aria-label={`移出 ${name}`}
+                        onClick={() => setBasket((old) => old.filter((p) => p !== path))}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           {vdi !== null && (
@@ -1455,7 +1606,7 @@ export function App() {
           } else {notify("已删除记录");void refreshSearch();void refreshStats();}
           setPopup(undefined);setSelectedIdx(0);closeDetail();
         }}/>}
-        {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} template={template}
+        {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
           restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
           send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}
@@ -1488,6 +1639,11 @@ export function App() {
             dock={dock}
             shotKeys={shotKeys}
             shortcutError={shortcutError}
+            pocketLimit={pocketLimit}
+            onChangePocketLimit={updatePocketLimit}
+            careMinutes={careMinutes}
+            onChangeCareMinutes={updateCareMinutes}
+            weekStats={weekStats}
             onSaveKeys={async next => {
               await saveKeys(next);
               setShotKeys(next);

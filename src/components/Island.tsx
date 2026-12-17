@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Paperclip } from "lucide-react";
 
 import { summon } from "../launcher";
 import { isTauriEnv } from "../api";
 
 import { Greeter } from "../../assets/Greeter";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
+
+type MoodNotice = { mood: "happy" | "care" | "catch"; text?: string };
 
 // Small pointer motions are clicks. Only an intentional drag changes the anchor.
 export function Island({
@@ -19,8 +22,9 @@ export function Island({
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
-  const [remaining,setRemaining]=useState(0);
+  const [remaining, setRemaining] = useState(0);
   const [pocket, setPocket] = useState(0);
+  const [mood, setMood] = useState<MoodNotice>();
   const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
   const [moving, setMoving] = useState(false);
@@ -71,8 +75,9 @@ export function Island({
     const copied = listen<NonNullable<typeof timing>>("ocr-copied", ({ payload }) =>
       setTiming(payload),
     );
-    const queue=listen<number>("queue-size",({payload})=>setRemaining(payload));
+    const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const bag = listen<number>("pocket-size", ({ payload }) => setPocket(payload));
+    const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
     const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
@@ -81,23 +86,39 @@ export function Island({
     return () => {
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
-      queue.then(off=>off());
+      queue.then((off) => off());
       bag.then((off) => off());
+      react.then((off) => off());
       hint.then((off) => off());
       greet.then((off) => off());
       unlisten.then((off) => off());
     };
   }, []);
+
   useEffect(() => {
     if (!timing) return;
     const timer = setTimeout(() => setTiming(undefined), 1800);
     return () => clearTimeout(timer);
   }, [timing]);
+
+  useEffect(() => {
+    if (!mood) return;
+    const ms = mood.mood === "care" ? 6500 : 2200;
+    const timer = setTimeout(() => setMood(undefined), ms);
+    return () => clearTimeout(timer);
+  }, [mood]);
+
   return (
     <button
       className="island"
-      onContextMenu={e=>{e.preventDefault();if(isTauriEnv())void invoke("open_tools");else onOpen();}}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (isTauriEnv()) void invoke("open_tools");
+        else onOpen();
+      }}
       data-drag={drag}
+      data-holding={pocket > 0 && !drag}
+      data-mood={mood?.mood || ""}
       data-shape={dock.shape}
       data-side={moving ? "free" : dockSide(dock)}
       onPointerDown={(e) => {
@@ -123,10 +144,22 @@ export function Island({
         if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
       }}
       onClick={(e) => {
-        if (!e.detail || !moved.current) onOpen();
+        if (!e.detail || !moved.current) {
+          if (mood?.mood === "care") {
+            setMood(undefined);
+            return;
+          }
+          onOpen();
+        }
       }}
-      title={`${pocket > 0 ? `随手口袋暂存 ${pocket} 个文件 · ` : ""}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存或投递 VDI`}
-      aria-label={available ? "打开手边，有新版本 v" + available : pocket > 0 ? `打开手边，随手口袋 ${pocket} 个文件` : "打开手边"}
+      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件（点击复制路径或加工） · ` : ""}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
+      aria-label={
+        available
+          ? "打开手边，有新版本 v" + available
+          : pocket > 0
+            ? `打开手边，灵宠叼住 ${pocket} 个文件`
+            : "打开手边"
+      }
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes("Files")) setDrag(true);
@@ -139,9 +172,15 @@ export function Island({
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
-      {(available || remaining > 0 || pocket > 0) && !drag && !timing && (
+      {pocket > 0 && !drag && !timing && !mood?.text && (
+        <span className="island-pocket-chip" aria-hidden="true">
+          <Paperclip size={10} />
+          {pocket}
+        </span>
+      )}
+      {(available || remaining > 0) && !pocket && !drag && !timing && !mood?.text && (
         <span className="island-update" aria-hidden="true">
-          {remaining || pocket || "新"}
+          {remaining || "新"}
         </span>
       )}
       {timing && !drag ? (
@@ -153,6 +192,10 @@ export function Island({
           已复制
           <br />
           {timing.total} ms
+        </span>
+      ) : mood?.text && !drag ? (
+        <span className={`island-whisper mood-${mood.mood}`} role="status">
+          {mood.text}
         </span>
       ) : (
         <span className="island-face">

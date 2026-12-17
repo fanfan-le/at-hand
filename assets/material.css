@@ -167,6 +167,26 @@
   /* Only the artwork moves, leaving the stationary click target and drag coordinates intact. */
   .island-face { transition: transform 240ms cubic-bezier(.24,.83,.26,1); }
   .island:is(:hover,:focus-visible) { --slide: 36%; }
+  .island[data-holding="true"] { --slide: 20%; }
+  .island[data-mood="care"],
+  .island[data-mood="catch"],
+  .island[data-mood="happy"] { --slide: 12%; }
+  .island[data-mood="catch"] .companion-sprite {
+    animation: companion-catch 520ms cubic-bezier(.22,1.28,.36,1) !important;
+  }
+  .island[data-mood="happy"] .companion-sprite {
+    animation: companion-happy 680ms ease-in-out !important;
+  }
+  @keyframes companion-catch {
+    0% { transform: scale(0.92) rotate(-6deg); }
+    45% { transform: scale(1.12) translateY(-5px) rotate(5deg); }
+    100% { transform: none; }
+  }
+  @keyframes companion-happy {
+    0%, 100% { transform: none; }
+    30% { transform: translateY(-6px) rotate(-4deg) scale(1.06); }
+    65% { transform: translateY(-3px) rotate(4deg) scale(1.03); }
+  }
   /* Idle motion stays inside the rotated artwork, never moving the window or its hit area. */
   .island:not(:active)[data-drag="false"] .companion-sprite {
     transform-origin: 54% 70%;

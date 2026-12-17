@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   chord,
   keyLabels,
   labelKey,
+  readKeys,
   validateKey,
   type Action,
   type ShotKeys,
@@ -23,11 +25,62 @@ export function KeySettings({
 }) {
   const [recording, record] = useState<Action>();
   const [warning, warn] = useState("");
+
+  // macOS WKWebView does not focus <button> elements on click. Capture keys on window
+  // instead so shortcut recording works reliably on macOS and intercepts Esc before modal close.
+  useEffect(() => {
+    if (!recording) return;
+    const applyKey = (key: string) => {
+      const issue = validateKey(value, recording, key);
+      warn(issue);
+      if (issue) return;
+      change({ ...value, keys: { ...value.keys, [recording]: key } });
+      record(undefined);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab") {
+        record(undefined);
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") {
+        record(undefined);
+        warn("");
+        return;
+      }
+      if (e.repeat || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      applyKey(chord(e));
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-recording-shortcut]")) return;
+      record(undefined);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    // If the user presses a currently active OS global capture hotkey while recording,
+    // Rust emits `capture-shortcut` instead of letting WKWebView see keydown.
+    const offNative = isTauriEnv()
+      ? listen<boolean>("capture-shortcut", ({ payload }) => {
+          const active = readKeys().keys;
+          applyKey(payload ? active.quick : active.capture);
+        })
+      : null;
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      if (offNative) void offNative.then((fn) => fn());
+    };
+  }, [recording, value, change]);
+
   return (
     <section className="dock-options shot-keys">
       <div>
         <strong>截图快捷键</strong>
         <button
+          type="button"
           onClick={() => {
             change(defaultKeys);
             warn("");
@@ -54,31 +107,20 @@ export function KeySettings({
       <div className="key-list">
         {(Object.keys(keyLabels) as Action[]).map((action) => (
           <button
+            type="button"
             key={action}
             aria-label={"设置" + keyLabels[action] + "快捷键"}
             aria-pressed={recording === action}
             data-recording-shortcut={recording === action || undefined}
-            onClick={() => {
-              record(action);
-              warn("");
-            }}
-            onBlur={() => record(undefined)}
-            onKeyDown={(e) => {
-              if (recording !== action || e.key === "Tab") return;
-              e.preventDefault();
-              e.stopPropagation();
-              if (e.key === "Escape") {
+            onClick={(e) => {
+              if (recording === action) {
                 record(undefined);
                 warn("");
                 return;
               }
-              if (e.repeat || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
-              const key = chord(e.nativeEvent);
-              const issue = validateKey(value, action, key);
-              warn(issue);
-              if (issue) return;
-              change({ ...value, keys: { ...value.keys, [action]: key } });
-              record(undefined);
+              e.currentTarget.focus();
+              record(action);
+              warn("");
             }}
           >
             {keyLabels[action]}

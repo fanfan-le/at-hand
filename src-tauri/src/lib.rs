@@ -304,6 +304,7 @@ pub fn run() {
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
+        .manage(drops::PendingPocket::default())
         .manage(vdi::Picks::default())
         .manage(ActiveApp::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
@@ -481,12 +482,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             drops::take_dropped_files,
+            drops::take_pocket_drops,
             drops::vdi_pointer_held,
             selection::bind_selection,
             screenshot::take_report_frame,
             desk::paste_queue,
             desk::desk_files,
             desk::desk_pocket_count,
+            desk::companion_mood,
             desk::desk_read_image,
             desk::desk_save_image,
             desk::desk_backup,

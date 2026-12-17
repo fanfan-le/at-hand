@@ -6,7 +6,26 @@ use tauri::{Emitter, Manager, State, Window};
 #[derive(Default)]
 pub struct Pending(Mutex<Vec<PathBuf>>);
 
+// Separate queue for files dropped directly onto the floating companion ("随手口袋").
+#[derive(Default)]
+pub struct PendingPocket(Mutex<Vec<PathBuf>>);
+
 pub fn receive(window: &Window, paths: &[PathBuf]) {
+    if window.label() == "island" {
+        window
+            .state::<PendingPocket>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(paths);
+        let _ = window.emit_to("main", "flashfind:pocket-ready", ());
+        let _ = window.emit_to(
+            "island",
+            "companion-mood",
+            serde_json::json!({ "mood": "catch", "text": format!("叼住 +{}", paths.len()) }),
+        );
+        return;
+    }
     window
         .state::<Pending>()
         .0
@@ -86,6 +105,20 @@ pub async fn take_dropped_files(
 ) -> Result<DropBatch, String> {
     if window.label() != "main" {
         return Err("仅主窗口可接收文件".into());
+    }
+    let paths = std::mem::take(&mut *state.0.lock().map_err(|e| e.to_string())?);
+    tauri::async_runtime::spawn_blocking(move || collect(paths))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn take_pocket_drops(
+    window: Window,
+    state: State<'_, PendingPocket>,
+) -> Result<DropBatch, String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可读取口袋暂存".into());
     }
     let paths = std::mem::take(&mut *state.0.lock().map_err(|e| e.to_string())?);
     tauri::async_runtime::spawn_blocking(move || collect(paths))
