@@ -5,6 +5,8 @@
   "windows": ["shot-*"],
   "permissions": [
     "core:event:allow-emit-to",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-show",
     "core:window:allow-set-focus",
     "core:window:allow-close",

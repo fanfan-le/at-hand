@@ -824,3 +824,47 @@ body:not(.browser-stage) .island {
 .vdi-history button:is(:hover,[aria-pressed=true]) { background: var(--lens); color: var(--accent); }
 .vdi-history svg { flex-shrink: 0; }
 .vdi-history span { overflow-wrap: anywhere; }
+
+.launcher nav .vdi-entry[data-boost="true"] {
+  background: #e2eeff;
+  color: var(--accent);
+}
+.context-strip,
+.pocket-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #21406c;
+  background: #edf5ff;
+  border: 1px solid #cfe2ff;
+}
+.pocket-strip {
+  background: #fff7e6;
+  border-color: #f6dfb1;
+  color: #6a4510;
+}
+.context-strip span,
+.pocket-strip span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-strip button,
+.pocket-strip button {
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  background: #ffffffc8;
+  border: 1px solid #00000014;
+  cursor: pointer;
+}
+.context-strip button:hover,
+.pocket-strip button:hover {
+  background: white;
+}

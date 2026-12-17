@@ -1,35 +1,146 @@
-import { Copy, Download, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Columns2, Copy, Download, RefreshCw, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isTauriEnv } from "../api";
 import { chord, readKeys } from "./keys";
-import { output } from "./source";
+import { fromImage, output } from "./source";
+import { computePixelDiff } from "./diff";
 import type { Box } from "./drawing";
 
 export type PinData = Box & { blob: Blob };
+type CompareMode = "curtain" | "onion" | "diff";
 
 // The pin owns only the cropped PNG. Closing it releases the object URL and all listeners.
-export function Pinned({ pin, close }: { pin: PinData; close: () => void }) {
+export function Pinned({
+  pin,
+  peers = [],
+  close,
+}: {
+  pin: PinData;
+  peers?: PinData[];
+  close: () => void;
+}) {
   const [src, setSrc] = useState("");
+  const [peerBlob, setPeerBlob] = useState<Blob | null>(null);
+  const [peerSrc, setPeerSrc] = useState("");
+  const [peerCount, setPeerCount] = useState(0);
+  const [peerIndex, setPeerIndex] = useState(0);
+  const [mode, setMode] = useState<CompareMode>("curtain");
+  const [split, setSplit] = useState(50);
+  const [opacity, setOpacity] = useState(50);
+  const [diffRatio, setDiffRatio] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const [pos, setPos] = useState({ x: pin.x, y: pin.y });
   const [zoom, setZoom] = useState(1);
   const region = useRef<HTMLDivElement>(null);
+  const diffCanvas = useRef<HTMLCanvasElement>(null);
   const grip = useRef<{ x: number; y: number }>();
   const native = isTauriEnv();
   const width = Math.max(136, Math.round(pin.width * zoom));
   const height = Math.max(58, Math.round(pin.height * zoom));
+  const comparing = Boolean(peerBlob && peerSrc);
+
   useEffect(() => {
     region.current?.focus();
     const url = URL.createObjectURL(pin.blob);
     setSrc(url);
     return () => URL.revokeObjectURL(url);
   }, [pin]);
+
+  useEffect(() => {
+    if (!peerBlob) {
+      setPeerSrc("");
+      setDiffRatio(null);
+      return;
+    }
+    const url = URL.createObjectURL(peerBlob);
+    setPeerSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [peerBlob]);
+
+  useEffect(() => {
+    if (!native) {
+      setPeerCount(peers.length);
+      return;
+    }
+    let alive = true;
+    void pin.blob
+      .arrayBuffer()
+      .then((buf) => invoke<number>("register_pin", buf))
+      .then((total) => {
+        if (alive) setPeerCount(Math.max(0, total - 1));
+      })
+      .catch(() => {});
+    const off = listen<number>("pin-count", ({ payload }) => {
+      if (alive) setPeerCount(Math.max(0, payload - 1));
+    });
+    return () => {
+      alive = false;
+      void off.then((fn) => fn());
+    };
+  }, [native, pin, peers.length]);
+
   useEffect(() => {
     if (!status) return;
-    const timer = setTimeout(() => setStatus(""), 1700);
+    const timer = setTimeout(() => setStatus(""), 2100);
     return () => clearTimeout(timer);
   }, [status]);
+
+  // Render pixel-level diff only when the user selects Diff view.
+  useLayoutEffect(() => {
+    if (mode !== "diff" || !peerBlob) return;
+    let cancelled = false;
+    void Promise.all([fromImage(pin.blob), fromImage(peerBlob)])
+      .then(([a, b]) => {
+        if (cancelled) return;
+        const aData = a.getContext("2d")!.getImageData(0, 0, a.width, a.height).data;
+        const bData = b.getContext("2d")!.getImageData(0, 0, b.width, b.height).data;
+        const res = computePixelDiff(aData, a.width, a.height, bData, b.width, b.height);
+        const target = diffCanvas.current;
+        if (!target) return;
+        target.width = res.width;
+        target.height = res.height;
+        target.getContext("2d")!.putImageData(new ImageData(res.data, res.width, res.height), 0, 0);
+        setDiffRatio(res.ratio);
+      })
+      .catch((e) => {
+        if (!cancelled) setStatus("对比失败 · " + String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, pin.blob, peerBlob]);
+
+  async function loadPeer(nextIndex: number) {
+    if (!native) {
+      if (!peers.length) {
+        setStatus("再钉一张图即可叠加对比");
+        return;
+      }
+      const chosen = peers[nextIndex % peers.length];
+      setPeerIndex(nextIndex % peers.length);
+      setPeerBlob(chosen.blob);
+      return;
+    }
+    try {
+      const bytes = await invoke<ArrayBuffer>("take_compare_pin", { offset: nextIndex });
+      setPeerIndex(nextIndex);
+      setPeerBlob(new Blob([bytes], { type: "image/png" }));
+    } catch (e) {
+      setStatus(String(e));
+    }
+  }
+
+  function toggleCompare() {
+    if (comparing) {
+      setPeerBlob(null);
+      setMode("curtain");
+      return;
+    }
+    void loadPeer(0);
+  }
 
   // In the browser several pins can coexist, so keyboard actions stay on the focused pin.
   async function send(action: "copy" | "save") {
@@ -70,36 +181,95 @@ export function Pinned({ pin, close }: { pin: PinData; close: () => void }) {
             }
       }
       onKeyDown={(e) => {
-        if (e.key === "Escape") close();
-        else if (chord(e.nativeEvent) === readKeys().keys.copy) void send("copy");
+        if (e.key === "Escape") {
+          if (comparing) setPeerBlob(null);
+          else close();
+        } else if (chord(e.nativeEvent) === readKeys().keys.copy) void send("copy");
         else if (chord(e.nativeEvent) === readKeys().keys.save) void send("save");
         else return;
         e.preventDefault();
       }}
       onWheel={(e) => scale(zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9))}
     >
-      <img
-        src={src || undefined}
-        alt="已钉住的截图"
-        draggable={false}
-        title="拖动移动 · 滚轮缩放 · 双击复原 · Esc 关闭"
-        onDoubleClick={() => scale(1)}
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          e.currentTarget.parentElement?.focus();
-          if (native) return void getCurrentWindow().startDragging();
-          const b = e.currentTarget.getBoundingClientRect();
-          grip.current = { x: e.clientX - b.left, y: e.clientY - b.top };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (grip.current) setPos({ x: e.clientX - grip.current.x, y: e.clientY - grip.current.y });
-        }}
-        onLostPointerCapture={() => {
-          grip.current = undefined;
-        }}
-      />
+      {comparing && mode === "diff" ? (
+        <canvas
+          ref={diffCanvas}
+          className="shot-diff-canvas"
+          onDoubleClick={() => scale(1)}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.currentTarget.parentElement?.focus();
+            if (native) return void getCurrentWindow().startDragging();
+          }}
+        />
+      ) : (
+        <>
+          <img
+            src={src || undefined}
+            alt="已钉住的截图"
+            draggable={false}
+            title="拖动移动 · 滚轮缩放 · 双击复原 · Esc 关闭"
+            onDoubleClick={() => scale(1)}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.parentElement?.focus();
+              if (native) return void getCurrentWindow().startDragging();
+              const b = e.currentTarget.getBoundingClientRect();
+              grip.current = { x: e.clientX - b.left, y: e.clientY - b.top };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (grip.current) setPos({ x: e.clientX - grip.current.x, y: e.clientY - grip.current.y });
+            }}
+            onLostPointerCapture={() => {
+              grip.current = undefined;
+            }}
+          />
+          {comparing && mode === "curtain" && (
+            <>
+              <img
+                src={peerSrc}
+                alt="对比截图"
+                draggable={false}
+                className="shot-diff-overlay"
+                style={{ clipPath: `inset(0 0 0 ${split}%)` }}
+              />
+              <div
+                className="shot-diff-divider"
+                style={{ left: `${split}%` }}
+                title="左右拖动卷帘对比"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const rect = region.current?.getBoundingClientRect();
+                  if (!rect || !rect.width) return;
+                  setSplit(Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)));
+                }}
+              />
+            </>
+          )}
+          {comparing && mode === "onion" && (
+            <img
+              src={peerSrc}
+              alt="半透明叠图"
+              draggable={false}
+              className="shot-diff-overlay"
+              style={{ opacity: opacity / 100 }}
+            />
+          )}
+        </>
+      )}
       <div className="shot-pin-tools">
+        <button
+          title={comparing ? "退出叠加对比" : peerCount > 0 ? "与另一张钉图叠加对比" : "再钉一张图即可叠加对比"}
+          aria-pressed={comparing}
+          onClick={toggleCompare}
+        >
+          <Columns2 size={15} />
+        </button>
         <button title="复制钉图" onClick={() => send("copy")}>
           <Copy size={15} />
         </button>
@@ -110,6 +280,39 @@ export function Pinned({ pin, close }: { pin: PinData; close: () => void }) {
           <X size={16} />
         </button>
       </div>
+      {comparing && (
+        <div className="shot-diff-bar" onPointerDown={(e) => e.stopPropagation()}>
+          {(
+            [
+              ["curtain", "卷帘"],
+              ["onion", "叠图"],
+              ["diff", "差异"],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>
+              {label}
+            </button>
+          ))}
+          {mode === "onion" && (
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={opacity}
+              aria-label="叠图透明度"
+              onChange={(e) => setOpacity(Number(e.target.value))}
+            />
+          )}
+          {mode === "diff" && diffRatio !== null && (
+            <span className="shot-diff-badge">差异 {(diffRatio * 100).toFixed(1)}%</span>
+          )}
+          {peerCount > 1 && (
+            <button title="切换另一张对比钉图" onClick={() => void loadPeer(peerIndex + 1)}>
+              <RefreshCw size={13} />
+            </button>
+          )}
+        </div>
+      )}
       {status && <span role="status">{status}</span>}
     </div>
   );

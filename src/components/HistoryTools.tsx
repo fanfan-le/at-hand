@@ -3,10 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriEnv } from "../api";
 
 type Status = [number, boolean, string[]];
+type ReplayInfo = { enabled: boolean; frames: { id: number; capturedAt: number }[]; bytes: number };
 
 // Fetch only the selected preview and release the blob when the user navigates away.
 export function HistoryTools() {
   const [[until, enabled, ids], setStatus] = useState<Status>([0, false, []]);
+  const [replay, setReplay] = useState<ReplayInfo>({ enabled: false, frames: [], bytes: 0 });
   const [id, select] = useState("");
   const [src, setSrc] = useState("");
   const [msg, say] = useState("");
@@ -20,9 +22,23 @@ export function HistoryTools() {
       say(String(e));
     }
   }
+  async function updateReplay(nextEnabled: boolean | null = null, clear = false) {
+    if (!isTauriEnv()) return;
+    try {
+      setReplay(await invoke<ReplayInfo>("replay_status", { enabled: nextEnabled, clear }));
+      if (nextEnabled !== null) say(nextEnabled ? "已开启 30 秒纯内存回看" : "已关闭并清空回看缓存");
+      else if (clear) say("已清空回看缓存");
+    } catch (e) {
+      say(String(e));
+    }
+  }
   useEffect(() => {
     void options();
-    const timer = setInterval(() => void options(), 3000);
+    void updateReplay();
+    const timer = setInterval(() => {
+      void options();
+      void updateReplay();
+    }, 3000);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -102,6 +118,32 @@ export function HistoryTools() {
           </div>
         </>
       )}
+      <hr />
+      <strong>30 秒闪过报错回看</strong>
+      <label>
+        <input
+          type="checkbox"
+          checked={replay.enabled}
+          onChange={(e) => void updateReplay(e.target.checked)}
+        />{" "}
+        开启纯内存回看（每 3 秒存 1 帧，最多 10 帧 / 18 MiB）
+      </label>
+      <p>
+        默认关闭，不写磁盘，关闭开关或退出即清空。主面板隐藏时自动记录，遇到一闪而过的报错弹窗可立刻回看并框选识字。
+      </p>
+      <div className="desk-actions">
+        <button
+          disabled={busy || !replay.frames.length}
+          onClick={() =>
+            void invoke("open_replay").catch((e) => say(String(e)))
+          }
+        >
+          立即回看（{replay.frames.length}/10 帧 · {(replay.bytes / (1024 * 1024)).toFixed(1)} MB）
+        </button>
+        <button disabled={busy || !replay.frames.length} onClick={() => void updateReplay(null, true)}>
+          清空回看
+        </button>
+      </div>
       <p role="status">{msg}</p>
     </>
   );

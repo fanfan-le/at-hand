@@ -107,3 +107,27 @@ test("settings keep screenshot and OCR active except during key recording", asyn
   assert.deepEqual(calls, [false, true, false, true]);
   await stopLocal();
 });
+
+test("color formatting and pixel diff highlight only changed or out-of-bounds pixels", () => {
+  const color = load("color");
+  assert.equal(color.rgbToHex(16, 255, 0), "#10FF00");
+  assert.equal(color.formatRgb(16, 255, 0), "rgb(16, 255, 0)");
+
+  const diff = load("diff");
+  const a = new Uint8ClampedArray([
+    100, 100, 100, 255,
+    10, 20, 30, 255,
+  ]);
+  const b = new Uint8ClampedArray([
+    100, 102, 100, 255, // within threshold -> unchanged
+    200, 20, 30, 255,   // changed
+  ]);
+  const res = diff.computePixelDiff(a, 2, 1, b, 2, 1, 24);
+  assert.equal(res.width, 2);
+  assert.equal(res.height, 1);
+  assert.equal(res.changed, 1);
+  assert.equal(res.total, 2);
+  assert.equal(res.ratio, 0.5);
+  // Second pixel highlighted in magenta (#ff2d78)
+  assert.deepEqual(Array.from(res.data.slice(4, 8)), [255, 45, 120, 255]);
+});

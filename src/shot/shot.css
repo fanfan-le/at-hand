@@ -266,12 +266,154 @@
   pointer-events: none;
   overflow: hidden;
   z-index: 5;
-  font: 600 13px/28px ui-monospace, monospace;
   color: white;
-  text-align: center;
-  background: #14213c;
+  background: #14213cf0;
   border-radius: 12px;
   border: 2px solid white;
   box-shadow: 0 4px 16px #10224545;
 }
 .shot-loupe canvas { display: block; }
+.shot-loupe-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 6px 5px;
+  font-family: ui-monospace, monospace;
+}
+.shot-loupe-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.shot-loupe-meta small {
+  font-size: 10px;
+  opacity: 0.78;
+}
+.shot-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid #ffffffa0;
+}
+.shot-diff-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.shot-diff-canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  cursor: grab;
+}
+.shot-diff-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  z-index: 3;
+}
+.shot-diff-divider::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--glow, #4b8ffa);
+  box-shadow: 0 0 0 1px #101727a0;
+}
+.shot-diff-divider::after {
+  content: "⇄";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #14213ce8;
+  color: white;
+  border: 1px solid #ffffff66;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+}
+.shot-diff-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 11px;
+  color: #f4f7ff;
+  border: 1px solid #ffffff38;
+  background: linear-gradient(110deg, var(--alloy, #1d283f), #141c2c);
+  box-shadow: 0 6px 20px #101d3b55;
+  font-size: 12px;
+  max-width: calc(100% - 12px);
+}
+.shot-diff-bar button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.shot-diff-bar button[aria-pressed="true"] {
+  background: var(--glow, #59a8ff);
+  color: #101727;
+}
+.shot-diff-bar input[type="range"] {
+  width: 68px;
+  accent-color: var(--glow, #59a8ff);
+}
+.shot-diff-badge {
+  padding: 0 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #ff79ac;
+  white-space: nowrap;
+}
+.shot-replay-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 14px;
+  color: #f4f7ff;
+  border: 1px solid #ffffff38;
+  background: linear-gradient(110deg, var(--alloy, #1d283f), #141c2c);
+  box-shadow: 0 8px 28px #101d3b55;
+  max-width: calc(100% - 24px);
+}
+.shot-replay-bar button {
+  height: 26px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

@@ -294,3 +294,42 @@ test("lookup treats punctuation and URLs as data, never as a destination", () =>
   assert.throws(() => lookupUrl("search", "    "));
   assert.throws(() => lookupUrl("translate", "a".repeat(1501)));
 });
+
+test("app context classifies active apps and reorders quick items without hiding any", () => {
+  const { classifyAppContext, prioritizeQuickItems } = helpers("context");
+  const dev = classifyAppContext("Visual Studio Code", "com.microsoft.VSCode");
+  assert.equal(dev.mode, "dev");
+  const chat = classifyAppContext("微信", "com.tencent.xinWeChat");
+  assert.equal(chat.mode, "chat");
+  const vdi = classifyAppContext("ToDesk", "com.youqu.todesk");
+  assert.equal(vdi.mode, "vdi");
+  assert.equal(vdi.highlightVdi, true);
+  assert.equal(classifyAppContext("Finder", "com.apple.finder"), null);
+
+  const items = [
+    { id: "1", kind: "snippet" },
+    { id: "2", kind: "command" },
+    { id: "3", kind: "ip" },
+  ];
+  assert.deepEqual(
+    prioritizeQuickItems(items, dev).map((x) => x.id),
+    ["2", "3", "1"],
+  );
+  assert.deepEqual(
+    prioritizeQuickItems(items, chat).map((x) => x.id),
+    ["1", "2", "3"],
+  );
+});
+
+test("pocket helpers detect image formats and build stable dated filenames", () => {
+  const { isImagePath, imageMime, pocketImagePaths, datedPocketName } = helpers("pocket");
+  assert.equal(isImagePath("/tmp/a.PNG"), true);
+  assert.equal(isImagePath("/tmp/photo.heic"), true);
+  assert.equal(isImagePath("/tmp/report.pdf"), false);
+  assert.equal(imageMime("/tmp/shot.webp"), "image/webp");
+  assert.deepEqual(pocketImagePaths(["/a.png", "/b.txt", "/c.jpg"]), ["/a.png", "/c.jpg"]);
+  assert.equal(
+    datedPocketName("手边口袋", "zip", new Date(2026, 11, 17, 22, 5)),
+    "手边口袋-20261217-2205.zip",
+  );
+});

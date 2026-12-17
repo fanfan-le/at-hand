@@ -119,10 +119,10 @@ fn selected() -> Result<String, &'static str> {
 // AXSelectedText is optional. Permission denial and unsupported selections leave the clipboard intact.
 #[cfg(target_os = "macos")]
 fn selected() -> Result<String, &'static str> {
-    use std::ffi::{c_char, CStr};
+    use std::ffi::{c_char, c_void, CStr};
     extern "C" {
         fn desk_selected_text() -> *mut c_char;
-        fn free(p: *mut c_char);
+        fn free(p: *mut c_void);
     }
     // SAFETY: the bridge returns null or an owned, NUL-terminated strdup allocation.
     unsafe {
@@ -131,7 +131,7 @@ fn selected() -> Result<String, &'static str> {
             return Err("未读到选区，请检查 macOS 辅助功能权限或直接粘贴");
         }
         let text = CStr::from_ptr(value).to_string_lossy().into_owned();
-        free(value);
+        free(value.cast());
         Ok(text)
     }
 }

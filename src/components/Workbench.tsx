@@ -28,6 +28,8 @@ import { ProblemReport } from "./ProblemReport";
 import { SelectionActions } from "./SelectionActions";
 import type { Intake } from "../useDeskIntake";
 import { HistoryTools } from "./HistoryTools";
+import { imageMime, pocketImagePaths, stitchCanvases } from "../pocket";
+import { fromImage } from "../shot/source";
 
 const tabs = {
   便笺: NotebookPen,
@@ -104,6 +106,47 @@ export function Workbench({
   const source = template || space.template;
   const result = renderTemplate(source, fields);
   const native = isTauriEnv();
+  const pocketImages = pocketImagePaths(basket);
+
+  async function loadPocketImage(path: string): Promise<HTMLCanvasElement> {
+    const bytes = await invoke<ArrayBuffer>("desk_read_image", { path });
+    return fromImage(new Blob([bytes], { type: imageMime(path) }));
+  }
+
+  async function canvasToBlob(canvas: HTMLCanvasElement, ext: "png" | "jpg"): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("无法编码图片"))),
+        ext === "jpg" ? "image/jpeg" : "image/png",
+        ext === "jpg" ? 0.92 : undefined,
+      );
+    });
+  }
+
+  async function stitchPocket(horizontal: boolean) {
+    if (pocketImages.length < 2) return "请至少放入 2 张图片再拼图";
+    const canvases: HTMLCanvasElement[] = [];
+    for (const p of pocketImages.slice(0, 12)) {
+      canvases.push(await loadPocketImage(p));
+    }
+    const merged = stitchCanvases(canvases, horizontal);
+    const blob = await canvasToBlob(merged, "png");
+    const saved = await invoke<string | null>("desk_save_image", await blob.arrayBuffer(), {
+      headers: { "x-ext": "png" },
+    });
+    return saved || "已取消保存";
+  }
+
+  async function convertFirstPocketImage(ext: "png" | "jpg") {
+    const target = pocketImages[0];
+    if (!target) return "口袋里暂无图片文件";
+    const canvas = await loadPocketImage(target);
+    const blob = await canvasToBlob(canvas, ext);
+    const saved = await invoke<string | null>("desk_save_image", await blob.arrayBuffer(), {
+      headers: { "x-ext": ext },
+    });
+    return saved || "已取消保存";
+  }
 
   // Preserve visible edits when storage is full and tell the user to make a backup.
   function save(next: Workspace[]) {
@@ -375,9 +418,34 @@ export function Workbench({
                     disabled={!native || busy || !basket.length}
                     onClick={() => run(() => invoke("desk_files", { paths: basket, zip }))}
                   >
-                    {zip ? "存为 ZIP" : "复制文件"}
+                    {zip ? "打包 ZIP" : "复制文件"}
                   </button>
                 ))}
+                {pocketImages.length >= 2 && (
+                  <>
+                    <button disabled={!native || busy} onClick={() => run(() => stitchPocket(false))}>
+                      纵拼长图 ({pocketImages.length})
+                    </button>
+                    <button disabled={!native || busy} onClick={() => run(() => stitchPocket(true))}>
+                      横拼对比
+                    </button>
+                  </>
+                )}
+                {pocketImages.length >= 1 && (
+                  <>
+                    <button disabled={!native || busy} onClick={() => run(() => convertFirstPocketImage("png"))}>
+                      首图转 PNG
+                    </button>
+                    <button disabled={!native || busy} onClick={() => run(() => convertFirstPocketImage("jpg"))}>
+                      首图转 JPG
+                    </button>
+                  </>
+                )}
+                {basket.length > 0 && (
+                  <button disabled={busy} onClick={() => setBasket([])}>
+                    清空口袋
+                  </button>
+                )}
                 <button
                   disabled={busy}
                   onClick={() => {
@@ -388,7 +456,7 @@ export function Workbench({
                   恢复最近列表
                 </button>
               </div>
-              <p>从列表右键加入，也可以拖放文件至此。移除只清理暂存列表。</p>
+              <p>随手口袋：可从列表右键加入或直接拖入文件/图片，支持一键拼图、转格式、打包 ZIP 或投递 VDI。</p>
               {basket.map((path) => (
                 <div className="desk-row" key={path}>
                   <span title={path}>{path}</span>

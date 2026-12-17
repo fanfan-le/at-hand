@@ -20,6 +20,7 @@ export function Island({
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining,setRemaining]=useState(0);
+  const [pocket, setPocket] = useState(0);
   const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
   const [moving, setMoving] = useState(false);
@@ -71,6 +72,7 @@ export function Island({
       setTiming(payload),
     );
     const queue=listen<number>("queue-size",({payload})=>setRemaining(payload));
+    const bag = listen<number>("pocket-size", ({ payload }) => setPocket(payload));
     const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
@@ -80,6 +82,7 @@ export function Island({
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
       queue.then(off=>off());
+      bag.then((off) => off());
       hint.then((off) => off());
       greet.then((off) => off());
       unlisten.then((off) => off());
@@ -122,8 +125,8 @@ export function Island({
       onClick={(e) => {
         if (!e.detail || !moved.current) onOpen();
       }}
-      title={`打开手边 · ${summon}，拖动调整位置，拖入文件可投递到 VDI`}
-      aria-label={available ? "打开手边，有新版本 v" + available : "打开手边"}
+      title={`${pocket > 0 ? `随手口袋暂存 ${pocket} 个文件 · ` : ""}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存或投递 VDI`}
+      aria-label={available ? "打开手边，有新版本 v" + available : pocket > 0 ? `打开手边，随手口袋 ${pocket} 个文件` : "打开手边"}
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes("Files")) setDrag(true);
@@ -136,7 +139,11 @@ export function Island({
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
-      {(available || remaining>0) && !drag && !timing && <span className="island-update" aria-hidden="true">{remaining||"新"}</span>}
+      {(available || remaining > 0 || pocket > 0) && !drag && !timing && (
+        <span className="island-update" aria-hidden="true">
+          {remaining || pocket || "新"}
+        </span>
+      )}
       {timing && !drag ? (
         <span
           className="copy-timing"

@@ -27,6 +27,7 @@ export async function initialFrame() {
 export async function decodeFrame(bytes:ArrayBuffer) {
   const head = new DataView(bytes);
   if (head.getUint32(0) === 0x89504e47) return fromImage(new Blob([bytes], { type: "image/png" }));
+  if (head.getUint16(0) === 0xffd8) return fromImage(new Blob([bytes], { type: "image/jpeg" }));
   const canvas = surface(head.getUint32(0, true), head.getUint32(4, true));
   const pixels = new ImageData(new Uint8ClampedArray(bytes, 8), canvas.width, canvas.height);
   canvas.getContext("2d")!.putImageData(pixels, 0, 0);

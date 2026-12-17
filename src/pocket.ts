@@ -1,0 +1,75 @@
+// Helpers for the companion pocket ("随手口袋"): image filtering, canvas stitching, and naming.
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "gif", "heic"]);
+
+export function fileExt(path: string): string {
+  const name = path.split(/[\\/]/).pop() || "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXTS.has(fileExt(path));
+}
+
+export function imageMime(path: string): string {
+  switch (fileExt(path)) {
+    case "jpg":
+    case "jpeg":
+      return "image/jpeg";
+    case "webp":
+      return "image/webp";
+    case "gif":
+      return "image/gif";
+    case "bmp":
+      return "image/bmp";
+    case "heic":
+      return "image/heic";
+    default:
+      return "image/png";
+  }
+}
+
+export function pocketImagePaths(paths: string[]): string[] {
+  return paths.filter(isImagePath);
+}
+
+export function datedPocketName(prefix: string, ext: string, date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+  return `${prefix}-${stamp}.${ext}`;
+}
+
+export function stitchCanvases(
+  canvases: HTMLCanvasElement[],
+  horizontal: boolean,
+  gap = 12,
+  bg = "#ffffff",
+): HTMLCanvasElement {
+  if (canvases.length < 2) throw new Error("请至少放 2 张图片再拼图");
+  const width = horizontal
+    ? canvases.reduce((sum, c) => sum + c.width, 0) + gap * (canvases.length - 1)
+    : Math.max(...canvases.map((c) => c.width));
+  const height = horizontal
+    ? Math.max(...canvases.map((c) => c.height))
+    : canvases.reduce((sum, c) => sum + c.height, 0) + gap * (canvases.length - 1);
+  if (width * height > 36_000_000) {
+    throw new Error("拼接后的图片尺寸过大，请减少图片数量或缩小尺寸");
+  }
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext("2d")!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+  let cursor = 0;
+  for (const c of canvases) {
+    if (horizontal) {
+      ctx.drawImage(c, cursor, Math.round((height - c.height) / 2));
+      cursor += c.width + gap;
+    } else {
+      ctx.drawImage(c, Math.round((width - c.width) / 2), cursor);
+      cursor += c.height + gap;
+    }
+  }
+  return out;
+}

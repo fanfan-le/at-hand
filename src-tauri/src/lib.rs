@@ -8,6 +8,7 @@ mod extractor;
 mod indexer;
 mod layout;
 mod models;
+mod replay;
 mod screenshot;
 mod shot_ocr;
 mod selection;
@@ -26,6 +27,80 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct IslandEnabled(AtomicBool);
+
+#[derive(Default)]
+struct ActiveApp(Mutex<Option<(String, String)>>);
+
+#[cfg(target_os = "macos")]
+fn detect_frontmost_app() -> Option<(String, String)> {
+    use std::ffi::{c_char, c_void, CStr};
+    extern "C" {
+        fn desk_frontmost_app() -> *mut c_char;
+        fn free(ptr: *mut c_void);
+    }
+    // SAFETY: desk_frontmost_app returns a newly strdup'd UTF-8 string or NULL.
+    unsafe {
+        let ptr = desk_frontmost_app();
+        if ptr.is_null() {
+            return None;
+        }
+        let raw = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        free(ptr.cast());
+        let (name, id) = raw.split_once('|').unwrap_or((raw.as_str(), ""));
+        if name.is_empty() && id.is_empty() {
+            None
+        } else {
+            Some((name.to_string(), id.to_string()))
+        }
+    }
+}
+
+#[cfg(windows)]
+fn detect_frontmost_app() -> Option<(String, String)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowTextW,
+    };
+    // SAFETY: fixed-size UTF-16 stack buffers passed with their exact capacities.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(hwnd, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        let class_name = if class_len > 0 {
+            String::from_utf16_lossy(&class_buf[..class_len as usize])
+        } else {
+            String::new()
+        };
+        let mut title_buf = [0u16; 256];
+        let title_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+        let app_suffix = if title_len > 0 {
+            let full = String::from_utf16_lossy(&title_buf[..title_len as usize]);
+            full.rsplit(" - ").next().unwrap_or("").trim().to_string()
+        } else {
+            String::new()
+        };
+        if app_suffix.contains("手边") || app_suffix.eq_ignore_ascii_case("flashfind") {
+            return None;
+        }
+        if app_suffix.is_empty() && class_name.is_empty() {
+            None
+        } else {
+            Some((app_suffix, class_name))
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn detect_frontmost_app() -> Option<(String, String)> {
+    None
+}
+
+#[tauri::command]
+fn get_active_context(state: tauri::State<'_, ActiveApp>) -> Option<(String, String)> {
+    state.0.lock().ok().and_then(|g| g.clone())
+}
 
 // Only the explicit tray toggle on non-Windows platforms may disable the companion.
 fn reveal_island(app: &tauri::AppHandle) {
@@ -75,7 +150,14 @@ fn collapse(app: &tauri::AppHandle) {
 #[tauri::command]
 fn open_launcher(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        if !win.is_visible().unwrap_or(false) {
+        let was_visible = win.is_visible().unwrap_or(false);
+        if !was_visible {
+            if let Some(active) = detect_frontmost_app() {
+                if let Ok(mut slot) = app.state::<ActiveApp>().0.lock() {
+                    *slot = Some(active.clone());
+                }
+                let _ = win.emit("flashfind:context", active);
+            }
             let _ = layout::place(&win, None);
         }
         if win.show().is_err() {
@@ -217,10 +299,13 @@ pub fn run() {
         .manage(desk::Paste::default())
         .manage(selection::Binding::default())
         .manage(screenshot::ReportFrame::default())
+        .manage(screenshot::PinnedStore::default())
+        .manage(replay::ReplayRing::default())
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
         .manage(vdi::Picks::default())
+        .manage(ActiveApp::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -282,6 +367,7 @@ pub fn run() {
                     MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
                 let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
                 let ocr_i = MenuItem::with_id(app, "quick-ocr", "框选识字", true, None::<&str>)?;
+                let replay_i = MenuItem::with_id(app, "replay", "回看刚才 30 秒", true, None::<&str>)?;
                 let reindex_i =
                     MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
                 let update_i =
@@ -290,7 +376,7 @@ pub fn run() {
                 let menu = Menu::with_items(
                     app,
                     &[
-                        &show_i, &capture_i, &ocr_i, &island_i, &reindex_i, &update_i, &quit_i,
+                        &show_i, &capture_i, &ocr_i, &replay_i, &island_i, &reindex_i, &update_i, &quit_i,
                     ],
                 )?;
 
@@ -302,6 +388,18 @@ pub fn run() {
                         "show" => toggle_window(app),
                         "capture" => start_capture(app, false),
                         "quick-ocr" => start_capture(app, true),
+                        "replay" => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                tauri::async_runtime::spawn(async move {
+                                    if let Err(error) = replay::open_replay(window.clone()).await {
+                                        if error != screenshot::ALREADY_ACTIVE {
+                                            open_launcher(window.app_handle().clone());
+                                            let _ = window.emit("capture-error", error);
+                                        }
+                                    }
+                                });
+                            }
+                        }
                         "island" => {
                             if app
                                 .state::<IslandEnabled>()
@@ -388,12 +486,16 @@ pub fn run() {
             screenshot::take_report_frame,
             desk::paste_queue,
             desk::desk_files,
+            desk::desk_pocket_count,
+            desk::desk_read_image,
+            desk::desk_save_image,
             desk::desk_backup,
             desk::open_tools,
             clipboard::history_options,
             clipboard::history_image,
             screenshot::next_frame,
             open_launcher,
+            get_active_context,
             layout::resize_launcher,
             layout::move_island,
             layout::get_dock,
@@ -417,7 +519,13 @@ pub fn run() {
             screenshot::take_frame,
             shot_ocr::read_selection,
             screenshot::pin_frame,
+            screenshot::register_pin,
+            screenshot::take_compare_pin,
             screenshot::export_frame,
+            replay::replay_status,
+            replay::open_replay,
+            replay::replay_frames,
+            replay::take_replay_frame,
             commands::open_path,
             commands::reveal_in_folder,
             vdi::pick_vdi_folder,

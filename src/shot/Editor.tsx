@@ -32,6 +32,7 @@ import { AddressCopies } from "../components/AddressCopies";
 import { Pinned, type PinData } from "./Pinned";
 import { adjust, edges, type Edge } from "./crop";
 import { Loupe } from "./Loupe";
+import { samplePixel } from "./color";
 import "./shot.css";
 
 const tools = [
@@ -59,6 +60,7 @@ export function ShotHost() {
   // New native capture windows need the same palette. Only the controls inherit it.
   const { shape } = useDock();
   const [quick, setQuick] = useState(() => native && getCurrentWindow().label.startsWith("shot-text-"));
+  const replay = native && getCurrentWindow().label.startsWith("shot-replay-");
   const [editing, setEditing] = useState(native);
   const [pins, setPins] = useState<(PinData & { id: number })[]>([]);
   const serial = useRef(0);
@@ -80,6 +82,7 @@ export function ShotHost() {
         <Pinned
           key={pin.id}
           pin={pin}
+          peers={pins.filter((item) => item.id !== pin.id)}
           close={() => {
             if (native) close();
             else setPins((prev) => prev.filter((item) => item !== pin));
@@ -89,6 +92,7 @@ export function ShotHost() {
       {editing && (
         <Editor
           quick={quick}
+          replay={replay}
           close={close}
           onPin={(pin) => {
             const id = ++serial.current;
@@ -104,15 +108,19 @@ export function ShotHost() {
 // Keep the original frame immutable, so undo/redo never accumulates compression artifacts.
 function Editor({
   quick,
+  replay = false,
   close,
   onPin,
 }: {
   /** Copy recognized text on pointer release. */ quick: boolean;
+  /** Scrub through the in-memory 30-second screen replay ring. */ replay?: boolean;
   close: () => void;
   onPin: (pin: PinData) => void;
 }) {
   const [{ keys: bindings }] = useState(readKeys);
   const [image, setImage] = useState<HTMLCanvasElement>();
+  const [replayList, setReplayList] = useState<{ id: number; capturedAt: number }[]>([]);
+  const [replayIdx, setReplayIdx] = useState(0);
   const [view, setView] = useState(viewport);
   const [box, setBox] = useState<Box>();
   const [history, setHistory] = useState<Mark[]>([]);
@@ -146,23 +154,53 @@ function Editor({
   const selected = box && box.width > 0 && box.height > 0 && !drag.current?.selecting;
   const textSize = Math.max(2, Math.round(weight / ratio));
 
+  async function loadReplayAt(index: number) {
+    try {
+      const bytes = await invoke<ArrayBuffer>("take_replay_frame", { index });
+      const frame = await decodeFrame(bytes);
+      setReplayIdx(index);
+      setImage(frame);
+      setMessage("");
+    } catch (e) {
+      setMessage("无法加载回看帧 · " + String(e));
+    }
+  }
+
   useEffect(() => {
     const resize = () => setView(viewport());
     window.addEventListener("resize", resize);
     let disposed = false;
-    initialFrame()
-      .then((frame) => {
-        if (!disposed) setImage(frame);
-      })
-      .catch(async (e) => {
-        setMessage("无法加载截图 · " + String(e));
-        if (native) await getCurrentWindow().show();
-      });
+    if (replay) {
+      void invoke<{ id: number; capturedAt: number }[]>("replay_frames")
+        .then(async (list) => {
+          if (disposed) return;
+          if (!list.length) throw new Error("暂无回看帧");
+          setReplayList(list);
+          const latest = list.length - 1;
+          setReplayIdx(latest);
+          const bytes = await invoke<ArrayBuffer>("take_replay_frame", { index: latest });
+          const frame = await decodeFrame(bytes);
+          if (!disposed) setImage(frame);
+        })
+        .catch(async (e) => {
+          setMessage("无法加载 30 秒回看 · " + String(e));
+          if (native) await getCurrentWindow().show();
+        });
+    } else {
+      initialFrame()
+        .then((frame) => {
+          if (!disposed) setImage(frame);
+        })
+        .catch(async (e) => {
+          setMessage("无法加载截图 · " + String(e));
+          if (native) await getCurrentWindow().show();
+        });
+    }
     return () => {
       disposed = true;
       window.removeEventListener("resize", resize);
     };
-  }, []);
+  }, [replay]);
   useLayoutEffect(() => {
     if (!image) return;
     if (native)
@@ -456,7 +494,34 @@ function Editor({
       const key = chord(e);
       const toolChoice = tools.find(([id]) => bindings[id] === key);
       if (e.key === "Escape") close();
-      else if (key === bindings.ocr && !drag.current) {
+      else if (
+        replay &&
+        !box &&
+        replayList.length > 1 &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (e.key === "ArrowLeft" || e.key === "ArrowRight")
+      ) {
+        const next = clamp(replayIdx + (e.key === "ArrowRight" ? 1 : -1), replayList.length - 1);
+        if (next !== replayIdx) void loadReplayAt(next);
+      } else if (
+        !selected &&
+        image &&
+        lens &&
+        !drag.current &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (e.key === "c" || e.key === "C")
+      ) {
+        const picked = samplePixel(image, lens.x, lens.y);
+        const value = e.shiftKey ? picked.rgb : picked.hex;
+        void api
+          .copyText(value)
+          .then(() => setMessage(`已复制色值 ${value}（Shift+C 复制 RGB · Esc 退出）`))
+          .catch((err) => setMessage("复制色值失败 · " + String(err)));
+      } else if (key === bindings.ocr && !drag.current) {
         if (selected && box) void readText(box, false);
         else setInstant(!instant);
       } else if (!selected) return;
@@ -605,7 +670,13 @@ function Editor({
       )}
       {!box && (
         <div className="shot-hint">
-          <b>{native ? "拖动框选" : "示例画面 · 拖动框选"}</b>
+          <b>
+            {replay
+              ? "30 秒回看 · 拖动框选或 ←/→ 切帧"
+              : native
+                ? "拖动框选 · 按 C 吸色"
+                : "示例画面 · 拖动框选 · 按 C 吸色"}
+          </b>
           <button
             aria-pressed={instant}
             title={"框选后自动识别并复制 · " + labelKey(bindings.ocr)}
@@ -787,6 +858,29 @@ function Editor({
               </>
             )}
           </div>
+        </div>
+      )}
+      {replay && !box && replayList.length > 0 && (
+        <div className="shot-replay-bar" role="toolbar" aria-label="30 秒回看时间轴">
+          {replayList.map((item, idx) => {
+            const latest = replayList[replayList.length - 1].capturedAt;
+            const ago = Math.max(0, latest - item.capturedAt);
+            const clock = new Date(item.capturedAt * 1000).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            });
+            return (
+              <button
+                key={item.id}
+                aria-pressed={idx === replayIdx}
+                title={`切换到 ${clock}`}
+                onClick={() => void loadReplayAt(idx)}
+              >
+                {ago === 0 ? "刚刚" : `-${ago}s`}
+              </button>
+            );
+          })}
         </div>
       )}
       {message && <p role="status">{message}</p>}

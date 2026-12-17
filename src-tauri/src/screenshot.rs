@@ -172,6 +172,77 @@ fn suppress_transition(window: &WebviewWindow, suppress: bool) {
 #[derive(Default)]
 pub struct ReportFrame(Mutex<Option<Vec<u8>>>);
 
+// Keep live pinned PNGs in RAM only while their pin windows exist, enabling 2-pin diff compare.
+#[derive(Default)]
+pub struct PinnedStore(Mutex<Vec<(String, Vec<u8>)>>);
+
+impl PinnedStore {
+    const MAX_PINS: usize = 12;
+    const MAX_TOTAL_BYTES: usize = 48 * 1024 * 1024;
+
+    fn upsert(&self, label: String, bytes: Vec<u8>) -> Result<usize, String> {
+        let mut pins = self.0.lock().map_err(err)?;
+        pins.retain(|(existing, _)| existing != &label);
+        pins.push((label, bytes));
+        let mut total: usize = pins.iter().map(|(_, b)| b.len()).sum();
+        while pins.len() > Self::MAX_PINS || (total > Self::MAX_TOTAL_BYTES && pins.len() > 1) {
+            total -= pins.remove(0).1.len();
+        }
+        Ok(pins.len())
+    }
+
+    fn remove(&self, label: &str) -> usize {
+        let Ok(mut pins) = self.0.lock() else {
+            return 0;
+        };
+        pins.retain(|(existing, _)| existing != label);
+        pins.len()
+    }
+
+    fn peer(&self, label: &str, offset: usize) -> Result<Vec<u8>, String> {
+        let pins = self.0.lock().map_err(err)?;
+        let peers: Vec<&Vec<u8>> = pins
+            .iter()
+            .rev()
+            .filter(|(existing, _)| existing != label)
+            .map(|(_, bytes)| bytes)
+            .collect();
+        if peers.is_empty() {
+            return Err("再钉一张图即可叠加对比".into());
+        }
+        Ok(peers[offset % peers.len()].clone())
+    }
+}
+
+#[tauri::command]
+pub fn register_pin(window: WebviewWindow, request: Request<'_>) -> Result<usize, String> {
+    if !window.label().starts_with("shot-") {
+        return Err("无效的钉图窗口".into());
+    }
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少 PNG 数据".into());
+    };
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() > 16 * 1024 * 1024 {
+        return Err("钉图数据无效或超过 16 MB".into());
+    }
+    let count = window
+        .state::<PinnedStore>()
+        .upsert(window.label().to_string(), bytes.clone())?;
+    let _ = window.app_handle().emit("pin-count", count);
+    Ok(count)
+}
+
+#[tauri::command]
+pub fn take_compare_pin(window: WebviewWindow, offset: usize) -> Result<Response, String> {
+    if !window.label().starts_with("shot-") {
+        return Err("无效的钉图窗口".into());
+    }
+    let bytes = window
+        .state::<PinnedStore>()
+        .peer(window.label(), offset)?;
+    Ok(Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn take_report_frame(window: WebviewWindow) -> Result<Response, String> {
     if window.label() != "main" {
@@ -184,6 +255,9 @@ pub fn take_report_frame(window: WebviewWindow) -> Result<Response, String> {
 
 // A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
 pub fn finish(app: &tauri::AppHandle, label: &str) {
+    app.state::<crate::replay::ReplayRing>().clear_snapshot(label);
+    let remaining_pins = app.state::<PinnedStore>().remove(label);
+    let _ = app.emit("pin-count", remaining_pins);
     let state = app.state::<Capture>();
     let Ok(mut active) = state.0.lock() else {
         return;
@@ -325,6 +399,62 @@ pub async fn capture_region(
         finish(&app, &label);
     }
     result
+}
+
+// Open the full-screen editor in replay mode without taking a new live desktop frame.
+pub fn open_replay_window(window: &WebviewWindow, label: &str) -> Result<(), String> {
+    let visible = window.is_visible().map_err(err)?;
+    let monitor = if visible {
+        window.current_monitor().map_err(err)?
+    } else {
+        window.primary_monitor().ok().flatten()
+    }
+    .or_else(|| window.primary_monitor().ok().flatten())
+    .ok_or("未找到当前屏幕")?;
+    let origin = *monitor.position();
+    let size = *monitor.size();
+    let app = window.app_handle().clone();
+    {
+        let state = app.state::<Capture>();
+        let mut active = state.0.lock().map_err(err)?;
+        if active.is_some() {
+            return Err(ALREADY_ACTIVE.into());
+        }
+        *active = Some(Session {
+            label: label.to_string(),
+            origin,
+            size,
+            panel: Panel::for_capture(visible, visible),
+            frame: None,
+        });
+    }
+    let build = (|| {
+        if visible {
+            let _ = window.hide();
+        }
+        if let Some(entry) = app.get_webview_window("island") {
+            let _ = entry.hide();
+        }
+        let editor = WebviewWindowBuilder::new(&app, label.to_string(), WebviewUrl::default())
+            .title("手边 · 30 秒回看")
+            .decorations(false)
+            .shadow(false)
+            .always_on_top(true)
+            .focused(false)
+            .visible(false)
+            .skip_taskbar(true)
+            .resizable(false)
+            .build()
+            .map_err(err)?;
+        editor.set_position(origin).map_err(err)?;
+        editor.set_size(size).map_err(err)?;
+        Ok(())
+    })();
+    if let Err(e) = build {
+        finish(&app, label);
+        return Err(e);
+    }
+    Ok(())
 }
 
 // Transfer each frame once. Drop the session lock before calling window APIs or awaiting IPC.
@@ -609,6 +739,84 @@ fn screencapture_error_message(has_access: bool, stderr: &str) -> String {
     format!("无法读取当前屏幕（{detail}）")
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn ensure_screen_access_for_replay() -> Result<(), String> {
+    ensure_screen_access()
+}
+
+// Compact JPEG on macOS or downscaled PNG on Windows to keep 10 replay frames lightweight.
+#[cfg(target_os = "macos")]
+pub(crate) fn capture_replay_frame(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) -> Result<Vec<u8>, String> {
+    use std::{fs, os::unix::fs::DirBuilderExt, process::Command};
+    if unsafe { !shot_screen_access(false) } {
+        return Err(SCREEN_PERMISSION_HINT.into());
+    }
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(err)?;
+    let path = dir.join("replay.jpg");
+    let rect = format!(
+        "-R{:.0},{:.0},{:.0},{:.0}",
+        origin.x as f64 / scale,
+        origin.y as f64 / scale,
+        size.width as f64 / scale,
+        size.height as f64 / scale
+    );
+    let result = Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "jpg", &rect])
+        .arg(&path)
+        .output()
+        .map_err(err)
+        .and_then(|output| {
+            if !output.status.success() {
+                return Err("回看采帧失败".into());
+            }
+            fs::read(&path).map_err(err)
+        });
+    let _ = fs::remove_file(path);
+    let _ = fs::remove_dir(dir);
+    result
+}
+
+#[cfg(windows)]
+pub(crate) fn capture_replay_frame(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) -> Result<Vec<u8>, String> {
+    use image::{imageops::FilterType, ImageEncoder, RgbaImage};
+    let raw = freeze(origin, size, scale)?;
+    let img = RgbaImage::from_raw(size.width, size.height, raw[8..].to_vec())
+        .ok_or("无法编码回看帧")?;
+    let img = if size.width > 1600 {
+        let target_w = 1600;
+        let target_h = ((size.height as u64 * target_w as u64) / size.width as u64).max(1) as u32;
+        image::imageops::resize(&img, target_w, target_h, FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)
+        .map_err(err)?;
+    Ok(out)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn capture_replay_frame(
+    _: PhysicalPosition<i32>,
+    _: PhysicalSize<u32>,
+    _: f64,
+) -> Result<Vec<u8>, String> {
+    Err("当前系统不支持 30 秒回看".into())
+}
+
 // macOS supplies a PNG. Use a private temporary directory and remove it before editing.
 #[cfg(target_os = "macos")]
 fn freeze(
@@ -693,5 +901,17 @@ mod tests {
         assert!(tcc.contains("移除旧条目"));
         let other = screencapture_error_message(true, "invalid rectangle");
         assert_eq!(other, "无法读取当前屏幕（invalid rectangle）");
+    }
+
+    #[test]
+    fn pinned_store_pairs_peers_and_cleans_up_on_close() {
+        let store = PinnedStore::default();
+        assert_eq!(store.upsert("shot-a".into(), vec![1, 2, 3]).unwrap(), 1);
+        assert!(store.peer("shot-a", 0).is_err());
+        assert_eq!(store.upsert("shot-b".into(), vec![4, 5, 6]).unwrap(), 2);
+        assert_eq!(store.peer("shot-a", 0).unwrap(), vec![4, 5, 6]);
+        assert_eq!(store.peer("shot-b", 0).unwrap(), vec![1, 2, 3]);
+        assert_eq!(store.remove("shot-b"), 1);
+        assert!(store.peer("shot-a", 0).is_err());
     }
 }

@@ -1,5 +1,8 @@
 use std::{collections::VecDeque, path::Path, sync::Mutex};
-use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    Emitter, Manager, WebviewWindow,
+};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -236,11 +239,14 @@ pub async fn desk_files(
                 .map_err(|e| e.to_string())?;
             return Ok(Some(format!("已复制 {} 个文件", paths.len())));
         }
+        let default_zip = chrono::Local::now()
+            .format("手边口袋-%Y%m%d-%H%M.zip")
+            .to_string();
         let Some(dest) = window
             .dialog()
             .file()
             .set_parent(&window)
-            .set_file_name("手边文件.zip")
+            .set_file_name(default_zip)
             .blocking_save_file()
         else {
             return Ok(None);
@@ -259,6 +265,109 @@ pub async fn desk_files(
         });
         let _ = std::fs::remove_file(tmp);
         result.map(|_| Some("已保存 ZIP".into()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Publish only the pocket count to the floating companion window.
+#[tauri::command]
+pub fn desk_pocket_count(window: WebviewWindow, count: usize) {
+    if window.label() == "main" {
+        let _ = window.app_handle().emit_to("island", "pocket-size", count);
+    }
+}
+
+// Read a single staged regular image file (<= 20 MiB) for local pocket stitching or conversion.
+#[tauri::command]
+pub async fn desk_read_image(window: WebviewWindow, path: String) -> Result<Response, String> {
+    if window.label() != "main" {
+        return Err("请从主面板处理口袋图片".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = Path::new(&path);
+        let meta = file
+            .symlink_metadata()
+            .map_err(|_| "图片已移动或不可读取".to_string())?;
+        if !file.is_absolute() || !meta.is_file() {
+            return Err("仅支持本地普通图片文件".into());
+        }
+        if meta.len() > 20 * 1024 * 1024 {
+            return Err("单张图片超过 20 MB，请换小一点的图片".into());
+        }
+        let ext = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "heic"
+        ) {
+            return Err("不支持的图片格式".into());
+        }
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        Ok(Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Save a stitched or converted image from the pocket via a native Save File dialog.
+#[tauri::command]
+pub async fn desk_save_image(
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<Option<String>, String> {
+    if window.label() != "main" {
+        return Err("请从主面板保存图片".into());
+    }
+    let ext = request
+        .headers()
+        .get("x-ext")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    if ext != "png" && ext != "jpg" {
+        return Err("仅支持保存为 PNG 或 JPG".into());
+    }
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少图片数据".into());
+    };
+    if bytes.is_empty() || bytes.len() > 36 * 1024 * 1024 {
+        return Err("图片数据无效或超过 36 MB".into());
+    }
+    if ext == "png" && !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("PNG 数据无效".into());
+    }
+    if ext == "jpg" && !bytes.starts_with(&[0xff, 0xd8]) {
+        return Err("JPG 数据无效".into());
+    }
+    let payload = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let default_name = chrono::Local::now()
+            .format(&format!("手边口袋-%Y%m%d-%H%M%S.{ext}"))
+            .to_string();
+        let label = if ext == "jpg" { "JPEG" } else { "PNG" };
+        let Some(dest) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .add_filter(label, &[ext.as_str()])
+            .set_file_name(default_name)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let path = dest.into_path().map_err(|e| e.to_string())?;
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(&ext))
+        {
+            return Err(format!("请以 .{ext} 结尾保存"));
+        }
+        std::fs::write(&path, payload).map_err(|e| e.to_string())?;
+        Ok(Some(format!("已保存 {}", path.file_name().unwrap_or_default().to_string_lossy())))
     })
     .await
     .map_err(|e| e.to_string())?

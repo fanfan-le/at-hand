@@ -200,10 +200,10 @@ fn read_lines(pixels: Vec<u8>, w: u32, h: u32) -> Result<Vec<Line>, String> {
 
 #[cfg(target_os = "macos")]
 fn read_lines(pixels: Vec<u8>, w: u32, h: u32) -> Result<Vec<Line>, String> {
-    use std::ffi::{c_char, CStr};
+    use std::ffi::{c_char, c_void, CStr};
     extern "C" {
         fn shot_vision_read(pixels: *const u8, width: u32, height: u32) -> *mut c_char;
-        fn free(ptr: *mut c_char);
+        fn free(ptr: *mut c_void);
     }
     // SAFETY: check_size validates RGBA length. Vision reads synchronously and returns strdup or null.
     unsafe {
@@ -212,7 +212,7 @@ fn read_lines(pixels: Vec<u8>, w: u32, h: u32) -> Result<Vec<Line>, String> {
             return Err("系统识字失败，请重新框选".into());
         }
         let value = CStr::from_ptr(text).to_string_lossy().into_owned();
-        free(text);
+        free(text.cast());
         serde_json::from_str(&value).map_err(|e| e.to_string())
     }
 }

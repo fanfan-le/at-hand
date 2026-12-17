@@ -10,6 +10,21 @@ bool shot_screen_access(bool request) {
     return request ? CGRequestScreenCaptureAccess() : false;
 }
 
+// Read only the frontmost application's name and bundle id before showing the launcher.
+char *desk_frontmost_app(void) {
+    @autoreleasepool {
+        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+        if (!app) return NULL;
+        NSString *bundle = app.bundleIdentifier ?: @"";
+        if ([bundle isEqualToString:@"io.github.fanfanle.flashfind"]) return NULL;
+        NSString *name = app.localizedName ?: @"";
+        if (!name.length && !bundle.length) return NULL;
+        NSString *combined = [NSString stringWithFormat:@"%@|%@", name, bundle];
+        const char *utf8 = combined.UTF8String;
+        return utf8 ? strdup(utf8) : NULL;
+    }
+}
+
 // Only the frontmost selection is requested. Do not read an entire field or prompt for access.
 char *desk_selected_text(void) {
     @autoreleasepool {

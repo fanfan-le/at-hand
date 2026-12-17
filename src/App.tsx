@@ -23,8 +23,14 @@ import {
   CloudDownload,
   ChevronsRight,
   Search,
+  Rewind,
+  Sparkles,
+  Briefcase,
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
+import { classifyAppContext, prioritizeQuickItems, prioritizeUnified, type AppContext } from "./context";
+import { pocketImagePaths } from "./pocket";
 import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiPanel } from "./components/VdiPanel";
@@ -184,6 +190,14 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
+  const [appContext, setAppContext] = useState<AppContext | null>(null);
+  const [contextEnabled, setContextEnabled] = useState(() => {
+    try {
+      return localStorage.getItem("at-hand-context-sort") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const launcher = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -240,14 +254,53 @@ export function App() {
     const queueError=listen("queue-error",()=>notify("粘贴失败，当前项已保留，请检查目标应用权限"));
     const ended = listen("capture-ended", () => setCapturing(false));
     const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
+    const ctxListener = listen<[string, string]>("flashfind:context", ({ payload }) => {
+      setAppContext(classifyAppContext(payload[0], payload[1]));
+    });
+    void invoke<[string, string] | null>("get_active_context")
+      .then((pair) => {
+        if (pair) setAppContext(classifyAppContext(pair[0], pair[1]));
+      })
+      .catch(() => {});
     void bindKey(readKeys()).catch(e => {
       setShortcutError(String(e));
       notify("全局快捷键不可用，请在偏好设置中更换或点击面板截图");
     }).finally(intake.start);
     return () => {
-      for (const event of [errors, ended, queueError]) void event.then(off => off());
+      for (const event of [errors, ended, queueError, ctxListener]) void event.then(off => off());
     };
   }, [notify]);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    void invoke("desk_pocket_count", { count: basket.length }).catch(() => {});
+  }, [basket.length]);
+
+  const openReplay = useCallback(async () => {
+    if (!isTauriEnv()) {
+      notify("30 秒闪过报错回看仅在桌面版可用");
+      return;
+    }
+    try {
+      await invoke("open_replay");
+    } catch (e) {
+      const msg = String(e);
+      notify(msg);
+      if (msg.includes("开启")) setDesk("隐私");
+    }
+  }, [notify]);
+
+  const toggleContextSort = useCallback(() => {
+    setContextEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("at-hand-context-sort", next ? "1" : "0");
+      } catch {
+        /* Ignore storage quota errors. */
+      }
+      return next;
+    });
+  }, []);
   useEffect(() => {
     // Settings is a capture target too. Keep the quick-item and updater guards.
     if (!active || capturing || editingQuick !== undefined || updateState.downloading) return;
@@ -459,11 +512,17 @@ export function App() {
   const unified = useMemo(
     () => {
       if(error) return [];
-      const rows=arrangeResults(results, scope, query, settings.enableClipboard);
+      const activeCtx = contextEnabled && !query.trim() ? appContext : null;
+      const source =
+        activeCtx && scope === "quick"
+          ? { ...results, quickItems: prioritizeQuickItems(results.quickItems, activeCtx) }
+          : results;
+      const rows = arrangeResults(source, scope, query, settings.enableClipboard);
       // Hiding is local to the recent list. Explicit searches still include the indexed file.
-      return scope==="all" && !query.trim() ? rows.filter(row=>row.type!=="file"||!hiddenFiles.includes(row.item.path)) : rows;
+      const filtered = scope==="all" && !query.trim() ? rows.filter(row=>row.type!=="file"||!hiddenFiles.includes(row.item.path)) : rows;
+      return activeCtx && scope === "all" ? prioritizeUnified(filtered, activeCtx) : filtered;
     },
-    [results, scope, query, settings.enableClipboard, error, hiddenFiles],
+    [results, scope, query, settings.enableClipboard, error, hiddenFiles, contextEnabled, appContext],
   );
   const lastIndex = useRef<IndexStats | null>(null);
   useEffect(() => {
@@ -836,6 +895,13 @@ export function App() {
                 <span>截图</span>
               </button>
               <button
+                onClick={() => void openReplay()}
+                title="回看刚才 30 秒闪过的屏幕画面（纯内存，需在工具箱 → 隐私开启）"
+                aria-label="30 秒回看"
+              >
+                <Rewind size={15} />
+              </button>
+              <button
                 className="add"
                 onClick={() => setEditingQuick(null)}
                 title={`添加常用内容 (${modifier}N)`}
@@ -901,6 +967,7 @@ export function App() {
               className="vdi-entry"
               aria-pressed={vdiOpen}
               data-pending={vdiPending > 0}
+              data-boost={Boolean(contextEnabled && appContext?.highlightVdi)}
               title={`VDI 单向投递 (${modifier}5)${vdiPending ? " · 待投递 " + vdiPending + " 个" : ""}`}
               onClick={openVdi}
             >
@@ -986,6 +1053,28 @@ export function App() {
               </button>
             )}
           </nav>
+          {appContext && !vdiOpen && !desk && !query.trim() && (scope === "all" || scope === "quick") && (
+            <div className="context-strip">
+              <Sparkles size={13} />
+              <span>
+                当前：{appContext.appName} · <strong>{appContext.label}</strong>
+                {contextEnabled ? `（${appContext.hint}）` : "（已暂停排序）"}
+              </span>
+              <button onClick={toggleContextSort}>{contextEnabled ? "暂停" : "开启"}</button>
+            </div>
+          )}
+          {basket.length > 0 && !vdiOpen && !desk && (
+            <div className="pocket-strip">
+              <Briefcase size={13} />
+              <span>
+                随手口袋 · <strong>{basket.length}</strong> 个文件
+                {pocketImagePaths(basket).length > 0 ? `（含 ${pocketImagePaths(basket).length} 张图）` : ""}
+              </span>
+              <button onClick={() => setDesk("文件")}>打开加工</button>
+              <button onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
+              <button onClick={() => setBasket([])}>清空</button>
+            </div>
+          )}
           {vdi !== null && (
             <VdiPanel
               files={vdi}
