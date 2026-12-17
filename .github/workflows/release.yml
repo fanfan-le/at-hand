@@ -2,7 +2,6 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
-    branches: ["main"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -12,11 +11,6 @@ permissions:
 
 jobs:
   create-release:
-    # Only the single v0.1.4 release push can start a branch build.
-    if: >-
-      github.event_name != 'push' || github.ref_type == 'tag' ||
-      (github.event.before == '5b7e79de67ae8213f1858a21a5bbbf8a1664d225' &&
-       github.event.head_commit.message == 'release: 发布手边 At Hand v0.1.4，支持截图识字、钉图和贴边悬浮伙伴')
     permissions:
       contents: write
     runs-on: ubuntu-latest
