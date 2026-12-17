@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import logo from "../../assets/icon.svg";
 import { Demo } from "./Demo";
+import { Greeter, stoneFriends } from "../../assets/Greeter";
 import { Waves } from "./Waves";
 
 const base = import.meta.env.BASE_URL;
@@ -28,7 +29,7 @@ type Platform = (typeof platforms)[number][0];
 interface Manifest {
   ready: boolean;
   version: string;
-  files: Partial<Record<Platform, { name: string; path: string; size: number }>>;
+  files: Partial<Record<Platform, { name: string; path: string; size: number; sha256?: string }>>;
 }
 const features = [
   [
@@ -44,17 +45,17 @@ const features = [
   [
     Scissors,
     "只需要屏幕上的一小块？",
-    "点剪刀框选、标注或钉图。在面板按 Ctrl / ⌘ + Shift + 2，框住一行字，松开即可离线识别并复制。",
+    "点剪刀框选、标注或钉图。按 Ctrl / ⌘ + Shift + 2 框住一行字，松开就能识别并复制。也可以把截图或框选识字设为 F1–F24 中的任意一个键。",
   ],
   [
     Send,
     "要把文件送进云桌面？",
-    "拖入多个文件，从最近目录中选择 IT 授权的目标，确认后一起投递。失败的文件可以单独重试。",
+    "切到「VDI 投递」，把左栏文件拖到右栏，核对 IT 授权的导入目录后确认。中途切到剪贴板，回来时清单还在。",
   ],
   [
     LockKeyhole,
     "没有网络也能用吗？",
-    "搜索和文字识别都在本机完成，无需登录。联网时可以检查更新，离线时照常查找。",
+    "搜索和文字识别都在本机完成，无需登录。联网时自动检查更新，发现新版本会提醒你。确认后才会下载安装。",
   ],
 ] as const;
 
@@ -88,7 +89,10 @@ function Downloads() {
       <div>
         <p className="kicker">macOS 和 Windows</p>
         <h2>选择你的系统</h2>
-        <p>已安装手边？打开「偏好设置」检查更新。从闪找升级前请先退出旧版，原有数据会保留。</p>
+        <p>
+          已安装手边？在「偏好设置」中检查更新。升级到 v0.1.5 后，程序启动时及此后约每 6
+          小时会自动检查一次。
+        </p>
         <p>
           {manifest?.ready
             ? manifest.version
@@ -124,6 +128,23 @@ function Downloads() {
         })}
         <details>
           <summary>
+            Windows 提示下载不常见，怎么核对？ <ChevronDown size={16} />
+          </summary>
+          <p>
+            请先核对发布来源。v0.1.5 的 Windows 安装包未签署发布者证书。若浏览器报告恶意文件或校验值不符，请停止安装。
+          </p>
+          {manifest?.files.winExe?.sha256 && (
+            <p>
+              在 PowerShell 中运行 <code>Get-FileHash "安装包完整路径" -Algorithm SHA256</code>，
+              对照本页 EXE 的 SHA-256。相同只代表文件一致。
+              <code style={{ display: "block", overflowWrap: "anywhere", userSelect: "all" }}>
+                {manifest.files.winExe.sha256}
+              </code>
+            </p>
+          )}
+        </details>
+        <details>
+          <summary>
             如何选择和安装 macOS 版本？ <ChevronDown size={16} />
           </summary>
           <p>
@@ -138,16 +159,16 @@ function Downloads() {
 }
 
 function focusDemo() {
-  document
-    .querySelector<HTMLButtonElement>("#demo .island, #demo:has(.demo-delivery) .demo-send")
-    ?.click();
-  requestAnimationFrame(() =>
-    document.querySelector<HTMLInputElement>("#demo input")?.focus({ preventScroll: true }),
-  );
+  document.querySelector<HTMLButtonElement>("#demo .island")?.click();
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLButtonElement>("#demo .demo-tabs button")?.click();
+    document.querySelector<HTMLInputElement>("#demo input")?.focus({ preventScroll: true });
+  });
 }
 
 export default function App() {
   const mac = /Mac/.test(navigator.platform);
+  const [shape, choose] = useState<keyof typeof stoneFriends>("peek");
   return (
     <>
       <div id="top" className="sky">
@@ -189,8 +210,7 @@ export default function App() {
             </div>
           </div>
           <Waves />
-          <Demo />
-          <p className="caption">输入「会议」或「开票」，按回车复制示例内容</p>
+          <Demo shape={shape} />
         </main>
       </div>
       <section id="features" className="wrap features">
@@ -204,6 +224,27 @@ export default function App() {
           <p>
             常用的开票资料能单独复制税号。反复发的回复可以临时改几个字，原文还在。用完自动收起，给正在做的事留出空间。
           </p>
+          <div className="friends">
+            <p className="kicker">v0.1.5 新伙伴</p>
+            <h3>今天，哪只小犀陪你？</h3>
+            <p>手边有 19 款悬浮伙伴。点选小犀，试试它的专属配色。</p>
+            <div role="group" aria-label="石犀伙伴">
+              {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map((key) => (
+                <button
+                  key={key}
+                  aria-pressed={shape === key}
+                  data-pose={key}
+                  onClick={() => choose(key)}
+                >
+                  <Greeter shape={key} />
+                  {stoneFriends[key].name}
+                </button>
+              ))}
+            </div>
+            <a href="#demo" className="releases" onClick={focusDemo}>
+              试用{stoneFriends[shape].name}主题 <ArrowUpRight size={15} />
+            </a>
+          </div>
         </div>
         <div>
           {features.map(([Icon, title, text]) => (

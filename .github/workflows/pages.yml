@@ -116,7 +116,14 @@ jobs:
               ],
               { stdio: "inherit" }
             );
+            // Match the bytes served by Pages to the published asset before deployment.
+            const bytes = fs.readFileSync(path.join(outDir, asset.name));
+            const sha256 = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+            if (bytes.length !== asset.size || (asset.digest && asset.digest !== "sha256:" + sha256)) {
+              throw new Error("Release asset mismatch: " + asset.name);
+            }
             files[key] = {
+              sha256,
               // 官网保存时使用发布页的中英文名称，文件地址沿用实际附件名。
               name: asset.label || asset.name,
               size: asset.size,
