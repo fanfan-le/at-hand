@@ -3,7 +3,7 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 on:
   push:
     branches: ["main"]
-    paths: ["src-tauri/tauri.conf.json"]
+    paths: ["src-tauri/tauri.conf.json", ".github/workflows/release.yml"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -87,13 +87,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # This draft already has signed Windows and ARM assets from the same sources.
         include:
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
+          - platform: macos-15-intel
             args: "--target x86_64-apple-darwin"
-          - platform: windows-latest
-            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
