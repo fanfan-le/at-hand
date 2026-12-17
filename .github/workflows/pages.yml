@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
   build:
+    # A version push also changes website files. Wait for the release job to supply the matching tag.
+    if: >-
+      inputs.release_tag != '' || github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'release: v')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
