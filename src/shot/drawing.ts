@@ -73,18 +73,31 @@ function drawMark(ctx: CanvasRenderingContext2D, mark: Mark) {
       return;
     case "arrow": {
       const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      const length = Math.min(Math.hypot(width, height) * 0.5, weight * 5);
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      for (const turn of [-0.48, 0.48]) {
-        ctx.moveTo(b.x, b.y);
-        ctx.lineTo(b.x - length * Math.cos(angle + turn), b.y - length * Math.sin(angle + turn));
-      }
-      break;
+      // A filled head stays legible after the screenshot is downsampled in chat.
+      const distance = Math.hypot(width, height);
+      const length = Math.min(distance * 0.6, weight * 5);
+      const half = Math.min(weight / 2, length * 0.2);
+      ctx.translate(a.x, a.y);
+      ctx.rotate(angle);
+      ctx.moveTo(0, -half * 0.45);
+      ctx.lineTo(distance - length, -half);
+      ctx.lineTo(distance - length * 1.12, -length * 0.38);
+      ctx.lineTo(distance, 0);
+      ctx.lineTo(distance - length * 1.12, length * 0.38);
+      ctx.lineTo(distance - length, half);
+      ctx.lineTo(0, half * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      return;
     }
     case "pen":
+      // Connect midpoints to suppress jitter without changing the stroke endpoints.
       ctx.moveTo(a.x, a.y);
-      for (const p of points) ctx.lineTo(p.x, p.y);
+      for (let i = 1; i < points.length - 1; i++) {
+        const p = points[i], next = points[i + 1];
+        ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2);
+      }
+      ctx.lineTo(b.x, b.y);
       break;
   }
   ctx.stroke();

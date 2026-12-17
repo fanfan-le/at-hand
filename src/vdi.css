@@ -158,3 +158,22 @@
   .vdi-heading, .vdi-panel .vdi-heading button { font-size: 12px; }
   .vdi-panel .vdi-heading button:not(.primary-glass) { padding: 3px; }
 }
+
+.vdi-modes {
+  display: flex;
+  flex: none;
+  border-radius: 10px;
+  background: white;
+  padding: 2px;
+  box-shadow: var(--rim);
+}
+.vdi-panel .vdi-modes button { white-space: nowrap; }
+.vdi-panel .vdi-modes button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+.vdi-footer .primary-glass { white-space: nowrap; flex: none; }
+@container frame (width < 580px) {
+  .vdi-progress { display: none; }
+}

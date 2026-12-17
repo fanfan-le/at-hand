@@ -42,6 +42,8 @@ interface Props {
   onBack: () => void;
 }
 
+const modes = { copy: "原文件", pack: "打包 ZIP", extract: "解压 ZIP" } as const;
+type Mode = keyof typeof modes;
 type Outcome = { dest: string } | { error: string };
 export function VdiPanel({
   files,
@@ -67,6 +69,7 @@ export function VdiPanel({
   const folder = chosen ?? directory;
   // Keep the active destination reachable when the user changes their mind before confirming.
   const alternatives = [directory, ...recent].filter((dir) => dir && dir !== folder);
+  const [mode, setMode] = useState<Mode>("copy");
   const [busy, setBusy] = useState(false);
   const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
@@ -76,6 +79,7 @@ export function VdiPanel({
     const result = results.get(path);
     return !result || "error" in result;
   });
+  const invalid = mode === "extract" && pending.some((path) => !/\.zip$/i.test(path));
   const done = files.length - pending.length;
   const failed = pending.filter((path) => results.has(path)).length;
   const complete = files.length > 0 && !pending.length && !busy;
@@ -138,24 +142,32 @@ export function VdiPanel({
 
   // Only pending items in this confirmation are copied. Successful items stay out of retries.
   async function deliver() {
-    if (busy || reviewing || !pending.length || !folder) return;
+    if (busy || reviewing || invalid || !pending.length || !folder) return;
     setBusy(true);
     setError("");
     try {
       if (directory !== folder) await saveDirectory(folder);
-      // Snapshot this confirmation. New drops wait for another confirmation.
-      for (const path of pending) {
+      // ZIP packaging has one outcome for the whole snapshot. New drops wait for confirmation.
+      const batches = mode === "pack" ? [pending] : pending.map((path) => [path]);
+      for (const batch of batches) {
+        const path = batch[0];
         setCurrent(path);
         let result: Outcome;
         try {
-          const dest = preview
-            ? folder + "/" + basename(path)
-            : await api.deliverToVdiDir(path, folder);
-          result = { dest };
+          if (mode === "copy") {
+            const dest = preview ? folder + "/" + basename(path) : await api.deliverToVdiDir(path, folder);
+            result = { dest };
+          } else {
+            result = { dest: await api.deliverVdiArchive(batch, folder, mode === "extract") };
+          }
         } catch (e) {
           result = { error: String(e) };
         }
-        setResults((prev) => new Map(prev).set(path, result));
+        setResults((prev) => {
+          const next = new Map(prev);
+          for (const item of batch) next.set(item, result);
+          return next;
+        });
       }
     } catch (e) {
       setError(String(e));
@@ -284,7 +296,7 @@ export function VdiPanel({
                         )}
                       </div>
                       {current === path ? (
-                        <span>复制中…</span>
+                        <span>{mode === "copy" ? "复制" : modes[mode]}中…</span>
                       ) : (
                         !sent && (
                           <button
@@ -317,6 +329,11 @@ export function VdiPanel({
             )}
           </section>
         </div>
+        {invalid && !reviewing && (
+          <p role="alert" className="vdi-error text-rose-700">
+            解压只接受 ZIP，请移除其他待投递文件或更换方式。
+          </p>
+        )}
         {error && (
           <p role="alert" className="vdi-error text-rose-700">
             {error}
@@ -341,11 +358,12 @@ export function VdiPanel({
           ) : complete ? (
             <>
               <strong role="status" className="text-blue-800">
-                {preview ? "演示完成" : "已复制到导入目录"}
+                {preview ? "演示完成" : "已写入导入目录"}
               </strong>
               <button
                 className="ml-auto"
                 onClick={() => {
+                  setMode("copy");
                   clearFiles();
                   setResults(new Map());
                   setError("");
@@ -356,6 +374,7 @@ export function VdiPanel({
               <button
                 className="primary-glass px-4 py-2"
                 onClick={() => {
+                  setMode("copy");
                   clearFiles();
                   setResults(new Map());
                   onBack();
@@ -366,7 +385,19 @@ export function VdiPanel({
             </>
           ) : (
             <>
-              <span role="status" className="text-slate-600">
+              <div role="group" aria-label="投递方式" className="vdi-modes">
+                {(Object.keys(modes) as Mode[]).map((id) => (
+                  <button
+                    key={id}
+                    disabled={busy}
+                    aria-pressed={mode === id}
+                    onClick={() => setMode(id)}
+                  >
+                    {modes[id]}
+                  </button>
+                ))}
+              </div>
+              <span role="status" className="vdi-progress text-slate-600">
                 {busy || done || failed
                   ? `已完成 ${done}/${files.length}${failed ? " · 失败 " + failed : ""}`
                   : folder && folder !== directory
@@ -376,7 +407,7 @@ export function VdiPanel({
                       : "可多选 · 拖到右侧"}
               </span>
               <button
-                disabled={busy || !folder || !pending.length}
+                disabled={busy || invalid || !folder || !pending.length}
                 className="primary-glass px-4 py-2 ml-auto"
                 onClick={deliver}
               >
@@ -388,9 +419,11 @@ export function VdiPanel({
                       : "模拟投递"
                     : failed && failed === pending.length
                       ? "重试失败项"
-                      : pending.length > 1
-                        ? `确认投递 ${pending.length} 个`
-                        : "确认投递"}
+                      : mode !== "copy"
+                        ? modes[mode] + " 并投递"
+                        : pending.length > 1
+                          ? `确认投递 ${pending.length} 个`
+                          : "确认投递"}
               </button>
             </>
           )}

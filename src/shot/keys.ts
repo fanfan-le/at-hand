@@ -38,7 +38,7 @@ export const keyLabels: Record<Action, string> = {
   highlight: "高亮",
   mask: "遮挡",
 };
-export const defaultKeys = { global: false, keys: defaults };
+export const defaultKeys = { global: true, keys: defaults };
 export type ShotKeys = typeof defaultKeys;
 const storage = "at-hand-shot-keys";
 

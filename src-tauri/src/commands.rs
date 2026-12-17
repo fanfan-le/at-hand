@@ -232,13 +232,8 @@ pub fn reveal_in_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Compliant one-way file delivery to an IT-approved VDI import folder (no policy bypass).
-#[tauri::command]
-pub async fn deliver_to_vdi_dir(
-    state: State<'_, AppState>,
-    source_path: String,
-    expected_dir: String,
-) -> Result<String, String> {
+// Recheck the persisted destination for each send, including individual ZIP retries.
+fn confirmed_inbox(state: &AppState, expected_dir: &str) -> Result<String, String> {
     let target = state
         .db
         .lock()
@@ -248,6 +243,37 @@ pub async fn deliver_to_vdi_dir(
     if target.trim().is_empty() || target != expected_dir {
         return Err("导入目录已变更，请重新核对目录".into());
     }
+    Ok(target)
+}
+
+// Run compression and network I/O off the UI thread so the other tabs remain usable.
+#[tauri::command]
+pub async fn deliver_vdi_archive(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    expected_dir: String,
+    extract: bool,
+) -> Result<String, String> {
+    if window.label() != "main" {
+        return Err("请从主面板确认投递".into());
+    }
+    let target = confirmed_inbox(&state, &expected_dir)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::archive::deliver(&paths, Path::new(&target), extract)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Compliant one-way file delivery to an IT-approved VDI import folder (no policy bypass).
+#[tauri::command]
+pub async fn deliver_to_vdi_dir(
+    state: State<'_, AppState>,
+    source_path: String,
+    expected_dir: String,
+) -> Result<String, String> {
+    let target = confirmed_inbox(&state, &expected_dir)?;
     tauri::async_runtime::spawn_blocking(move || {
         copy_to_inbox(Path::new(&source_path), Path::new(&target))
     })

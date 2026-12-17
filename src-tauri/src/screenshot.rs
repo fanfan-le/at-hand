@@ -8,7 +8,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
-// Global capture is opt-in. Register a replacement before releasing the working shortcut.
+// Register a replacement before releasing the working shortcut.
 #[derive(Default)]
 pub struct CaptureKey(Mutex<Vec<Shortcut>>);
 
@@ -128,6 +128,8 @@ pub fn finish(app: &tauri::AppHandle, label: &str) {
     }
 }
 
+pub const ALREADY_ACTIVE: &str = "请先完成当前截图";
+
 // Freeze only the launcher's monitor, after the launcher has actually left the desktop.
 #[tauri::command]
 pub async fn capture_region(window: WebviewWindow, quick: bool) -> Result<(), String> {
@@ -159,7 +161,7 @@ pub async fn capture_region(window: WebviewWindow, quick: bool) -> Result<(), St
         let state = app.state::<Capture>();
         let mut active = state.0.lock().map_err(err)?;
         if active.is_some() {
-            return Err("请先完成当前截图".into());
+            return Err(ALREADY_ACTIVE.into());
         }
         *active = Some(Session {
             label: label.clone(),

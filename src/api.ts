@@ -309,6 +309,12 @@ export const api = {
     return mockFiles.map(({ path }) => ({ path, folder: false }));
   },
 
+  // A compressed batch has one shared destination. Each ZIP extraction gets its own folder.
+  async deliverVdiArchive(paths: string[], expectedDir: string, extract: boolean): Promise<string> {
+    if (!isTauriEnv()) return expectedDir + (extract ? "/解压目录" : "/At-Hand.zip");
+    return invoke<string>("deliver_vdi_archive", { paths, expectedDir, extract });
+  },
+
   async deliverToVdiDir(sourcePath: string, expectedDir: string): Promise<string> {
     if (!isTauriEnv()) return sourcePath;
     return invoke<string>("deliver_to_vdi_dir", { sourcePath, expectedDir });

@@ -34,6 +34,7 @@
   box-shadow: 0 0 0 100vmax #0b183b75;
   pointer-events: none;
 }
+.shot-dimensions,
 .shot-selection > span,
 .shot [role="status"],
 .shot-pin [role="status"] {
@@ -236,3 +237,37 @@
 }
 .shot-reading footer { display: flex; justify-content: space-between; }
 .shot [role="status"] { max-width: 95%; white-space: normal; overflow-wrap: anywhere; }
+
+.shot-dimensions { cursor: move; }
+.shot-grip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+}
+.shot-grip::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  border: 1.5px solid #1974ee;
+  background: white;
+  box-shadow: 0 1px 3px #101e4540;
+}
+.shot-grip:hover::after { background: #c5e4ff; }
+.shot-loupe {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 5;
+  font: 600 13px/28px ui-monospace, monospace;
+  color: white;
+  text-align: center;
+  background: #14213c;
+  border-radius: 12px;
+  border: 2px solid white;
+  box-shadow: 0 4px 16px #10224545;
+}
+.shot-loupe canvas { display: block; }

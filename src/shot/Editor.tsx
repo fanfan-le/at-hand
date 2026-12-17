@@ -26,6 +26,8 @@ import { bounds, compose, png, surface, type Box, type Mark, type Point } from "
 import { fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
 import { chord, labelKey, readKeys } from "./keys";
 import { Pinned, type PinData } from "./Pinned";
+import { adjust, edges, type Edge } from "./crop";
+import { Loupe } from "./Loupe";
 import "./shot.css";
 
 const tools = [
@@ -127,7 +129,8 @@ function Editor({
   );
   const [busy, setBusy] = useState(false);
   const [bar, setBar] = useState({ width: 620, height: 100 });
-  const drag = useRef<{ start: Point; id: number; selecting: boolean }>();
+  const drag = useRef<{ start: Point; id: number; selecting: boolean; edge?: Edge; base?: Box }>();
+  const [lens, setLens] = useState<Point>();
   const layer = useRef<HTMLCanvasElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -179,10 +182,10 @@ function Editor({
   }, [image, box, history, index, selected, line]);
 
   // Map pointer capture beyond the picture back to its nearest valid pixel.
-  function point(e: React.PointerEvent): Point {
+  function point(e: React.PointerEvent, whole = false): Point {
     const p = { x: Math.round((e.clientX - left) / ratio), y: Math.round((e.clientY - top) / ratio) };
     const rect =
-      box && !drag.current?.selecting
+      box && !whole && !drag.current?.selecting
         ? box
         : { x: 0, y: 0, width: image!.width, height: image!.height };
     return {
@@ -213,7 +216,14 @@ function Editor({
   // Selection and annotation are exclusive. Clicking outside a crop never silently discards edits.
   function start(e: React.PointerEvent<HTMLDivElement>) {
     if (reading !== undefined || !image || e.button !== 0 || !e.isPrimary || busy || typing) return;
-    const p = point(e);
+    const edge = (e.target as HTMLElement).dataset.edge as Edge | undefined;
+    const p = point(e, !!edge);
+    // Fix the original crop for the whole gesture. Resizing never rewrites saved marks.
+    if (edge && box) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { start: p, id: e.pointerId, selecting: false, base: box, edge };
+      return;
+    }
     // Without preventing the default pointer focus, the new input blurs on the same click.
     if (box && tool === "text") {
       e.preventDefault();
@@ -230,10 +240,17 @@ function Editor({
   // Freehand strokes keep the complete path. Geometric marks need just two endpoints.
   function move(e: React.PointerEvent, end = false) {
     const grip = drag.current;
-    if (!grip || grip.id !== e.pointerId) return;
-    const p = point(e);
+    if (!image || !e.isPrimary) return;
+    if (!grip || grip.id !== e.pointerId) {
+      if (!box && !end) setLens(point(e));
+      return;
+    }
+    const p = point(e, !!grip.edge);
     if (end) drag.current = undefined;
-    if (grip.selecting) {
+    if (grip.selecting || grip.edge) setLens(end || grip.edge === "move" ? undefined : p);
+    if (grip.edge && grip.base) {
+      setBox(adjust(grip.base, grip.edge, p.x - grip.start.x, p.y - grip.start.y, image));
+    } else if (grip.selecting) {
       const rect = bounds(grip.start, p);
       const valid = rect.width >= 3 && rect.height >= 3;
       setBox(end && !valid ? undefined : rect);
@@ -344,7 +361,19 @@ function Editor({
   useEffect(() => {
     // Preserve native typing shortcuts while text is being entered.
     function keys(e: KeyboardEvent) {
-      if (e.isComposing || e.defaultPrevented || typing || e.repeat) return;
+      if (e.isComposing || e.defaultPrevented || typing) return;
+      // Nudge by one original pixel. Holding Shift adjusts the right and bottom boundaries.
+      if (
+        box && image && selected && !busy && reading === undefined && !drag.current &&
+        !e.metaKey && !e.ctrlKey && !e.altKey && e.key.startsWith("Arrow")
+      ) {
+        const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+        const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+        setBox(adjust(box, e.shiftKey ? "se" : "move", dx, dy, image));
+        e.preventDefault();
+        return;
+      }
+      if (e.repeat) return;
       if (reading !== undefined && !busy) {
         if (e.key === "Escape") setReading(undefined);
         else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void copyReading();
@@ -412,17 +441,50 @@ function Editor({
         onPointerDown={start}
         onPointerMove={(e) => move(e)}
         onPointerUp={(e) => move(e, true)}
+        onPointerLeave={() => { if (!drag.current) setLens(undefined); }}
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget && selected && !typing && reading === undefined) {
+            void perform("copy");
+          }
+        }}
         onLostPointerCapture={() => {
-          if (drag.current?.selecting) setBox(undefined);
+          setLens(undefined);
+          if (drag.current?.base) setBox(drag.current.base);
+          else if (drag.current?.selecting) setBox(undefined);
           drag.current = undefined;
           setLine(undefined);
         }}
-      />
+      >
+        {selected && crop && box && reading === undefined && !busy && (
+          <>
+            {edges.filter((edge) => {
+              // Keep the center free for annotations on narrow text and single-line captures.
+              if (edge.length === 2) return true;
+              return (edge === "n" || edge === "s" ? crop.width : crop.height) >= 40;
+            }).map((edge) => (
+              <i key={edge} data-edge={edge} className="shot-grip" style={{
+                cursor: edge + "-resize",
+                left: edge.includes("w") ? 0 : edge.includes("e") ? "100%" : "50%",
+                top: edge.includes("n") ? 0 : edge.includes("s") ? "100%" : "50%",
+              }} />
+            ))}
+            <span data-edge="move" className="shot-dimensions"
+              title="拖动移动选区 · 方向键微调 · Shift + 方向键调整大小 · 双击选区复制"
+              style={{ top: crop.top > 36 ? -34 : 9, left: Math.min(0, view.width - crop.left - 126) }}>
+              ⠿ {box.width} × {box.height}
+            </span>
+          </>
+        )}
+      </div>
+      {image && lens && (!selected || drag.current?.edge) && (
+        <Loupe image={image} point={lens} view={view}
+          cursor={{ x: left + lens.x * ratio, y: top + lens.y * ratio }} />
+      )}
       {crop && box && (
         <div className="shot-selection" style={crop}>
-          <span style={{ top: crop.top > 32 ? -30 : 5 }}>
+          {!selected && <span style={{ top: crop.top > 32 ? -30 : 5 }}>
             {box.width} × {box.height}
-          </span>
+          </span>}
           {selected && <canvas ref={layer} />}
         </div>
       )}

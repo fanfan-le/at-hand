@@ -1,3 +1,4 @@
+mod archive;
 mod clipboard;
 mod commands;
 mod db;
@@ -100,9 +101,80 @@ fn notify_update(window: tauri::WebviewWindow, version: String) -> Result<(), St
         .map_err(|e| e.to_string())
 }
 
+// Hidden webviews may suspend JavaScript. Only a visible panel needs its form guards.
+fn start_capture(app: &tauri::AppHandle, quick: bool) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        let _ = app.emit_to("main", "capture-shortcut", quick);
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = screenshot::capture_region(window.clone(), quick).await {
+            // Never steal focus from the active editor on key repeat.
+            if error != screenshot::ALREADY_ACTIVE {
+                open_launcher(window.app_handle().clone());
+                let _ = window.emit("capture-error", error);
+            }
+        }
+    });
+}
+
+// A packaged Windows app has no console. Report failures even before WebView2 is ready.
+fn startup_error(message: &str) {
+    eprintln!("{message}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+        let title: Vec<u16> = "手边 · At Hand 启动失败\0".encode_utf16().collect();
+        let body: Vec<u16> = message.encode_utf16().chain([0]).collect();
+        // Both nul-terminated strings remain alive until the synchronous dialog closes.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                body.as_ptr(),
+                title.as_ptr(),
+                MB_ICONERROR,
+            );
+        }
+    }
+}
+
+// Initialize the desktop services and report failures before the main panel can render.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let database = Database::open().expect("failed to initialize FlashFind local database");
+    // Tauri setup failures can panic before run returns. Report only the component and line,
+    // never the panic payload (which may contain user data). Restore the hook after setup.
+    #[cfg(windows)]
+    let original_hook = {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|info| {
+            let location = info
+                .location()
+                .map(|loc| {
+                    let file = std::path::Path::new(loc.file())
+                        .file_name()
+                        .unwrap_or_default();
+                    format!("{}:{}", file.to_string_lossy(), loc.line())
+                })
+                .unwrap_or_default();
+            startup_error(&format!(
+                "初始化异常。请记录此信息并检查 WebView2 运行时。\n手边 {} · {location}",
+                env!("CARGO_PKG_VERSION")
+            ));
+        }));
+        previous
+    };
+    let database = match Database::open() {
+        Ok(db) => db,
+        Err(error) => {
+            startup_error(&format!(
+                "无法打开本地数据库。请检查用户目录写入权限、磁盘空间以及是否已运行手边。\n{error}"
+            ));
+            std::process::exit(1);
+        }
+    };
     let settings = database.get_settings();
     let db = Arc::new(Mutex::new(database));
     let clipboard_enabled = Arc::new(AtomicBool::new(settings.enable_clipboard));
@@ -118,7 +190,7 @@ pub fn run() {
         clipboard_enabled,
     };
 
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .manage(app_state)
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
@@ -139,14 +211,17 @@ pub fn run() {
                     if *shortcut == Shortcut::new(Some(Modifiers::ALT), Code::Space) {
                         toggle_window(app);
                     } else {
-                        // The main webview guards open forms and forwards capture to the editor.
                         let quick = app.state::<screenshot::CaptureKey>().quick(shortcut);
-                        let _ = app.emit_to("main", "capture-shortcut", quick);
+                        start_capture(app, quick);
                     }
                 })
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
+            // Explicitly opening the Windows app must produce a visible, focused window.
+            #[cfg(windows)]
+            open_launcher(app.handle().clone());
+            #[cfg(not(windows))]
             show_island(app.handle());
             // Register Alt+Space (Option+Space on macOS) global summon shortcut
             let summon = Shortcut::new(Some(Modifiers::ALT), Code::Space);
@@ -167,13 +242,19 @@ pub fn run() {
             )?;
             let island_i =
                 MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
+            let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
+            let ocr_i = MenuItem::with_id(app, "quick-ocr", "框选识字", true, None::<&str>)?;
             let reindex_i =
                 MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
             let update_i =
                 MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出 手边", true, None::<&str>)?;
-            let menu =
-                Menu::with_items(app, &[&show_i, &island_i, &reindex_i, &update_i, &quit_i])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &show_i, &capture_i, &ocr_i, &island_i, &reindex_i, &update_i, &quit_i,
+                ],
+            )?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -181,6 +262,8 @@ pub fn run() {
                 .tooltip(format!("手边 · At Hand — {key}+Space 呼出"))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => toggle_window(app),
+                    "capture" => start_capture(app, false),
+                    "quick-ocr" => start_capture(app, true),
                     "island" => {
                         if app
                             .state::<IslandEnabled>()
@@ -228,8 +311,14 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray_builder = tray_builder.icon(icon);
             }
-            let _ = tray_builder.build(app)?;
+            // A disabled tray in a managed Windows session should not terminate the app.
+            if let Err(error) = tray_builder.build(app) {
+                eprintln!("Tray unavailable: {error}");
+                open_launcher(app.handle().clone());
+            }
 
+            #[cfg(windows)]
+            std::panic::set_hook(original_hook);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -285,11 +374,22 @@ pub fn run() {
             vdi::pick_vdi_folder,
             vdi::list_vdi_folder,
             commands::deliver_to_vdi_dir,
+            commands::deliver_vdi_archive,
             commands::delete_clipboard_entry,
             commands::toggle_pin_clipboard,
             commands::clear_clipboard_history,
             commands::hide_main_window,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running FlashFind");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        startup_error(&format!(
+            "无法启动桌面窗口。{}\n{error}",
+            if cfg!(windows) {
+                "请检查 Microsoft Edge WebView2 运行时是否可用。"
+            } else {
+                ""
+            }
+        ));
+        std::process::exit(1);
+    }
 }

@@ -206,8 +206,13 @@ export function App() {
   // Keep global capture available while browsing either file pane.
   useEffect(() => {
     if (!isTauriEnv()) return;
-    void bindKey(readKeys()).catch(e => setShortcutError(String(e)));
-  }, []);
+    const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
+    void bindKey(readKeys()).catch(e => {
+      setShortcutError(String(e));
+      notify("全局快捷键不可用，请在偏好设置中更换或使用托盘截图");
+    });
+    return () => { void errors.then(off => off()); };
+  }, [notify]);
   useEffect(() => {
     if (!isTauriEnv()) return;
     const stop = listen<boolean>("capture-shortcut", ({payload}) => {
