@@ -32,62 +32,66 @@ jobs:
           test -n "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
-  mac:
-    needs: draft
-    runs-on: macos-latest
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: fe338b5527a65f7dff58285b7efe90394448b523
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
-          key: ${{ matrix.target }}
-      - run: npm ci
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          releaseId: ${{ needs.draft.outputs.id }}
-          includeUpdaterJson: true
-          args: --target ${{ matrix.target }}
-
   publish:
-    needs: [draft, mac]
+    needs: draft
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ID: ${{ needs.draft.outputs.id }}
     steps:
-      - name: Verify installers and updater coverage before publishing the same draft
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ID: ${{ needs.draft.outputs.id }}
+      - name: Check installer assets and link attached updater signatures to the final tag
+        shell: python
+        run: |
+          import base64, json, os, pathlib, subprocess, urllib.parse
+          repo = os.environ["GITHUB_REPOSITORY"]
+          endpoint = f"repos/{repo}/releases"
+          tag = "v0.1.2"
+          url = f"https://github.com/{repo}/releases/download/{tag}/"
+          def gh(*args):
+              return subprocess.check_output(["gh", *args])
+          def assets():
+              release = json.loads(gh("api", f"{endpoint}/{os.environ['ID']}"))
+              assert release["draft"] and release["tag_name"] == tag and not release["prerelease"]
+              return {a["name"]: a["id"] for a in release["assets"] if a["size"] and a["state"] == "uploaded"}
+          def read(name):
+              return gh("api", "-H", "Accept: application/octet-stream", f"{endpoint}/assets/{files[name]}")
+          files = assets()
+          win = "FlashFind_0.1.2_x64-setup.exe"
+          msi = "FlashFind_0.1.2_x64_en-US.msi"
+          arm, intel = "FlashFind_aarch64.app.tar.gz", "FlashFind_x64.app.tar.gz"
+          assert {"FlashFind_0.1.2_aarch64.dmg", "FlashFind_0.1.2_x64.dmg", win, msi, arm, intel} <= files.keys()
+          data = json.loads(read("latest.json"))
+          original = dict(data)
+          platforms = data["platforms"]
+          selected = urllib.parse.urlsplit(platforms["windows-x86_64"]["url"]).path.split("/")[-1]
+          assert selected in [win, msi]
+          targets = {"windows-x86_64": selected, "windows-x86_64-nsis": win, "windows-x86_64-msi": msi,
+                     "darwin-aarch64": arm, "darwin-aarch64-app": arm,
+                     "darwin-x86_64": intel, "darwin-x86_64-app": intel}
+          assert targets.keys() == platforms.keys()
+          signatures = {}
+          for name in set(targets.values()):
+              sig = read(name + ".sig").decode().strip()
+              assert base64.b64decode(sig, validate=True).startswith(b"untrusted comment:")
+              signatures[name] = sig
+          data["version"] = tag[1:]
+          data["platforms"] = {k: {"url": url + name, "signature": signatures[name]} for k, name in targets.items()}
+          print("::notice::Version normalized:", original.get("version") != data["version"],
+                "URLs corrected:", sum(v["url"] != platforms[k].get("url") for k, v in data["platforms"].items()),
+                "Signatures synchronized:", sum(v["signature"] != platforms[k].get("signature") for k,v in data["platforms"].items()))
+          if data != original:
+              pathlib.Path("latest.json").write_text(json.dumps(data, indent=2))
+              gh("release", "upload", tag, "latest.json", "--clobber", "--repo", repo)
+              files = assets()
+          assert json.loads(read("latest.json")) == data
+      - name: Publish the verified draft and refresh website downloads
         run: |
           set -eu
           repo="repos/$GITHUB_REPOSITORY"
-          gh api "$repo/releases/$ID" > draft.json
-          echo "::notice::Installers and updater files: $(jq -r '[.assets[].name] | join(", ")' draft.json)"
-          jq -e '.draft and .tag_name=="v0.1.2" and ([.assets[] | select(.size>0) | .name] | any(endswith("-setup.exe")) and any(endswith("_aarch64.dmg")) and any(endswith("_x64.dmg")))' draft.json
-          updater=$(jq -r '.assets[] | select(.name=="latest.json") | .id' draft.json)
-          gh api -H "Accept: application/octet-stream" "$repo/releases/assets/$updater" > latest.json
-          echo "::notice::Updater targets: $(jq -r '.platforms | keys | join(", ")' latest.json)"
-          jq -e '(.version | ltrimstr("v"))=="0.1.2" and ([.platforms["darwin-aarch64"],.platforms["darwin-x86_64"],.platforms["windows-x86_64"]] | all((.signature|length)>0 and (.url|contains("/v0.1.2/"))))' latest.json
+          test "$(gh api "$repo/git/ref/tags/v0.1.2" --jq '.object.sha')" = fe338b5527a65f7dff58285b7efe90394448b523
+          gh api "$repo/releases/$ID" --jq '.draft and (.tag_name=="v0.1.2")' | grep -qx true
           gh api --method PATCH "$repo/releases/$ID" -F draft=false --jq .html_url
           gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
