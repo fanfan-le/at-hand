@@ -88,7 +88,7 @@ function Downloads() {
       <div>
         <p className="kicker">macOS 和 Windows</p>
         <h2>选择你的系统</h2>
-        <p>手边是闪找的下一版，目前下载提供已发布的闪找。</p>
+        <p>从闪找升级到手边 At Hand 前，请先退出旧版。原有数据会保留。</p>
         <p>
           {manifest?.ready
             ? manifest.version

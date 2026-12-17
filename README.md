@@ -6,7 +6,7 @@
 
 <p align="center">找回上一条复制的地址，打开刚改过的文件，把反复用的文字留在手边。</p>
 
-这是「手边」开发版。已发布的「闪找 FlashFind」仍可从[官网](https://fanfan-le.github.io/at-hand/)和 [GitHub Releases](https://github.com/fanfan-le/at-hand/releases) 下载。开发版保留原有应用标识、数据库目录，自动更新地址已切换到新仓库。切换版本前请退出正在运行的另一版。
+从[官网](https://fanfan-le.github.io/at-hand/#downloads)或 [GitHub Releases](https://github.com/fanfan-le/at-hand/releases/latest) 下载「手边 At Hand」。从「闪找 FlashFind」升级前，请先退出旧版。手边沿用原有应用标识和数据库目录，自动更新地址已切换到新仓库。
 
 ## 常用操作
 

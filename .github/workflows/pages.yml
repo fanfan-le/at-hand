@@ -7,7 +7,7 @@ on:
       - "website/**"
       - ".github/workflows/pages.yml"
   workflow_run:
-    workflows: ["Release FlashFind (macOS & Windows + Auto-Update)"]
+    workflows: ["Release At Hand (macOS & Windows + Auto-Update)"]
     types: [completed]
   workflow_dispatch:
 
@@ -113,7 +113,8 @@ jobs:
               { stdio: "inherit" }
             );
             files[key] = {
-              name: asset.name,
+              // 官网保存时使用发布页的中英文名称，文件地址沿用实际附件名。
+              name: asset.label || asset.name,
               size: asset.size,
               path: `downloads/${asset.name}`,
             };

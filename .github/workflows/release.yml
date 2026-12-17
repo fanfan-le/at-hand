@@ -1,4 +1,4 @@
-name: Release FlashFind (macOS & Windows + Auto-Update)
+name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
@@ -38,9 +38,11 @@ jobs:
           fi
 
           BODY=$(cat <<EOF
-          ## 闪找 FlashFind ${TAG} 更新说明
+          ## 手边 At Hand ${TAG} 更新说明
 
-          - 支持 macOS（Apple Silicon & Intel）与 Windows（64位）双端下载
+          - 从首页查找最近复制的文字、最近修改的文件和常用项，支持按类型筛选。
+          - Windows 安装程序使用手边图标，支持 Windows x64 和 macOS（Apple Silicon、Intel）。
+          - 从闪找升级前，请先退出旧版。手边沿用原有本地数据库。
           - 客户端内置自动推送更新（Minisign 签名校验 \`latest.json\`）
           - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/at-hand/
           EOF
@@ -49,7 +51,7 @@ jobs:
           RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
             -f tag_name="${TAG}" \
             -f target_commitish="${{ github.sha }}" \
-            -f name="闪找 FlashFind ${TAG}" \
+            -f name="手边 At Hand ${TAG}" \
             -f body="${BODY}" \
             -F draft=true \
             -F prerelease=false \
@@ -105,6 +107,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ needs.create-release.outputs.tag_name }}
+          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
+          assetNamePattern: "At-Hand_[version]_[arch][setup][ext]"
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
@@ -119,6 +124,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api --method PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
+          # 发布页显示完整产品名，保留签名更新清单中的下载地址。
+          REPO="${{ github.repository }}"
+          RELEASE_ID="${{ needs.create-release.outputs.release_id }}"
+          gh api "repos/$REPO/releases/$RELEASE_ID/assets" > assets.json
+          jq -e 'any(.[]; .name == "latest.json") and
+            (map(select(.name | endswith(".dmg"))) | length == 2) and
+            any(.[]; .name | endswith("-setup.exe"))' assets.json
+          # 三个平台共用更新清单，避免并行上传遗漏某个平台后仍发布。
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/$REPO/releases/assets/$(jq -r '.[] | select(.name == "latest.json") | .id' assets.json)" |
+            jq -e '.platforms | .["darwin-aarch64"] and .["darwin-x86_64"] and .["windows-x86_64"]'
+          jq -r '.[] | select(.name | startswith("At-Hand_")) | [.id, .name] | @tsv' assets.json |
+          while read -r id name; do
+            gh api --silent --method PATCH "repos/$REPO/releases/assets/$id" \
+              -f name="$name" -f label="手边 At Hand_${name#At-Hand_}"
+          done
+          gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \
             -F draft=false
           gh workflow run pages.yml --repo "${{ github.repository }}" --ref main

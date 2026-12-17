@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "手边",
-  "version": "0.1.2",
+  "productName": "手边 At Hand",
+  "version": "0.1.3",
   "identifier": "io.github.fanfanle.flashfind",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -64,6 +64,10 @@
       "signingIdentity": "-"
     },
     "windows": {
+      "wix": {
+        "language": "zh-CN",
+        "upgradeCode": "835aceb1-8939-5cc5-9ee6-474016df4edf"
+      },
       "nsis": {
         "installerIcon": "icons/icon.ico",
         "languages": ["SimpChinese", "English"],

@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { version } from "../../package.json";
 import { api, isTauriEnv } from "../api";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
@@ -278,7 +279,7 @@ export const SettingsModal: React.FC<Props> = ({
                   <span>软件推送更新（GitHub Releases 签名校验）</span>
                 </div>
                 <div className="text-slate-600 mt-0.5">
-                  当前版本：v0.1.1 · 数据库：{stats?.dbPath ?? "-"}
+                  当前版本：v{version} · 数据库：{stats?.dbPath ?? "-"}
                 </div>
               </div>
               <div className="flex items-center gap-2">
