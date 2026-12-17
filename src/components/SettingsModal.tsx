@@ -103,7 +103,7 @@ export const SettingsModal: React.FC<Props> = ({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="偏好设置" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60 shrink-0">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-950">手边偏好设置</h2>

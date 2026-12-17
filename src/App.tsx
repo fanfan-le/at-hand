@@ -369,6 +369,10 @@ export function App() {
       clearTimeout(idle);
       if (!composing) idle = window.setTimeout(collapse, 45000);
     };
+    // The preview desktop shares the panel's browser window, so clicking it won't trigger blur.
+    const onOutsidePress = (event: PointerEvent) => {
+      if (launcher.current && !event.composedPath().includes(launcher.current)) collapse();
+    };
     const onBlur = () => {
       blur = window.setTimeout(() => {
         if (!document.hasFocus()) collapse();
@@ -387,6 +391,7 @@ export function App() {
       composing = true;
       clearTimeout(idle);
     }
+    if (!isTauriEnv()) window.addEventListener("pointerdown", onOutsidePress, true);
     window.addEventListener("blur", onBlur);
     return () => {
       clearTimeout(idle);
@@ -394,6 +399,7 @@ export function App() {
       events.forEach((name) => window.removeEventListener(name, reset));
       window.removeEventListener("compositionstart", pause);
       window.removeEventListener("compositionend", resume);
+      window.removeEventListener("pointerdown", onOutsidePress, true);
       window.removeEventListener("blur", onBlur);
     };
   }, [active, modal, draft, collapse, updateState.downloading]);
