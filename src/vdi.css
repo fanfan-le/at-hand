@@ -68,7 +68,38 @@
   padding: 10px 12px;
   gap: 7px;
 }
-.vdi-target { border-left: 1px solid var(--line); background: var(--paper); }
+.vdi-target {
+  border-left: 1px solid var(--line);
+  background: linear-gradient(150deg, var(--paper), #f8fafd);
+}
+.vdi-heading strong { display: inline-flex; gap: 7px; align-items: center; }
+.vdi-heading strong::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--wash);
+}
+.vdi-panel .vdi-empty .greeter {
+  width: auto;
+  height: min(54%, 86px);
+  aspect-ratio: 1;
+  min-height: 0;
+}
+.vdi-panel .vdi-empty strong { font-size: 14px; }
+.vdi-panel .delivery-list li {
+  padding-inline: 8px;
+  background: white;
+  border-radius: 9px;
+  margin-bottom: 5px;
+  box-shadow: 0 1px 3px #14284e0b;
+}
+@container frame (width < 600px) {
+  .vdi-heading strong::before { display: none; }
+  .vdi-panel .vdi-empty strong { font-size: 13px; }
+  .vdi-panel .vdi-empty .greeter { height: min(42%, 44px); }
+}
 .vdi-target[data-over=true] { box-shadow: inset 0 0 0 2px var(--accent); }
 .vdi-heading { height: 26px; flex-shrink: 0; }
 .vdi-heading strong { margin-right: auto; }
@@ -104,7 +135,7 @@
   flex-direction: column;
   justify-content: center;
   color: var(--accent);
-  background: white;
+  background: radial-gradient(ellipse at 50% 37%, var(--wash), transparent 65%), #ffffffcb;
   min-height: 0;
   border: 1px dashed var(--edge);
 }
@@ -143,7 +174,7 @@
 }
 .vdi-recent button { width: 100%; text-align: left; overflow-wrap: anywhere; }
 .delivery-list li { padding: 7px 3px; }
-.delivery-list li + li { border-top: 1px solid var(--line); }
+
 .vdi-error { max-height: 40px; overflow-y: auto; padding: 2px 12px; overflow-wrap: anywhere; }
 @container frame (width < 600px) {
   .vdi-panes section { padding: 6px 8px; gap: 4px; }
@@ -169,8 +200,8 @@
 }
 .vdi-panel .vdi-modes button { white-space: nowrap; }
 .vdi-panel .vdi-modes button[aria-pressed="true"] {
-  background: var(--accent);
-  color: white;
+  background: var(--alloy);
+  color: var(--glow);
   font-weight: 600;
 }
 .vdi-footer .primary-glass { white-space: nowrap; flex: none; }

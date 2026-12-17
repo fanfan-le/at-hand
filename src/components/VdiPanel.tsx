@@ -5,12 +5,12 @@ import {
   CheckCircle2,
   History,
   AlertCircle,
-  FolderInput,
   ArrowRight,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauriEnv } from "../api";
 
+import { Greeter } from "../../assets/Greeter";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
 
 interface Props {
@@ -258,7 +258,7 @@ export function VdiPanel({
               <Inbox key={folder} folder={folder} />
             ) : !files.length ? (
               <button className="vdi-empty" onClick={() => choose(false)}>
-                <FolderInput size={30} strokeWidth={1.6} />
+                <Greeter shape="courier" />
                 <strong>拖到这里，加入清单</strong>
                 <span>也可以点击选择文件</span>
               </button>

@@ -1,4 +1,4 @@
-import { Greeter, stoneFriends } from "../../assets/Greeter";
+import { Greeter, dockShapes } from "../../assets/Greeter";
 import { useState, useRef } from "react";
 import {
   ArrowDown,
@@ -98,7 +98,7 @@ const localFiles = items.filter((item) => item.icon === FileText).map((item) => 
 export function Demo({
   shape,
 }: {
-  /** Selected companion shared with the interactive gallery. */ shape: keyof typeof stoneFriends;
+  /** Selected companion shared with the interactive gallery. */ shape: keyof typeof dockShapes;
 }) {
   const [rest, setRest] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -179,16 +179,16 @@ export function Demo({
           onClick={() => setRest(false)}
           aria-label="打开手边"
         >
-          <span className="island-face">{drag ? <Send size={22} /> : <Greeter shape={shape} />}</span>
+          <span className="island-face"><Greeter shape={drag ? "courier" : shape} /></span>
         </button>
-        <p>点右侧的{stoneFriends[shape].name}展开，或拖入文件模拟投递</p>
+        <p>点右侧的{dockShapes[shape].name}展开，或拖入文件模拟投递</p>
       </div>
     );
   return (
     <>
       <div
         className="demo"
-        data-pose={shape}
+        data-companion={shape}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
           if (vdi && filter) setFilter("");

@@ -159,8 +159,18 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
-          <section className="dock-options">
-            <div><strong>悬浮入口 · {dockShapes[floating.shape].name}</strong><button onClick={() => setFloating(defaultDock)}>恢复默认</button></div>
+          <section className="dock-options companion-picker">
+            <div className="companion-stage">
+              <div className="companion-podium">
+                <Greeter key={floating.shape} shape={floating.shape} />
+              </div>
+              <div aria-live="polite">
+                <small>悬浮伙伴　/　{String(dockShapes[floating.shape].cell + 1).padStart(2, "0")} · {Object.keys(dockShapes).length}</small>
+                <h3>{dockShapes[floating.shape].name}</h3>
+                <span>{dockShapes[floating.shape].note}</span>
+              </div>
+              <button onClick={() => setFloating(defaultDock)}>恢复默认</button>
+            </div>
             <div role="group" aria-label="石犀伙伴" className="stone-options">
               {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map(shape => (
                 <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
@@ -168,11 +178,10 @@ export const SettingsModal: React.FC<Props> = ({
                   onClick={() => setFloating({ ...floating, shape })}>
                   <Greeter shape={shape} />
                   <strong>{stoneFriends[shape].name}</strong>
-                  <small>{stoneFriends[shape].note}</small>
                 </button>
               ))}
             </div>
-            <div role="group" aria-label="悬浮形状">
+            <div role="group" aria-label="机械伙伴">
               {(Object.keys(companions) as (keyof typeof companions)[]).map(shape => (
                 <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
                   onClick={() => setFloating({ ...floating, shape })}>

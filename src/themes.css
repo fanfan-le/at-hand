@@ -1,105 +1,190 @@
-/* Keep the theme scoped to the launcher and its settings draft. Screenshots retain their real colors. */
-[data-companion="peek"] { --accent: #086889; --tint-base: #c0ecfa; }
-[data-companion="nap"] { --accent: #544896; --tint-base: #dedaff; }
-[data-companion="dash"] { --accent: #b13f43; --tint-base: #ffdad1; }
-[data-companion="wish"] { --accent: #855511; --tint-base: #fff0af; }
-[data-companion="ball"] { --accent: #94522c; --tint-base: #ffe1c2; }
-[data-companion="pill"] { --accent: #ab3c68; --tint-base: #ffdaea; }
-[data-companion="tab"] { --accent: #4e4da4; --tint-base: #d6d9ff; }
-[data-companion="panda"] { --accent: #33465a; --tint-base: #d8e4e7; }
-[data-companion="fox"] { --accent: #b0411e; --tint-base: #ffceb9; }
-[data-companion="dino"] { --accent: #00745b; --tint-base: #b9f5db; }
-[data-companion="bot"] { --accent: #205bb4; --tint-base: #c5e2ff; }
-[data-companion="duck"] { --accent: #855906; --tint-base: #ffeb9f; }
-[data-companion="astro"] { --accent: #5a4399; --tint-base: #e0ceff; }
-[data-companion="whale"] { --accent: #087394; --tint-base: #c3f3ff; }
-[data-companion="jelly"] { --accent: #a02a77; --tint-base: #ffcfed; }
-[data-companion="ghost"] { --accent: #7251ad; --tint-base: #e4d7ff; }
-[data-companion="frog"] { --accent: #367420; --tint-base: #d7f5b1; }
-[data-companion="mushroom"] { --accent: #ad3546; --tint-base: #ffdad5; }
-[data-companion="shiba"] { --accent: #ac510e; --tint-base: #ffe1ad; }
-[data-companion] {
-  --focus: var(--accent);
-  --wash: color-mix(in srgb, var(--tint-base) 66%, white);
-  --paper: color-mix(in srgb, var(--tint-base) 23%, white);
-  --edge: color-mix(in srgb, var(--accent) 44%, white);
-  --line: color-mix(in srgb, var(--accent) 16%, #fafafa);
-  accent-color: var(--accent);
-}
+/* Dark chrome keeps the companion and search controls distinct from the reading surface. */
 .frame .launcher {
-  background: radial-gradient(ellipse 70% 135px at 0 0, var(--wash), transparent), var(--paper);
-  border-color: var(--line);
-}
-.brand .greeter { width: 38px; height: 38px; }
-.launcher .glass-search { background: white; border-color: var(--line); }
-.launcher .glass-search:focus-within { border-color: var(--edge); box-shadow: 0 0 0 3px var(--wash); }
-.launcher .glass-search input { caret-color: var(--accent); }
-.frame .launcher nav [aria-pressed=true], .tools :is(.dock-close, .add),
-.dock-options [role=group] [aria-pressed=true], .shot-keys .key-list button:is(:hover,[aria-pressed=true]) {
-  background: var(--wash);
-  color: var(--accent);
-}
-.tools .dock-close:hover, .tools .add:hover { background: var(--tint-base); }
-.frame .result:hover, .frame .detail, .launcher footer, .frame [role=dialog] > div {
   background: var(--paper);
+  border-color: color-mix(in srgb, var(--alloy) 26%, transparent);
+  box-shadow: none;
+}
+.launcher header {
+  --focus: var(--glow);
+  background:
+    radial-gradient(ellipse 180px 96px at 4% 130%, color-mix(in srgb, var(--accent) 72%, transparent), transparent),
+    linear-gradient(105deg, var(--alloy), #111a2b 74%, var(--alloy));
+  box-shadow: inset 0 1px #fff2, inset 0 -1px #0002;
+}
+.launcher .brand { position: relative; }
+.brand .greeter {
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--glow) 34%, transparent));
+}
+.launcher header .glass-search {
+  color: var(--glow);
+  background: #03091950;
+  border: 1px solid #ffffff29;
+  border-radius: 12px;
+}
+.launcher header .glass-search:focus-within {
+  color: var(--glow);
+  border-color: color-mix(in srgb, var(--glow) 76%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--glow) 9%, transparent), inset 0 1px 4px #0002;
+  background: #070c1d80;
+}
+.launcher header .glass-search input { color: white; caret-color: var(--glow); }
+.launcher header .glass-search input::placeholder { color: #c4cedc; }
+.launcher header .searchbar kbd {
+  color: #dfe9f7;
+  background: #ffffff0c;
+  border-color: #ffffff2e;
+}
+.launcher .tools button { color: #dae3f3; border-radius: 9px; }
+.launcher .tools button:hover { background: #ffffff1c; color: white; }
+.launcher .tools .capture { color: var(--glow); }
+.launcher .tools .add:after { background: #ffffff2b; }
+.launcher .tools .dock-close { background: #ffffff14; color: var(--glow); }
+.launcher .tools .dock-close:hover { background: #fff2; }
+.frame .launcher nav {
+  background: linear-gradient(100deg, var(--paper), #fff);
+  padding-bottom: 0;
+  height: 44px;
+}
+.launcher nav .scope-icon { display: inline-flex; }
+.frame .launcher nav button[aria-pressed] { position: relative; }
+.frame .launcher nav button[aria-pressed]:hover { background: var(--paper); color: var(--accent); }
+.frame .launcher nav button[aria-pressed=true] {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+}
+.launcher nav [aria-pressed=true]::before {
+  content: "";
+  position: absolute;
+  inset: auto 9px -6px;
+  height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+@container frame (width < 670px) {
+  .launcher nav .scope-icon { display: none; }
+  .frame .launcher nav { height: 38px; }
+  .launcher nav [aria-pressed=true]::before { bottom: -5px; }
+  .brand .greeter { width: 36px; height: 36px; }
+}
+.frame .result:hover, .frame [role=dialog] > div { background: var(--paper); }
+.frame .detail {
+  background: linear-gradient(145deg, var(--paper), #f8fafd 80%);
+  border-color: var(--line);
 }
 .frame .result[aria-selected=true] {
   color: var(--ink);
-  background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: linear-gradient(105deg, var(--wash), var(--paper));
+  box-shadow: inset 3px 0 var(--accent), inset 0 0 0 1px var(--line);
 }
 .frame .result[aria-selected=true] .type-icon, .frame .result .row-action:hover {
   background: var(--accent);
   color: white;
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 #fff3, 0 3px 8px var(--line);
+}
+.frame .result[aria-selected=true] .row-action { color: var(--accent); }
+.frame .clip-content, .frame .field {
+  border-color: var(--line);
+  box-shadow: 0 3px 12px #1c2d4506, inset 0 1px white;
+}
+.frame .field:hover, .clip-preview button[aria-pressed=true] { background: var(--wash); }
+.launcher footer {
+  background: linear-gradient(to right, #fbfcfe, var(--paper));
+  border-color: var(--line);
 }
 .frame .primary-glass {
   background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 90%, white), var(--accent) 70%);
   box-shadow: inset 0 1px 1px #ffffff8c, 0 2px 5px var(--line);
 }
-.frame [role=dialog] :is(.text-blue-700,.text-blue-800,.dock-options > div:first-child strong) { color: var(--accent); }
+.frame [role=dialog] :is(.text-blue-700,.text-blue-800) { color: var(--accent); }
 .frame [role=dialog] :is(.bg-blue-50,.bg-blue-100) { background: var(--wash); border-color: var(--line); }
-.dock-options .stone-options {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0,1fr));
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.dock-options .stone-options button {
-  flex-direction: column;
-  gap: 3px;
-  height: 122px;
-  color: var(--accent);
-  border: 1px solid var(--line);
-  background: linear-gradient(155deg, var(--paper) 15%, var(--wash));
+
+/* The preview and swatches share the draft. Saving remains the only way to change the desktop. */
+.companion-picker .companion-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 114px;
+  padding: 0 18px;
+  margin-bottom: 12px;
+  justify-content: flex-start;
+  gap: 18px;
+  color: white;
   border-radius: 14px;
+  background:
+    radial-gradient(ellipse 165px 105px at 13% 88%, color-mix(in srgb,var(--accent) 78%,transparent), transparent),
+    linear-gradient(105deg, #11192b, var(--alloy));
 }
-.dock-options .stone-options .greeter { width: 68px; height: 68px; }
-.stone-options small { font-size: 11px; color: var(--muted); }
-@container frame (width < 600px) {
-  .dock-options .stone-options button { height: 88px; }
-  .dock-options .stone-options .greeter { width: 52px; height: 52px; }
-  .stone-options small { display: none; }
+.companion-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(#ffffff32 0.8px, transparent 1px) 0 0 / 13px 13px;
+  mask-image: linear-gradient(105deg, black, transparent 42%, transparent 62%, black);
 }
-.dock-options [aria-label="悬浮形状"] {
+.companion-stage .companion-podium { position: relative; width: 98px; flex: none; }
+.companion-podium::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 16px;
+  border: 1px solid var(--glow);
+  border-radius: 50%;
+  box-shadow: 0 0 12px var(--glow), inset 0 0 10px var(--glow);
+  opacity: .55;
+}
+.companion-stage .greeter { width: 92px; height: 92px; margin: auto; }
+.companion-stage h3 { margin: 4px 0; font-size: 20px; font-weight: 650; }
+.companion-stage small { color: var(--glow); letter-spacing: .08em; font-size: 11px; }
+.companion-stage span { color: #d6dfec; font-size: 13px; }
+.companion-stage button {
+  margin-left: auto;
+  padding: 6px 9px;
+  color: white;
+  background: #ffffff14;
+  border: 1px solid #ffffff20;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.companion-stage button:hover { background: #ffffff25; }
+.companion-picker :is(.stone-options,[aria-label="机械伙伴"]) {
   display: grid;
   grid-template-columns: repeat(5,minmax(0,1fr));
 }
-.dock-options [aria-label="悬浮形状"] button {
-  height: 72px;
-  background: var(--paper);
+.companion-picker .stone-options { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.companion-picker :is(.stone-options,[aria-label="机械伙伴"])[role=group] button {
   flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  color: var(--accent);
+  gap: 3px;
+  height: 82px;
+  color: var(--ink);
+  font-size: 13px;
   white-space: nowrap;
+  background: linear-gradient(150deg, #f8fafd 25%, var(--paper));
+  border: 1px solid #e6ebf3;
+  border-radius: 12px;
 }
-.dock-options .greeter { width: 44px; height: 42px; }
-.dock-options [role=group] button:hover { background: var(--wash); color: var(--accent); }
-.dock-options [role=group] button[aria-pressed=true] {
+.companion-picker [role=group] .greeter { width: 50px; height: 50px; }
+.dock-options [role=group] button:hover, .shot-keys .key-list button:hover {
   background: var(--wash);
   color: var(--accent);
+}
+.companion-picker [role=group][aria-label] button:is(:hover,[aria-pressed=true]),
+.dock-options [role=group] button[aria-pressed=true], .shot-keys .key-list button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--wash);
   box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+@container frame (width < 590px) {
+  .frame .companion-picker { padding: 9px; }
+  .companion-picker .companion-stage { height: 86px; gap: 10px; padding-inline: 10px; }
+  .companion-stage .companion-podium { width: 72px; }
+  .companion-stage .greeter { width: 70px; height: 70px; }
+  .companion-stage h3 { margin: 1px 0; font-size: 17px; }
+  .companion-picker [role=group] .greeter { width: 40px; height: 40px; }
+  .companion-picker :is(.stone-options,[aria-label="机械伙伴"])[role=group] button { height: 68px; }
 }
 .update-banner {
   display: flex;

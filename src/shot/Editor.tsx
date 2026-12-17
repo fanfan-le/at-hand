@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { api, isTauriEnv } from "../api";
+import { useDock } from "../dock";
 import { bounds, compose, png, surface, type Box, type Mark, type Point } from "./drawing";
 import { fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
 import { chord, labelKey, readKeys } from "./keys";
@@ -52,6 +53,8 @@ const viewport = () => ({ width: window.innerWidth, height: window.innerHeight }
 
 // Desktop screenshots get a dedicated native window. Demo pins stay on the example desktop.
 export function ShotHost() {
+  // New native capture windows need the same palette. Only the controls inherit it.
+  const { shape } = useDock();
   const [quick, setQuick] = useState(() => native && getCurrentWindow().label.startsWith("shot-text-"));
   const [editing, setEditing] = useState(native);
   const [pins, setPins] = useState<(PinData & { id: number })[]>([]);
@@ -69,7 +72,7 @@ export function ShotHost() {
     else setEditing(false);
   };
   return (
-    <>
+    <div className="shot-host" data-companion={shape}>
       {pins.map((pin) => (
         <Pinned
           key={pin.id}
@@ -91,7 +94,7 @@ export function ShotHost() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

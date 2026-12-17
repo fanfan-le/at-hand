@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  History,
   Bookmark,
   Clipboard,
   Pin,
@@ -802,6 +803,11 @@ export function App() {
                 title={modifier + (i + 1)}
                 onClick={() => changeScope(key)}
               >
+                <span className="scope-icon" aria-hidden="true">
+                  {key === "all" ? (query ? <Search size={15} /> : <History size={15} />)
+                    : key === "quick" ? <Bookmark size={15} />
+                    : key === "files" ? <FolderOpen size={15} /> : <Clipboard size={15} />}
+                </span>
                 {key === "all" ? (query ? "全部" : "最近") : label}
               </button>
             ))}

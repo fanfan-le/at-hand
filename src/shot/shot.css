@@ -1,3 +1,4 @@
+.shot-host { display: contents; }
 .shot,
 .shot-pin {
   position: fixed;
@@ -30,7 +31,7 @@
   display: block;
 }
 .shot-selection {
-  outline: 2px solid #3888ff;
+  outline: 2px solid var(--accent);
   box-shadow: 0 0 0 100vmax #0b183b75;
   pointer-events: none;
 }
@@ -65,13 +66,15 @@
   z-index: 2;
   max-width: calc(100% - 16px);
   width: max-content;
-  border: 1px solid #d7dfec;
+  --focus: var(--glow);
+  color: #f4f7ff;
+  border: 1px solid #ffffff38;
   border-radius: 15px;
   padding: 5px;
   box-shadow:
     0 8px 28px #13275535,
     0 1px 3px #13275515;
-  background: #fffffffa;
+  background: linear-gradient(110deg, var(--alloy), #141c2c);
 }
 .shot-hint,
 .shot-menu > div,
@@ -106,23 +109,23 @@
 .shot button:hover,
 .shot label:hover,
 .shot-pin button:hover {
-  background: #ecf1f9;
+  background: #ffffff1c;
 }
 .shot button:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .shot button[aria-pressed="true"] {
-  background: #e4efff;
-  color: #095dcc;
+  background: var(--glow);
+  color: #101727;
 }
 .shot .shot-copy {
-  color: white;
-  background: #1668e6;
+  color: #101727;
+  background: var(--glow);
   padding: 0 12px;
 }
 .shot .shot-copy:hover {
-  background: #1051b4;
+  background: var(--tint-base);
 }
 .shot-menu {
   max-height: calc(100vh - 16px);
@@ -131,11 +134,11 @@
 .shot-menu i {
   width: 1px;
   height: 16px;
-  background: #dce2ec;
+  background: #ffffff36;
   margin-inline: 4px;
 }
 .shot-menu .shot-palette {
-  border-top: 1px solid #e6eaf1;
+  border-top: 1px solid #ffffff24;
   padding-top: 4px;
   margin-top: 4px;
   justify-content: start;
@@ -158,7 +161,7 @@
   background: currentColor;
 }
 .shot-palette button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px #98baed;
+  box-shadow: inset 0 0 0 1px var(--glow);
 }
 .shot [role="status"],
 .shot-pin [role="status"] {
@@ -230,7 +233,8 @@
   resize: none;
   margin: 12px 0;
   padding: 10px;
-  background: #f2f6fb;
+  background: var(--paper);
+  border: 1px solid var(--line);
   user-select: text;
   border-radius: 8px;
   line-height: 1.6;
@@ -252,11 +256,11 @@
   width: 9px;
   height: 9px;
   border-radius: 3px;
-  border: 1.5px solid #1974ee;
+  border: 1.5px solid var(--accent);
   background: white;
   box-shadow: 0 1px 3px #101e4540;
 }
-.shot-grip:hover::after { background: #c5e4ff; }
+.shot-grip:hover::after { background: var(--tint-base); }
 .shot-loupe {
   position: absolute;
   pointer-events: none;

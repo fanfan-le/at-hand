@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Send } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { summon } from "../launcher";
@@ -146,7 +145,7 @@ export function Island({
         </span>
       ) : (
         <span className="island-face">
-          {drag ? <Send size={19} /> : <Greeter key={greeting} shape={dock.shape} />}
+          <Greeter key={greeting} shape={drag ? "courier" : dock.shape} />
         </span>
       )}
     </button>

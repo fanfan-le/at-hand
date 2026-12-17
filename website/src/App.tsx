@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import logo from "../../assets/icon.svg";
 import { Demo } from "./Demo";
-import { Greeter, stoneFriends } from "../../assets/Greeter";
+import { Greeter, dockShapes } from "../../assets/Greeter";
 import { Waves } from "./Waves";
 
 const base = import.meta.env.BASE_URL;
@@ -168,7 +168,7 @@ function focusDemo() {
 
 export default function App() {
   const mac = /Mac/.test(navigator.platform);
-  const [shape, choose] = useState<keyof typeof stoneFriends>("peek");
+  const [shape, choose] = useState<keyof typeof dockShapes>("peek");
   return (
     <>
       <div id="top" className="sky">
@@ -226,23 +226,23 @@ export default function App() {
           </p>
           <div className="friends">
             <p className="kicker">悬浮伙伴</p>
-            <h3>今天，哪只小犀陪你？</h3>
-            <p>手边有 19 款悬浮伙伴。点选小犀，试试它的专属配色。</p>
-            <div role="group" aria-label="石犀伙伴">
-              {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map((key) => (
+            <h3>今天，谁陪你工作？</h3>
+            <p>点选任意一位伙伴，试试它的专属配色。把文件拖到悬浮入口，送货无人机会来接应。</p>
+            <div role="group" aria-label="悬浮伙伴">
+              {(Object.keys(dockShapes) as (keyof typeof dockShapes)[]).map((key) => (
                 <button
                   key={key}
                   aria-pressed={shape === key}
-                  data-pose={key}
+                  data-companion={key}
                   onClick={() => choose(key)}
                 >
                   <Greeter shape={key} />
-                  {stoneFriends[key].name}
+                  {dockShapes[key].name}
                 </button>
               ))}
             </div>
             <a href="#demo" className="releases" onClick={focusDemo}>
-              试用{stoneFriends[shape].name}主题 <ArrowUpRight size={15} />
+              试用{dockShapes[shape].name}主题 <ArrowUpRight size={15} />
             </a>
           </div>
         </div>

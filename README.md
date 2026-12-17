@@ -64,40 +64,14 @@ Windows 从当前显示器读取画面。macOS 需要屏幕录制权限，截屏
 
 ## 选一个顺手的悬浮入口
 
-在「偏好设置 → 悬浮入口」里选造型和位置。共有 19 款伙伴，选择时可预览配色，点击「保存设置」后搜索、详情和投递面板同步换色。初次使用默认由探头小犀在右侧居中探出半个身子。已有的伙伴和停靠位置会保留。系统开启减少动态效果时保持静止。
+在「偏好设置 → 悬浮伙伴」里选造型和位置。共有 19 款伙伴，选择时可预览配色，点击「保存设置」后搜索、详情和投递面板同步换色。初次使用默认由探头小犀在右侧居中探出半个身子。已有的伙伴和停靠位置会保留。系统开启减少动态效果时保持静止。
 
 <p align="center">
-  <img src="assets/shixi.png" width="290" alt="四款石犀伙伴，左上探头、右上打盹、左下递信、右下捧星"/><br/>
+  <img src="assets/companion-atlas.png" width="492" alt="四款石犀与十五款机械伙伴，右下角是拖入文件时出现的送货无人机"/><br/>
   <b>探头小犀　·　瞌睡小犀　·　飞递小犀　·　星愿小犀</b>
 </p>
 
-<table>
-<tr>
-<td align="center" width="33%"><img src="assets/otter.svg" height="70" alt="歪头眨眼的小海獭"/><br/><b>小海獭</b><br/>从屏幕边探出脸，容易找到</td>
-<td align="center" width="33%"><img src="assets/bunny.svg" height="70" alt="兔子"/><br/><b>奶糖兔</b><br/>浅色轮廓，在深色背景上容易辨认</td>
-<td align="center" width="33%"><img src="assets/cat.svg" height="70" alt="星星猫"/><br/><b>星星猫</b><br/>深色尖耳，适合浅色桌面</td>
-</tr>
-<tr>
-<td align="center"><img src="assets/panda.svg" height="70" alt="团子熊猫"/><br/><b>团子熊猫</b></td>
-<td align="center"><img src="assets/fox.svg" height="70" alt="枫叶狐"/><br/><b>枫叶狐</b></td>
-<td align="center"><img src="assets/dino.svg" height="70" alt="薄荷龙"/><br/><b>薄荷龙</b></td>
-</tr>
-<tr>
-<td align="center"><img src="assets/bot.svg" height="70" alt="蓝莓机甲"/><br/><b>蓝莓机甲</b></td>
-<td align="center"><img src="assets/duck.svg" height="70" alt="柠檬鸭"/><br/><b>柠檬鸭</b></td>
-<td align="center"><img src="assets/astro.svg" height="70" alt="小宇航员"/><br/><b>小宇航员</b></td>
-</tr>
-<tr>
-<td align="center"><img src="assets/whale.svg" height="70" alt="海盐鲸"/><br/><b>海盐鲸</b></td>
-<td align="center"><img src="assets/jelly.svg" height="70" alt="樱花水母"/><br/><b>樱花水母</b></td>
-<td align="center"><img src="assets/ghost.svg" height="70" alt="月光幽灵"/><br/><b>月光幽灵</b></td>
-</tr>
-<tr>
-<td align="center"><img src="assets/frog.svg" height="70" alt="青柠蛙"/><br/><b>青柠蛙</b></td>
-<td align="center"><img src="assets/mushroom.svg" height="70" alt="莓果菇"/><br/><b>莓果菇</b></td>
-<td align="center"><img src="assets/shiba.svg" height="70" alt="橘子柴"/><br/><b>橘子柴</b></td>
-</tr>
-</table>
+开发版重新设计了全部 19 款伙伴。拖入文件时，图中右下角的送货无人机会临时接替当前伙伴，松开或离开后恢复。搜索区、结果选中态、截图工具栏和 VDI 面板会使用当前伙伴的配色。
 
 - **贴边**　选择左、右、上、下任一侧。直接拖动可调整位置或换边，松手后吸附到最近的一侧。
 - **自由摆放**　把入口拖到顺手的位置。保存相对位置，切换造型仍沿用该位置。「恢复默认」可以找回右侧入口。

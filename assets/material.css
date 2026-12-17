@@ -119,86 +119,73 @@
   transform: translateX(var(--slide));
   pointer-events: none;
 }
+/* All cells share one decoded, transparent texture. The viewport clips only artwork. */
 .greeter {
   position: relative;
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  filter: drop-shadow(1px 0 white) drop-shadow(-1px 0 white) drop-shadow(0 1px white) drop-shadow(0 2px 2px #11265740);
+  isolation: isolate;
 }
-.greeter img, .greeter svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.companion-sprite, .companion-signal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.companion-sprite {
+  background-size: 400% 500%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 2px 2px #07132e38);
+}
+.companion-signal {
+  opacity: 0;
+  filter: drop-shadow(0 1px 1px #081936bb);
+}
+.island .companion-sprite {
+  filter: drop-shadow(0 0 1px #d6f6ff) drop-shadow(0 3px 3px #09193855);
+}
 .island[data-side="left"] .island-face { transform: translateX(calc(-1 * var(--slide))); }
 .island[data-side="left"] .greeter { transform: scaleX(-1); }
-/* At horizontal edges, keep the face and raised paw on the visible side. */
-.island[data-side="bottom"] .island-face { transform: translateY(40%); }
-.island[data-side="top"] .island-face { transform: translateY(-40%); }
-.island[data-side="top"] .greeter { transform: rotate(180deg); }
-.island[data-side="free"] .island-face { transform: none; }
+.island[data-side="bottom"] .island-face { transform: translateY(var(--slide)); }
+.island[data-side="top"] .island-face { transform: translateY(calc(-1 * var(--slide))); }
+.island[data-side="top"] .greeter { transform: rotate(-90deg); }
+.island[data-side="bottom"] .greeter { transform: rotate(90deg); }
+.island[data-side="free"] .island-face,
+.island[data-drag="true"] .island-face,
+.island[data-drag="true"] .greeter { transform: none; }
 .island[data-shape="pill"] { --iw: 84px; --ih: 82px; }
 .island[data-shape="tab"] { --iw: 80px; --ih: 78px; }
-/* The transparent atlas has uneven gutters. Crop within each sticker, clear of adjacent artwork. */
-.stone-crop { position: absolute; inset: 1%; overflow: hidden; }
-.stone-friend .stone-crop img {
-  max-width: none;
-  width: 207%;
-  height: 207%;
-  object-fit: fill;
-  inset: auto;
-  top: 0;
-  left: 0;
-}
-.stone-friend[data-pose="nap"] img { left: auto; right: 0; width: 196%; }
-.stone-friend[data-pose="dash"] img { top: auto; bottom: 0; height: 197%; width: 202%; }
-.stone-friend[data-pose="wish"] img { top: auto; left: auto; bottom: 0; right: 0; height: 194%; width: 202%; }
-.island:is([data-shape="peek"],[data-shape="nap"],[data-shape="dash"],[data-shape="wish"]) { --slide: 41%; }
-.island[data-side="top"] .stone-friend { transform: rotate(-90deg); }
-.island[data-side="bottom"] .stone-friend { transform: rotate(90deg); }
-.stone-fx { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .island .stone-fx { animation: stone-arrive 1.4s .15s ease-out; }
-  :is(.island, .dock-options button):is(:hover,:focus-visible) .stone-fx { animation: stone-hello 1.25s ease-out; }
-  :is(.island, .dock-options button):is(:hover,:focus-visible) .rise-fx { animation: bubbles 1.25s ease-in-out; }
-  :is(.island, .dock-options button):is(:hover,:focus-visible) :is(.spark-fx,.sprout-fx,.snack-fx) {
-    transform-box: fill-box;
-    transform-origin: center bottom;
-    animation: offer 1s ease-in-out;
-  }
-  :is(.island, .dock-options button):is(:hover,:focus-visible) .signal-fx { animation: plane 1.25s ease-in-out; }
-  @keyframes stone-arrive { 20%, 65% { opacity: 1; } 100% { transform: translateY(-5%); } }
-  @keyframes stone-hello { 0% { transform: translateY(9%); } 25%, 68% { opacity: 1; } 100% { transform: translateY(-4%); } }
-  @keyframes bubbles { 60% { opacity: 0; transform: translateY(-35%); } 61% { opacity: 0; transform: translateY(10%); } }
-  @keyframes offer { 32% { transform: rotate(-14deg) translateY(-9%); } 68% { transform: rotate(8deg); } }
-  @keyframes plane { 42% { transform: translate(28%,-28%); opacity: 0; } 43% { transform: translate(-12%,12%); opacity: 0; } }
-}
-.hello-paw { transform-origin: 29px 73px; }
-.hello-lines { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .island .hello-paw { animation: first-wave 1.1s .16s ease-in-out; }
-  .island .hello-lines { animation: hello-lines 1.1s .16s ease-in-out; }
-  .island:is(:hover,:focus-visible) .hello-paw,
-  .dock-options button:hover .hello-paw { animation: greet 1s ease-in-out; }
-  .island:is(:hover,:focus-visible) .hello-lines { animation: hello-again 1s ease-in-out; }
-  @keyframes first-wave { 20%, 64% { transform:rotate(20deg) } 42%, 82% { transform:rotate(-9deg) } }
-  @keyframes greet { 20%, 64% { transform:rotate(21deg) } 42%, 82% { transform:rotate(-10deg) } }
-  @keyframes hello-lines { 18%,66% { opacity:1 } }
-  @keyframes hello-again { 15%,65% { opacity:1 } }
-}
-/* Never reveal the hidden half on hover or keyboard focus. */
-.island[data-drag="true"] .island-face {
-  transform: none;
-}
-.island:focus-visible {
-  outline: none;
-}
+.island:focus-visible { outline: none; }
 .island:focus-visible .island-face {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+  border-radius: 24px;
 }
-.island[data-drag="true"] .island-face {
-  color: white;
-  background: #1766dc;
-  border-radius: 18px;
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the artwork moves, leaving the stationary click target and drag coordinates intact. */
+  .island-face { transition: transform 240ms cubic-bezier(.24,.83,.26,1); }
+  .island:is(:hover,:focus-visible) { --slide: 36%; }
+  .island .companion-signal { animation: greet-once 1.4s .16s both; }
+  :is(.island,.dock-options button,.friends button):is(:hover,:focus-visible) .companion-signal,
+  .companion-stage .companion-signal {
+    animation: greet-again 1.35s ease-out;
+  }
+  .greeter[data-signal="flight"] { --flight: translate(8px,-12px); }
+  .greeter:is([data-signal="bubble"],[data-signal="sleep"]) { --flight: translateY(-15px); }
+  .greeter[data-signal="star"] { --flight: rotate(16deg); }
+  .greeter[data-signal="leaf"] { --flight: rotate(-12deg); }
+  @keyframes greet-once {
+    0%, 100% { opacity: 0; }
+    24%, 65% { opacity: 1; }
+    100% { transform: var(--flight, translate(-3px,-3px)); }
+  }
+  @keyframes greet-again {
+    0% { transform: translateY(4px); }
+    20%, 58% { opacity: 1; }
+    100% { opacity: 0; transform: var(--flight, translate(-3px,-3px)); }
+  }
 }
 .island:active {
   cursor: grabbing;

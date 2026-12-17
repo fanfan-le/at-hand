@@ -227,8 +227,14 @@ h1 em {
 }
 .demo-head {
   gap: 6px;
-  padding: 0 3px;
+  padding: 6px 10px;
+  border-radius: 15px;
+  color: white;
+  background: radial-gradient(ellipse 136px 85px at 0 100%, var(--accent), transparent), var(--alloy);
 }
+.demo-head .local { color: #dde6f5; }
+.demo .demo-head .local::before { background: var(--glow); }
+.demo .demo-head .dock-close { color: var(--glow); background: #ffffff17; }
 .demo-head strong {
   font-size: 15px;
 }
@@ -681,11 +687,6 @@ footer img {
   color: #1c4166;
   font-size: 14px;
 }
-/* The preview and the four companion choices share the desktop palettes. */
-[data-pose="peek"] { --accent: #086889; --tint: #ceeffb; }
-[data-pose="nap"] { --accent: #544896; --tint: #e5e1ff; }
-[data-pose="dash"] { --accent: #b13f43; --tint: #ffe0d8; }
-[data-pose="wish"] { --accent: #855511; --tint: #fff1bd; }
 .demo-head .greeter { width: 36px; height: 36px; }
 .demo .dock-close { margin-left: auto; }
 .demo .local + .dock-close { margin-left: 9px; }
@@ -766,26 +767,33 @@ footer img {
 .friends p { font-size: 15px; }
 .friends [role=group] {
   display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
+  grid-template-columns: repeat(5,minmax(0,1fr));
   gap: 6px;
   margin-top: 18px;
-  max-width: 450px;
+  max-width: 460px;
+  padding: 10px;
+  border-radius: 20px;
+  background: linear-gradient(130deg, #263750, #101829);
 }
 .friends button {
   display: grid;
   justify-items: center;
-  padding: 10px 0;
-  gap: 6px;
-  border-radius: 16px;
-  color: var(--accent);
+  padding: 8px 0;
+  gap: 4px;
+  border-radius: 11px;
+  color: #f2f7ff;
   font-size: 13px;
   font-weight: 600;
 }
-.friends .greeter { width: min(76px, 8vw); aspect-ratio: 1; height: auto; }
-.friends button:hover, .friends [aria-pressed=true] { background: var(--tint); }
-.friends [aria-pressed=true] { box-shadow: 0 0 0 1px var(--accent) inset; }
+.friends .greeter { width: min(60px, 5.4vw); aspect-ratio: 1; height: auto; }
+.friends button:hover, .friends [aria-pressed=true] { background: #ffffff1f; color: var(--glow); }
+.friends [aria-pressed=true] { box-shadow: 0 0 0 1px var(--glow) inset; }
+@media (min-width: 721px) and (max-width: 1060px) {
+  .friends [role=group] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
 @media (max-width: 720px) {
-  .friends .greeter { width: min(76px, 16vw); }
+  .friends .greeter { width: min(58px, 13vw); }
+  .friends [role=group] { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .demo .local + .dock-close { margin-left: auto; }
   .demo-tabs { gap: 0; justify-content: space-between; }
   .demo-tabs button { padding: 5px 6px; font-size: 13px; gap: 3px; }
