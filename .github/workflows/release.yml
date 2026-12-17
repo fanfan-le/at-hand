@@ -2,6 +2,7 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
+    branches: ["main"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -11,6 +12,11 @@ permissions:
 
 jobs:
   create-release:
+    # Only the single v0.1.4 release push can start a branch build.
+    if: >-
+      github.event_name != 'push' || github.ref_type == 'tag' ||
+      (github.event.before == '5b7e79de67ae8213f1858a21a5bbbf8a1664d225' &&
+       github.event.head_commit.message == 'release: 发布手边 At Hand v0.1.4，支持截图识字、钉图和贴边悬浮伙伴')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -40,11 +46,15 @@ jobs:
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
-          - 从首页查找最近复制的文字、最近修改的文件和常用项，支持按类型筛选。
-          - Windows 安装程序使用手边图标，支持 Windows x64 和 macOS（Apple Silicon、Intel）。
-          - 从闪找升级前，请先退出旧版。手边沿用原有本地数据库。
-          - 客户端内置自动推送更新（Minisign 签名校验 \`latest.json\`）
-          - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/at-hand/
+          - 截图新增箭头、画笔、文字、高亮、遮挡等标注工具，可钉在桌面、复制或保存 PNG。
+          - 在手边面板按 Ctrl / ⌘ + Shift + 2 框选文字，松开即可离线识别并复制。普通截图按 O 可先校对结果。
+          - 在偏好设置中自定义截图快捷键，也可开启全局截图和框选识字。
+          - 新增 9 款悬浮伙伴，默认停靠右侧，支持四边吸附和自由拖动。点击面板外即可收起。
+          - VDI 投递记住当前目录和最近 5 个其他目录，可切换并移除记录。
+
+          macOS 首次截图需允许屏幕录制。请只在允许截图和复制的环境中使用识字功能。
+
+          [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
           )
 

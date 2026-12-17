@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="478" viewBox="0 0 1160 478" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" fill="#182c4d">
-  <title>手边开发版示意图 · 搜索、标注与钉图</title>
+  <title>手边示意图 · 搜索、标注与钉图</title>
   <defs>
     <linearGradient id="sky" x2="1" y2=".5"><stop stop-color="#f0f6ff"/><stop offset=".55" stop-color="#c6e2ff"/><stop offset="1" stop-color="#ceccfa"/></linearGradient>
     <filter id="shadow" x="-30%" y="-35%" width="180%" height="190%"><feDropShadow dx="0" dy="13" stdDeviation="16" flood-color="#304988" flood-opacity=".19"/></filter>

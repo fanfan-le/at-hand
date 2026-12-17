@@ -44,7 +44,7 @@ const features = [
   [
     Scissors,
     "只需要屏幕上的一小块？",
-    "开发版可用剪刀框选、标注和钉图。按 Ctrl / ⌘ + Shift + 2 框住一行字，松开即可离线识别并复制。",
+    "点剪刀框选、标注或钉图。在面板按 Ctrl / ⌘ + Shift + 2，框住一行字，松开即可离线识别并复制。",
   ],
   [
     Send,
@@ -88,7 +88,7 @@ function Downloads() {
       <div>
         <p className="kicker">macOS 和 Windows</p>
         <h2>选择你的系统</h2>
-        <p>从闪找升级到手边 At Hand 前，请先退出旧版。原有数据会保留。</p>
+        <p>已安装手边？打开「偏好设置」检查更新。从闪找升级前请先退出旧版，原有数据会保留。</p>
         <p>
           {manifest?.ready
             ? manifest.version
