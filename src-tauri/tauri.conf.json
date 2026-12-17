@@ -25,7 +25,8 @@
         "resizable": true,
         "decorations": false,
         "alwaysOnTop": false,
-        "shadow": true
+        "skipTaskbar": true,
+        "shadow": false
       },
       {
         "label": "island",

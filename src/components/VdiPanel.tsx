@@ -8,7 +8,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, isTauriEnv } from "../api";
+import { api, isTauriEnv, withPicker } from "../api";
 
 import { Greeter } from "../../assets/Greeter";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
@@ -132,7 +132,7 @@ export function VdiPanel({
       } else {
         const selected = preview
           ? ["/示例/项目说明.pdf", "/示例/需求清单.xlsx", "/示例/界面截图.png"]
-          : await open({ multiple: true, title: "选择一个或多个文件" });
+          : await withPicker(()=>open({ multiple: true, title: "选择一个或多个文件" }));
         if (selected) addFiles(selected);
       }
     } catch (e) {

@@ -12,6 +12,16 @@ import type {
 export const isTauriEnv = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+let pickerCount=0;
+export const pickerActive=()=>pickerCount>0;
+
+// A native chooser takes focus from the webview but belongs to this transfer.
+export async function withPicker<T>(choose:()=>Promise<T>):Promise<T>{
+  pickerCount++;
+  try { return await choose(); }
+  finally { pickerCount--; }
+}
+
 const now = Math.floor(Date.now() / 1000);
 const mockClipboard: ClipboardEntry[] = [
   {
@@ -307,7 +317,7 @@ export const api = {
 
   async pickVdiFolder(target: boolean): Promise<string | null> {
     if (!isTauriEnv()) return target ? "/示例/VDI-Inbox" : "/示例/文档";
-    return invoke("pick_vdi_folder", { target });
+    return withPicker(()=>invoke<string|null>("pick_vdi_folder", { target }));
   },
 
   // The demo displays names only. Native folder access is checked against the picker or VDI history.

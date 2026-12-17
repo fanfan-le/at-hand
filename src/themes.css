@@ -4,6 +4,14 @@
   border-color: color-mix(in srgb, var(--alloy) 26%, transparent);
   box-shadow: none;
 }
+/* One clipping edge prevents a white fringe at fractional Windows display scales. */
+.frame[data-win="true"] .launcher {
+  border: 0;
+  border-radius: 0;
+}
+.frame[data-win="true"] .launcher header {
+  box-shadow: inset 0 -1px #0002;
+}
 .launcher header {
   --focus: var(--glow);
   background:

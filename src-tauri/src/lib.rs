@@ -2,12 +2,12 @@ mod archive;
 mod clipboard;
 mod commands;
 mod db;
+mod desk;
 mod drops;
 mod extractor;
 mod indexer;
 mod layout;
 mod models;
-mod desk;
 mod screenshot;
 mod shot_ocr;
 mod vdi;
@@ -17,24 +17,38 @@ use db::Database;
 use indexer::IndexerState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(not(windows))]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(not(windows))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct IslandEnabled(AtomicBool);
 
-fn show_island(app: &tauri::AppHandle) {
-    if app.state::<IslandEnabled>().0.load(Ordering::Relaxed)
-        && !app
-            .get_webview_window("main")
-            .is_some_and(|w| w.is_visible().unwrap_or(false))
-    {
-        if let Some(pill) = app.get_webview_window("island") {
-            let _ = layout::place_island(&pill);
-            let _ = pill.show();
+// Only the explicit tray toggle on non-Windows platforms may disable the companion.
+fn reveal_island(app: &tauri::AppHandle) {
+    if !app.state::<IslandEnabled>().0.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Some(pill) = app.get_webview_window("island") {
+        let _ = layout::place_island(&pill);
+        let _ = pill.set_always_on_top(true);
+        if pill.show().is_ok() {
             let _ = pill.emit("greet", ());
+            return;
         }
+    }
+    // Keep the app reachable even when the OS cannot restore a floating window.
+    open_launcher(app.clone());
+}
+
+fn show_island(app: &tauri::AppHandle) {
+    if !app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false))
+    {
+        reveal_island(app);
     }
 }
 
@@ -45,12 +59,14 @@ fn collapse(app: &tauri::AppHandle) {
     }
     if let Some(win) = app.get_webview_window("main") {
         if !win.is_visible().unwrap_or(false) {
+            reveal_island(app);
             return;
         }
         layout::remember(&win);
         if win.hide().is_ok() {
             let _ = win.emit("flashfind:rest", ());
-            show_island(app);
+            // Windows may still report visible immediately after hide. Do not recheck here.
+            reveal_island(app);
         }
     }
 }
@@ -227,6 +243,11 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            // Windows draws a white non-client rim when shadow is enabled on a frameless window.
+            #[cfg(target_os = "macos")]
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.set_shadow(true);
+            }
             // Explicitly opening the Windows app must produce a visible, focused window.
             #[cfg(windows)]
             open_launcher(app.handle().clone());
@@ -236,96 +257,98 @@ pub fn run() {
             let summon = Shortcut::new(Some(Modifiers::ALT), Code::Space);
             let _ = app.global_shortcut().register(summon);
 
-            // Native system tray
-            let key = if cfg!(target_os = "macos") {
-                "Option"
-            } else {
-                "Alt"
-            };
-            let show_i = MenuItem::with_id(
-                app,
-                "show",
-                format!("显示 / 隐藏 手边 ({key}+Space)"),
-                true,
-                None::<&str>,
-            )?;
-            let island_i =
-                MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
-            let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
-            let ocr_i = MenuItem::with_id(app, "quick-ocr", "框选识字", true, None::<&str>)?;
-            let reindex_i =
-                MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
-            let update_i =
-                MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "退出 手边", true, None::<&str>)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &show_i, &capture_i, &ocr_i, &island_i, &reindex_i, &update_i, &quit_i,
-                ],
-            )?;
+            // Windows uses the floating companion as its only persistent entry.
+            #[cfg(not(windows))]
+            {
+                let key = if cfg!(target_os = "macos") {
+                    "Option"
+                } else {
+                    "Alt"
+                };
+                let show_i = MenuItem::with_id(
+                    app,
+                    "show",
+                    format!("显示 / 隐藏 手边 ({key}+Space)"),
+                    true,
+                    None::<&str>,
+                )?;
+                let island_i =
+                    MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
+                let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
+                let ocr_i = MenuItem::with_id(app, "quick-ocr", "框选识字", true, None::<&str>)?;
+                let reindex_i =
+                    MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
+                let update_i =
+                    MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
+                let quit_i = MenuItem::with_id(app, "quit", "退出 手边", true, None::<&str>)?;
+                let menu = Menu::with_items(
+                    app,
+                    &[
+                        &show_i, &capture_i, &ocr_i, &island_i, &reindex_i, &update_i, &quit_i,
+                    ],
+                )?;
 
-            let mut tray_builder = TrayIconBuilder::new()
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .tooltip(format!("手边 · At Hand — {key}+Space 呼出"))
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => toggle_window(app),
-                    "capture" => start_capture(app, false),
-                    "quick-ocr" => start_capture(app, true),
-                    "island" => {
-                        if app
-                            .state::<IslandEnabled>()
-                            .0
-                            .fetch_xor(true, Ordering::Relaxed)
+                let mut tray_builder = TrayIconBuilder::new()
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .tooltip(format!("手边 · At Hand — {key}+Space 呼出"))
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "show" => toggle_window(app),
+                        "capture" => start_capture(app, false),
+                        "quick-ocr" => start_capture(app, true),
+                        "island" => {
+                            if app
+                                .state::<IslandEnabled>()
+                                .0
+                                .fetch_xor(true, Ordering::Relaxed)
+                            {
+                                if let Some(pill) = app.get_webview_window("island") {
+                                    let _ = pill.hide();
+                                }
+                            } else {
+                                show_island(app);
+                            }
+                        }
+                        "reindex" => {
+                            let state = app.state::<AppState>();
+                            state.indexer.spawn_reindex(state.db.clone());
+                        }
+                        "check_update" => {
+                            open_launcher(app.clone());
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.emit("flashfind:check-update", ());
+                            }
+                        }
+                        "quit" => {
+                            if let Some(win) = app.get_webview_window("main") {
+                                if win.is_visible().unwrap_or(false) {
+                                    layout::remember(&win);
+                                }
+                            }
+                            app.exit(0);
+                        }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
                         {
-                            if let Some(pill) = app.get_webview_window("island") {
-                                let _ = pill.hide();
-                            }
-                        } else {
-                            show_island(app);
+                            toggle_window(tray.app_handle());
                         }
-                    }
-                    "reindex" => {
-                        let state = app.state::<AppState>();
-                        state.indexer.spawn_reindex(state.db.clone());
-                    }
-                    "check_update" => {
-                        open_launcher(app.clone());
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.emit("flashfind:check-update", ());
-                        }
-                    }
-                    "quit" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            if win.is_visible().unwrap_or(false) {
-                                layout::remember(&win);
-                            }
-                        }
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        toggle_window(tray.app_handle());
-                    }
-                });
+                    });
 
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(icon);
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    tray_builder = tray_builder.icon(icon);
+                }
+                // A missing system tray should not prevent startup.
+                if let Err(error) = tray_builder.build(app) {
+                    eprintln!("Tray unavailable: {error}");
+                    open_launcher(app.handle().clone());
+                }
             }
-            // A disabled tray in a managed Windows session should not terminate the app.
-            if let Err(error) = tray_builder.build(app) {
-                eprintln!("Tray unavailable: {error}");
-                open_launcher(app.handle().clone());
-            }
-
             #[cfg(windows)]
             std::panic::set_hook(original_hook);
             Ok(())

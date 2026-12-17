@@ -88,7 +88,7 @@ export function KeySettings({
       </div>
       {warning && <p role="alert">{warning}</p>}
       <p>
-        {isTauriEnv() && (value.global ? "全局截图已选择，保存后检查系统占用。" : "仅面板内响应快捷键，收起后可使用托盘菜单。")}
+        {isTauriEnv() && (value.global ? "全局截图已选择，保存后检查系统占用。" : "仅展开面板时响应快捷键。")}
         桌面版框选识字后自动复制，其他按键仅在截图时生效。
       </p>
     </section>

@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const ts = require("typescript");
 
 // Isolate preview collections so tests cannot touch desktop history or another fixture.
-function loadApi(invoke) {
+function loadApi(invoke, module = false) {
   const file = path.join(__dirname, "../src/api.ts");
   const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -14,8 +14,42 @@ function loadApi(invoke) {
   const exports = {};
   const window = invoke ? { __TAURI_INTERNALS__: {} } : {};
   vm.runInNewContext(outputText, { window, exports, require: () => ({ invoke }) }, { filename: file });
-  return exports.api;
+  return module ? exports : exports.api;
 }
+
+test("VDI choosers only suspend outside-click handling until they close", async () => {
+  let finish;
+  const { api, pickerActive, withPicker } = loadApi(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    true,
+  );
+  const choice = api.pickVdiFolder(true);
+  assert.equal(pickerActive(), true);
+  await assert.rejects(
+    withPicker(async () => {
+      throw Error("cancel");
+    }),
+    /cancel/,
+  );
+  assert.equal(pickerActive(), true);
+  finish(null);
+  await choice;
+  assert.equal(pickerActive(), false);
+});
+
+test("Windows panels have no taskbar or shadow rim and the companion remains topmost", () => {
+  const { app } = JSON.parse(readFileSync(path.join(__dirname, "../src-tauri/tauri.conf.json"), "utf8"));
+  for (const label of ["main", "island"]) {
+    const w = app.windows.find((item) => item.label === label);
+    assert.equal(w.skipTaskbar, true);
+    assert.equal(w.transparent, true);
+    assert.equal(w.shadow, false);
+    if (label === "island") assert.equal(w.alwaysOnTop, true);
+  }
+});
 
 test("filtered multi-delete preserves unselected, pinned and unrelated records", async () => {
   const api = loadApi();

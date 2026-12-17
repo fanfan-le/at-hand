@@ -43,20 +43,10 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
-          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
-          if [ -n "${EXISTING_ID}" ]; then
-            # A retry can use a newer commit. Keep the future tag on the same source as its assets.
-            gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
-            gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
-              -f tag_name="${TAG}" -f target_commitish="${{ github.sha }}"
-            echo "Reusing existing release ID: ${EXISTING_ID}"
-            echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
+          - Windows 收起后回到灵宠，VDI 保留投递清单，去除主窗口白边和任务栏按钮。
           - 右键删除单条剪贴板或常用记录。文件可从「最近」移除，磁盘原件保留。
           - 多选支持合并去重、两条对比和 F8 顺序粘贴。右键伙伴可控制队列、暂存文件或管理便笺。
           - 截图支持手动续接、二维码、简单表格和敏感行遮挡。分享前请检查识别及遮挡结果。
@@ -70,6 +60,17 @@ jobs:
           [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
           )
+
+          EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
+          if [ -n "${EXISTING_ID}" ]; then
+            # A retry can use a newer commit. Keep the future tag on the same source as its assets.
+            gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
+            gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
+              -f tag_name="${TAG}" -f target_commitish="${{ github.sha }}" -f body="${BODY}"
+            echo "Reusing existing release ID: ${EXISTING_ID}"
+            echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
             -f tag_name="${TAG}" \
@@ -91,9 +92,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          # Xcode on Intel can also build the Apple Silicon target when ARM runners are unavailable.
+          - platform: macos-15-intel
+            target: aarch64-apple-darwin
             args: "--target aarch64-apple-darwin"
-          # Reserve ARM capacity for Apple Silicon. Intel builds run on native hardware.
           - platform: macos-15-intel
             args: "--target x86_64-apple-darwin"
           - platform: windows-latest
@@ -113,7 +115,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+          targets: ${{ matrix.target || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2

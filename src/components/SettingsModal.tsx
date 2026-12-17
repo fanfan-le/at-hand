@@ -9,6 +9,7 @@ import {
   CloudDownload,
   ShieldCheck,
 } from "lucide-react";
+import { exit } from "@tauri-apps/plugin-process";
 import { open } from "@tauri-apps/plugin-dialog";
 import { version } from "../../package.json";
 import { api, isTauriEnv } from "../api";
@@ -62,6 +63,7 @@ export const SettingsModal: React.FC<Props> = ({
     if (focusUpdate) updateCard.current?.scrollIntoView({ block: "start" });
   }, [focusUpdate, updateState.version, updateState.checking]);
   const [keys, changeKeys] = useState(shotKeys);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(shortcutError);
   const [floating, setFloating] = useState(dock);
@@ -422,6 +424,18 @@ export const SettingsModal: React.FC<Props> = ({
             呼出 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">{summon}</kbd>
           </span>}
           <div className="flex items-center gap-2">
+            {isTauriEnv() && /Win/i.test(navigator.platform) && (
+              <button
+                className="px-2 py-1.5 text-rose-700"
+                disabled={saving || updateState.downloading}
+                onBlur={() => setConfirmExit(false)}
+                onClick={event => {
+                  if (event.detail > 1) return;
+                  if (!confirmExit) setConfirmExit(true);
+                  else void exit(0).catch(error => setSaveError(String(error)));
+                }}
+              >{confirmExit ? "确认退出" : "退出手边"}</button>
+            )}
             <button
               onClick={onClose}
               className="px-3 py-1.5 rounded-lg bg-slate-200/65 text-slate-700 hover:bg-slate-200"

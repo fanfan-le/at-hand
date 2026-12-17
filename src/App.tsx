@@ -31,7 +31,7 @@ import { VdiPanel } from "./components/VdiPanel";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { useUpdates } from "./useUpdates";
-import { withVdiHistory, api, isTauriEnv } from "./api";
+import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
 import type {
@@ -229,7 +229,7 @@ export function App() {
     const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
     void bindKey(readKeys()).catch(e => {
       setShortcutError(String(e));
-      notify("全局快捷键不可用，请在偏好设置中更换或使用托盘截图");
+      notify("全局快捷键不可用，请在偏好设置中更换或点击面板截图");
     });
     return () => {
       for (const event of [errors, ended, queueError]) void event.then(off => off());
@@ -359,24 +359,35 @@ export function App() {
       notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
   }, [vdi]);
   useEffect(() => {
-    // Leave the destination visible while the user switches to Explorer to drag files in.
-    // Focus moves to the editor. Cancel any pending blur timer until closing or pinning.
-    if (!active || capturing || modal || vdiOpen || draft !== null || updateState.downloading) return;
+    // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
+    if (!active || capturing || (modal && !popup) || draft !== null || updateState.downloading) return;
     let composing = false;
     let idle: number, blur: number;
     const reset = () => {
       clearTimeout(idle);
-      if (!composing) idle = window.setTimeout(collapse, 45000);
+      if (!composing && !vdiOpen) idle = window.setTimeout(collapse, 45000);
     };
     // The preview desktop shares the panel's browser window, so clicking it won't trigger blur.
     const onOutsidePress = (event: PointerEvent) => {
       if (launcher.current && !event.composedPath().includes(launcher.current)) collapse();
     };
+    // Native focus changes also fire when Windows switches away from a WebView2 child.
+    let disposed = false;
+    const onFocus = () => clearTimeout(blur);
     const onBlur = () => {
-      blur = window.setTimeout(() => {
-        if (!document.hasFocus()) collapse();
-      }, 180);
+      clearTimeout(blur);
+      if (disposed || pickerActive()) return;
+      blur = window.setTimeout(async () => {
+        const focused = isTauriEnv()
+          ? await getCurrentWindow().isFocused().catch(() => document.hasFocus())
+          : document.hasFocus();
+        if (!disposed && !focused && !pickerActive()) collapse();
+      }, 160);
     };
+    const nativeFocus = isTauriEnv()
+      ? getCurrentWindow().onFocusChanged(({payload}) => payload ? onFocus() : onBlur())
+      : null;
+    window.addEventListener("focus", onFocus);
     const events = ["keydown", "pointerdown", "pointermove", "wheel", "input"];
     reset();
     events.forEach((name) => window.addEventListener(name, reset));
@@ -390,7 +401,7 @@ export function App() {
       composing = true;
       clearTimeout(idle);
     }
-    if (!isTauriEnv()) window.addEventListener("pointerdown", onOutsidePress, true);
+    if (!isTauriEnv() && !popup) window.addEventListener("pointerdown", onOutsidePress, true);
     window.addEventListener("blur", onBlur);
     return () => {
       clearTimeout(idle);
@@ -399,9 +410,12 @@ export function App() {
       window.removeEventListener("compositionstart", pause);
       window.removeEventListener("compositionend", resume);
       window.removeEventListener("pointerdown", onOutsidePress, true);
+      disposed = true;
+      nativeFocus?.then(off => off());
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, capturing, modal, vdiOpen, draft, collapse, updateState.downloading]);
+  }, [active, capturing, modal, popup, vdiOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {
@@ -728,7 +742,7 @@ export function App() {
   return (
     <>
       {!active && !isTauriEnv() && <Island onFiles={addFiles} onOpen={() => setActive(true)} />}
-      <div hidden={!active} className="frame" data-wide={wide} data-companion={dock.shape}>
+      <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}>
           <header data-tauri-drag-region>
             <div className="brand" data-tauri-drag-region title="拖动窗口">
