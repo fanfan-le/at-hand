@@ -766,14 +766,6 @@ body:not(.browser-stage) .island {
   display: flex; align-items: center; justify-content: center; flex: 1; gap: 7px;
   font-size: 13px; height: 34px; background: #f5f7fb; color: var(--muted); border-radius: 9px;
 }
-.dock-options [role="group"] button:hover { background: #ecf1fa; }
-.dock-options [role="group"] [aria-pressed="true"] { color: var(--accent); background: #eaf2ff; box-shadow: inset 0 0 0 1px #a7c6fa; }
-.dock-options [aria-label="悬浮形状"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.dock-options [aria-label="悬浮形状"] button { height: 64px; gap: 5px; }
-.dock-options .greeter { width: 48px; height: 46px; }
-@container frame (max-width: 460px) {
-  .dock-options [aria-label="悬浮形状"] button { flex-direction: column; gap: 0; height: 69px; }
-}
 .dock-options [aria-label="悬浮位置"] button:last-child { flex: 1.5; white-space: nowrap; }
 .dock-options p { color: var(--muted); }
 .shot-keys .key-list {
@@ -806,32 +798,6 @@ body:not(.browser-stage) .island {
 .vdi-shortcut kbd {
   margin-left: auto;
 }
-.vdi-panel .field strong {
-  max-height: 54px;
-  overflow: auto;
-  word-break: break-all;
-}
-.vdi-panel .field:hover {
-  color: var(--accent);
-  background: white;
-}
-.vdi-panel button:disabled {
-  opacity: 0.48;
-}
-.delivery-list {
-  max-height: 120px;
-  overflow-y: auto;
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 0 10px;
-}
-.delivery-list li {
-  padding: 2px 0;
-}
-.delivery-list li + li {
-  border-top: 1px solid var(--line);
-}
-
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .launcher main,
   .launcher nav button,

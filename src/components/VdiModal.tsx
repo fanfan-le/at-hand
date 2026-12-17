@@ -1,9 +1,27 @@
-import { useState, useEffect } from "react";
-import { FileText, FolderOpen, Send, X, CheckCircle2, Plus, AlertCircle } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import {
+  FolderOpen,
+  Send,
+  X,
+  CheckCircle2,
+  History,
+  AlertCircle,
+  FolderInput,
+  ArrowRight,
+  Maximize2,
+  Minimize2,
+} from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauriEnv } from "../api";
 
+import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
+
 interface Props {
+  /** Reuse the launcher sizing preference without resetting the draft. */
+  resize?: () => void;
+  /** Current launcher breakpoint. */
+  narrow: boolean;
+  /** Unique source paths in the transfer queue. */
   files: string[];
   addFiles: (paths: string[]) => void;
   removeFile: (path: string) => void;
@@ -16,10 +34,10 @@ interface Props {
 }
 
 type Outcome = { dest: string } | { error: string };
-const basename = (path: string) => path.split(/[\\/]/).pop() || path;
-
 export function VdiModal({
   files,
+  resize,
+  narrow,
   addFiles,
   removeFile,
   clearFiles,
@@ -29,6 +47,11 @@ export function VdiModal({
   onClose,
 }: Props) {
   const [chosen, setFolder] = useState<string>();
+  const target = useRef<HTMLElement>(null);
+  const [over, highlight] = useState(false);
+  const [history, showHistory] = useState(false);
+  const [inbox, showInbox] = useState(false);
+  const reviewing = inbox || history;
   const folder = chosen ?? directory;
   // Keep the active destination reachable when the user changes their mind before confirming.
   const alternatives = [directory, ...recent].filter((dir) => dir && dir !== folder);
@@ -45,37 +68,54 @@ export function VdiModal({
   const failed = pending.filter((path) => results.has(path)).length;
   const complete = files.length > 0 && !pending.length && !busy;
 
+  // Native file drops and internal drags always bring the pending list back into view.
+  useEffect(() => {
+    showHistory(false);
+    showInbox(false);
+  }, [files]);
   useEffect(() => {
     if (!busy && failed)
       document.querySelector(".delivery-list [role=alert]")?.scrollIntoView({ block: "nearest" });
   }, [busy, failed]);
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing && !busy) onClose();
+      if (event.key !== "Escape" || event.isComposing || busy) return;
+      if (history) showHistory(false);
+      else if (inbox) showInbox(false);
+      else onClose();
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [busy, onClose]);
+  }, [busy, onClose, history, inbox]);
 
+  function changeFolder(path: string) {
+    setFolder(path);
+    showHistory(false);
+    showInbox(false);
+    setError("");
+  }
+
+  // Selecting a destination only edits the draft until the user confirms delivery.
   async function choose(isDirectory: boolean) {
     setError("");
     try {
-      const selected = preview
-        ? isDirectory
-          ? "/示例/VDI-Inbox"
-          : ["/示例/项目说明.pdf", "/示例/需求清单.xlsx", "/示例/界面截图.png"]
-        : isDirectory
-          ? await open({ directory: true, title: "选择 IT 授权的 VDI 导入目录" })
+      if (isDirectory) {
+        const selected = await api.pickVdiFolder(true);
+        if (selected) changeFolder(selected);
+      } else {
+        const selected = preview
+          ? ["/示例/项目说明.pdf", "/示例/需求清单.xlsx", "/示例/界面截图.png"]
           : await open({ multiple: true, title: "选择一个或多个文件" });
-      if (typeof selected === "string" && isDirectory) setFolder(selected);
-      else if (selected) addFiles(Array.isArray(selected) ? selected : [selected]);
+        if (selected) addFiles(selected);
+      }
     } catch (e) {
       setError(String(e));
     }
   }
 
+  // Only pending items in this confirmation are copied. Successful items stay out of retries.
   async function deliver() {
-    if (busy || !pending.length || !folder) return;
+    if (busy || reviewing || !pending.length || !folder) return;
     setBusy(true);
     setError("");
     try {
@@ -85,7 +125,9 @@ export function VdiModal({
         setCurrent(path);
         let result: Outcome;
         try {
-          const dest = preview ? folder + "/" + basename(path) : await api.deliverToVdiDir(path, folder);
+          const dest = preview
+            ? folder + "/" + basename(path)
+            : await api.deliverToVdiDir(path, folder);
           result = { dest };
         } catch (e) {
           result = { error: String(e) };
@@ -105,131 +147,190 @@ export function VdiModal({
       role="dialog"
       aria-modal="true"
       aria-label="VDI 投递"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-3"
+      className="vdi-workspace"
+      onDragOver={(e) => {
+        if (preview) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (preview) addFiles(Array.from(e.dataTransfer.files, (file) => file.name));
+      }}
     >
-      <div className="vdi-panel w-full max-w-md max-h-full overflow-y-auto p-4 text-xs">
-        <div className="flex items-center gap-2">
-          <Send size={16} className="text-blue-700" />
-          <h2 className="text-sm font-semibold">VDI 投递</h2>
-          {!!files.length && <span className="text-slate-600">{files.length} 个文件</span>}
-          {!complete && !!files.length && (
+      <div className="vdi-panel">
+        <header data-tauri-drag-region>
+          <Send size={16} />
+          <h2>VDI 投递</h2>
+          <span>{preview ? "演示模式 · 仅模拟文件名" : "单向复制 · 保留本机原件"}</span>
+          {resize && (
             <button
-              className="ml-auto flex items-center gap-1 text-blue-800"
-              disabled={busy}
-              onClick={() => choose(false)}
+              title={narrow ? "展开双栏" : "切换到紧凑窗口"}
+              aria-label="调整投递窗口"
+              onClick={resize}
             >
-              <Plus size={14} />
-              添加文件
+              {narrow ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
             </button>
           )}
-          <button
-            className={files.length && !complete ? "p-1" : "ml-auto p-1"}
-            autoFocus
-            disabled={busy}
-            aria-label="关闭投递"
-            onClick={onClose}
-          >
-            <X size={16} />
+          <button autoFocus disabled={busy} aria-label="关闭投递" onClick={onClose}>
+            <X size={17} />
           </button>
-        </div>
-        <p className="text-slate-600 mt-1 mb-2">
-          {preview
-            ? "模拟投递 · 仅演示文件名，不读取或复制文件内容。"
-            : "可拖入多个文件。确认后单向复制到 IT 授权目录，保留原件。"}
-        </p>
-        {!files.length ? (
-          <button className="field flex items-center mb-2" onClick={() => choose(false)}>
-            <FileText size={17} />
-            <strong>选择本地文件</strong>
-            <span>可多选</span>
-          </button>
-        ) : (
-          <ul aria-label="投递文件" className="delivery-list mb-2">
-            {files.map((path) => {
-              const outcome = results.get(path);
-              const sent = outcome && "dest" in outcome;
-              const problem = outcome && "error" in outcome;
-              return (
-                <li key={path} className="flex gap-2 items-center">
-                  {sent ? (
-                    <CheckCircle2 size={15} className="text-green-700 shrink-0" />
-                  ) : problem ? (
-                    <AlertCircle size={15} className="text-rose-700 shrink-0" />
-                  ) : (
-                    <FileText size={15} className="text-blue-700 shrink-0" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium" title={path}>
-                      {basename(path)}
-                    </div>
-                    {(sent || path !== basename(path)) && (
-                      <div
-                        className="truncate text-[11px] text-slate-600 select-text"
-                        title={sent ? outcome.dest : path}
-                      >
-                        {sent ? outcome.dest : path}
-                      </div>
-                    )}
-                    {problem && (
-                      <div className="text-rose-700 break-all" role="alert">
-                        {outcome.error}
-                      </div>
-                    )}
-                  </div>
-                  {current === path ? (
-                    <span>复制中…</span>
-                  ) : (
-                    !sent && (
-                      <button
-                        disabled={busy}
-                        className="p-1"
-                        aria-label={"移除 " + basename(path)}
-                        onClick={() => {
-                          removeFile(path);
-                          setResults((prev) => {
-                            const next = new Map(prev);
-                            next.delete(path);
-                            return next;
-                          });
-                        }}
-                      >
-                        <X size={14} />
-                      </button>
-                    )
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {!complete && (
-          <button className="field flex items-center" disabled={busy} onClick={() => choose(true)}>
-            <FolderOpen size={17} />
-            <strong title={folder}>{folder || "设置 VDI 导入目录"}</strong>
-            <span>{folder ? "更换目录" : "选择目录"}</span>
-          </button>
-        )}
-        {!complete && alternatives.length > 0 && (
-          <details className="vdi-history">
-            <summary>最近目录 · {alternatives.length}</summary>
-            {alternatives.map((dir) => (
-              <button disabled={busy} key={dir} title={dir} onClick={(event) => {
-                setFolder(dir);
-                setError("");
-                event.currentTarget.closest("details")?.removeAttribute("open");
-              }}>
-                <FolderOpen size={14} /><span>{dir}</span>
+        </header>
+        <div className="vdi-panes">
+          <VdiBrowser
+            files={files}
+            target={target}
+            highlight={highlight}
+            add={addFiles}
+            report={setError}
+            pickFiles={() => void choose(false)}
+          />
+          <section ref={target} aria-label="VDI 导入目录" className="vdi-target" data-over={over}>
+            <div className="vdi-heading">
+              <strong>VDI 导入目录</strong>
+              {!!alternatives.length && (
+                <button
+                  title="最近目录"
+                  aria-label="最近目录"
+                  aria-expanded={history}
+                  disabled={busy}
+                  onClick={() => showHistory(!history)}
+                >
+                  <History size={15} />
+                </button>
+              )}
+              {folder && (
+                <button
+                  disabled={busy}
+                  aria-pressed={inbox}
+                  onClick={() => {
+                    showHistory(false);
+                    showInbox(!inbox);
+                  }}
+                >
+                  {inbox ? "返回清单" : "已有文件"}
+                </button>
+              )}
+            </div>
+            <div className="vdi-location">
+              <button
+                disabled={busy}
+                title={folder || "选择 IT 授权的 VDI 导入目录"}
+                onClick={() => choose(true)}
+              >
+                <FolderOpen size={16} />
+                <span className="truncate" dir="rtl">
+                  <bdi>{folder || "选择导入目录"}</bdi>
+                </span>
+                {folder && <small>更换</small>}
               </button>
-            ))}
-          </details>
-        )}
+            </div>
+            {history && (
+              <div className="vdi-recent vdi-scroll">
+                <strong>最近目录</strong>
+                {alternatives.map((dir) => (
+                  <button key={dir} onClick={() => changeFolder(dir)} title={dir}>
+                    <FolderOpen size={15} />
+                    <span>{dir}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {inbox && folder ? (
+              <Inbox key={folder} folder={folder} />
+            ) : !files.length ? (
+              <button className="vdi-empty" onClick={() => choose(false)}>
+                <FolderInput size={30} strokeWidth={1.6} />
+                <strong>拖到这里，加入清单</strong>
+                <span>也可以点击选择文件</span>
+              </button>
+            ) : (
+              <ul aria-label="投递文件" className="delivery-list vdi-scroll">
+                {files.map((path) => {
+                  const outcome = results.get(path);
+                  const sent = outcome && "dest" in outcome;
+                  const problem = outcome && "error" in outcome;
+                  return (
+                    <li key={path} className="flex gap-2 items-center">
+                      {sent ? (
+                        <CheckCircle2 size={15} className="text-green-700 shrink-0" />
+                      ) : problem ? (
+                        <AlertCircle size={15} className="text-rose-700 shrink-0" />
+                      ) : (
+                        <EntryIcon path={path} folder={false} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium" title={path}>
+                          {basename(path)}
+                        </div>
+                        {(sent || path !== basename(path)) && (
+                          <div
+                            className="truncate text-[11px] text-slate-600 select-text"
+                            title={sent ? outcome.dest : path}
+                          >
+                            {sent ? outcome.dest : path}
+                          </div>
+                        )}
+                        {problem && (
+                          <div className="text-rose-700 break-all" role="alert">
+                            {outcome.error}
+                          </div>
+                        )}
+                      </div>
+                      {current === path ? (
+                        <span>复制中…</span>
+                      ) : (
+                        !sent && (
+                          <button
+                            disabled={busy}
+                            className="p-1"
+                            aria-label={"移除 " + basename(path)}
+                            onClick={() => {
+                              removeFile(path);
+                              setResults((prev) => {
+                                const next = new Map(prev);
+                                next.delete(path);
+                                return next;
+                              });
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
+                        )
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {over && (
+              <div className="vdi-release">
+                <ArrowRight size={20} />
+                松开加入清单
+              </div>
+            )}
+          </section>
+        </div>
         {error && (
-          <p role="alert" className="text-rose-700 mt-2 break-all">
+          <p role="alert" className="vdi-error text-rose-700">
             {error}
           </p>
         )}
-        <div className="mt-3 flex items-center gap-2">
-          {complete ? (
+        <footer>
+          {reviewing ? (
+            <>
+              <span role="status">
+                {history ? "选择最近的导入目录" : "只读浏览 · 待投递 " + pending.length + " 个"}
+              </span>
+              <button
+                className="ml-auto"
+                onClick={() => {
+                  showHistory(false);
+                  showInbox(false);
+                }}
+              >
+                核对投递清单
+              </button>
+            </>
+          ) : complete ? (
             <>
               <strong role="status" className="text-blue-800">
                 {preview ? "演示完成" : "已复制到导入目录"}
@@ -255,7 +356,9 @@ export function VdiModal({
                   ? `已完成 ${done}/${files.length}${failed ? " · 失败 " + failed : ""}`
                   : folder && folder !== directory
                     ? "确认时记住此目录"
-                    : "重名自动改名"}
+                    : pending.length
+                      ? "待投递 " + pending.length + " 个 · 重名自动改名"
+                      : "可多选 · 拖到右侧"}
               </span>
               <button
                 disabled={busy || !folder || !pending.length}
@@ -265,7 +368,9 @@ export function VdiModal({
                 {busy
                   ? "投递中…"
                   : preview
-                    ? "模拟投递"
+                    ? pending.length
+                      ? "模拟投递 " + pending.length + " 个"
+                      : "模拟投递"
                     : failed && failed === pending.length
                       ? "重试失败项"
                       : pending.length > 1
@@ -274,7 +379,7 @@ export function VdiModal({
               </button>
             </>
           )}
-        </div>
+        </footer>
       </div>
     </div>
   );

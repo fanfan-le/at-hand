@@ -8,6 +8,7 @@ import {
   type ShotKeys,
   defaultKeys,
 } from "./keys";
+import { modifier } from "../launcher";
 import { isTauriEnv } from "../api";
 
 // Recording only changes the draft. Closing settings without saving leaves shortcuts intact.
@@ -36,7 +37,10 @@ export function KeySettings({
           恢复默认
         </button>
       </div>
-      <p>点击按键后输入新组合，按 Esc 取消录入。</p>
+      <p>点击按键后直接按 F1–F24 或组合键，Esc 取消录入。</p>
+      {[value.keys.capture, value.keys.quick].includes("F1") && (
+        <p>F1 已用于截图功能。查看详情请用 {modifier}Enter。</p>
+      )}
       {isTauriEnv() && (
         <label className="flex gap-2 my-2 items-center">
           <input

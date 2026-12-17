@@ -20,6 +20,7 @@ export function Island({
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
+  const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
   const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -69,6 +70,7 @@ export function Island({
     const copied = listen<NonNullable<typeof timing>>("ocr-copied", ({ payload }) =>
       setTiming(payload),
     );
+    const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
       if (payload.type !== "over") setDrag(payload.type === "enter");
@@ -76,6 +78,7 @@ export function Island({
     return () => {
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
+      hint.then((off) => off());
       greet.then((off) => off());
       unlisten.then((off) => off());
     };
@@ -117,7 +120,7 @@ export function Island({
         if (!e.detail || !moved.current) onOpen();
       }}
       title={`打开手边 · ${summon}，拖动调整位置，拖入文件可投递到 VDI`}
-      aria-label="打开手边"
+      aria-label={available ? "打开手边，有新版本 v" + available : "打开手边"}
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes("Files")) setDrag(true);
@@ -130,6 +133,7 @@ export function Island({
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
+      {available && !drag && !timing && <span className="island-update" aria-hidden="true">新</span>}
       {timing && !drag ? (
         <span
           className="copy-timing"

@@ -6,7 +6,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
 // Global capture is opt-in. Register a replacement before releasing the working shortcut.
 #[derive(Default)]
@@ -21,6 +21,43 @@ impl CaptureKey {
     }
 }
 
+// Keep unmodified letters and digits available for typing, including in other applications.
+fn valid_capture_key(key: &Shortcut) -> bool {
+    if key
+        .mods
+        .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+    {
+        return !(key.mods == Modifiers::ALT && key.key == Code::F4);
+    }
+    matches!(
+        key.key,
+        Code::F1
+            | Code::F2
+            | Code::F3
+            | Code::F4
+            | Code::F5
+            | Code::F6
+            | Code::F7
+            | Code::F8
+            | Code::F9
+            | Code::F10
+            | Code::F11
+            | Code::F12
+            | Code::F13
+            | Code::F14
+            | Code::F15
+            | Code::F16
+            | Code::F17
+            | Code::F18
+            | Code::F19
+            | Code::F20
+            | Code::F21
+            | Code::F22
+            | Code::F23
+            | Code::F24
+    )
+}
+
 // Treat both registrations as a unit so a failed replacement leaves the original pair active.
 #[tauri::command]
 pub fn bind_capture(window: WebviewWindow, keys: Vec<String>) -> Result<(), String> {
@@ -31,13 +68,8 @@ pub fn bind_capture(window: WebviewWindow, keys: Vec<String>) -> Result<(), Stri
         .iter()
         .map(|v| v.parse::<Shortcut>().map_err(err))
         .collect::<Result<Vec<_>, _>>()?;
-    if next.windows(2).any(|k| k[0] == k[1])
-        || next.iter().any(|v| {
-            !v.mods
-                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
-        })
-    {
-        return Err("请使用两个不同的组合键".into());
+    if next.windows(2).any(|k| k[0] == k[1]) || !next.iter().all(valid_capture_key) {
+        return Err("请使用两个不同的功能键或组合键".into());
     }
     let state = window.state::<CaptureKey>();
     let mut previous = state.0.lock().map_err(err)?;
@@ -430,6 +462,19 @@ fn freeze(_: PhysicalPosition<i32>, _: PhysicalSize<u32>, _: f64) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capture_function_keys_do_not_require_a_modifier() {
+        for n in 1..=24 {
+            assert!(valid_capture_key(&format!("F{n}").parse().unwrap()));
+        }
+        for value in ["Shift+F1", "Ctrl+Shift+1", "Super+F8"] {
+            assert!(valid_capture_key(&value.parse().unwrap()));
+        }
+        for value in ["P", "Shift+A", "1", "Alt+F4"] {
+            assert!(!valid_capture_key(&value.parse().unwrap()));
+        }
+    }
+
     #[test]
     fn pin_stays_within_monitor() {
         assert_eq!(pin_axis(-1920, 1920, 0.25, 0.5, 136.), (-1440, 960));

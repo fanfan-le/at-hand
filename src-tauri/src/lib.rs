@@ -8,6 +8,7 @@ mod layout;
 mod models;
 mod screenshot;
 mod shot_ocr;
+mod vdi;
 
 use commands::AppState;
 use db::Database;
@@ -77,6 +78,28 @@ fn toggle_window(app: &tauri::AppHandle) {
     }
 }
 
+// Only the updater in the main window can issue this fixed, version-specific notice.
+#[tauri::command]
+fn notify_update(window: tauri::WebviewWindow, version: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    if window.label() != "main"
+        || version.is_empty()
+        || version.len() > 48
+        || !version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+    {
+        return Err("无效的更新通知".into());
+    }
+    window
+        .notification()
+        .builder()
+        .title(format!("手边 v{version} 可更新"))
+        .body("打开手边查看更新内容，确认后即可升级。")
+        .show()
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let database = Database::open().expect("failed to initialize FlashFind local database");
@@ -100,8 +123,10 @@ pub fn run() {
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
+        .manage(vdi::Picks::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -248,6 +273,7 @@ pub fn run() {
             commands::get_stats,
             commands::get_default_watch_dirs,
             commands::copy_text,
+            notify_update,
             screenshot::bind_capture,
             screenshot::capture_region,
             screenshot::take_frame,
@@ -256,6 +282,8 @@ pub fn run() {
             screenshot::export_frame,
             commands::open_path,
             commands::reveal_in_folder,
+            vdi::pick_vdi_folder,
+            vdi::list_vdi_folder,
             commands::deliver_to_vdi_dir,
             commands::delete_clipboard_entry,
             commands::toggle_pin_clipboard,

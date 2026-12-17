@@ -8,6 +8,8 @@ import App from "./App";
 import { ShotHost } from "./shot/Editor";
 import "./index.css";
 import "../assets/material.css";
+import "./themes.css";
+import "./vdi.css";
 
 const label = isTauriEnv() ? getCurrentWindow().label : "preview";
 if (!isTauriEnv()) document.body.classList.add("browser-stage");

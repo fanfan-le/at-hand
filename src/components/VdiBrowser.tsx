@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import {
+  ArrowRight,
+  ArrowUp,
+  Check,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  FolderOpen,
+  History,
+  Plus,
+} from "lucide-react";
+import { api } from "../api";
+
+export const basename = (path: string) => path.split(/[\\/]/).pop() || path;
+type Entry = { path: string; folder: boolean };
+
+// Ignore a late directory response when the user changes folder or closes the pane.
+function useListing(root: string, path: string, target: boolean) {
+  const [limit, setLimit] = useState(100);
+  const [rows, setRows] = useState<Entry[]>([]);
+  const [message, setMessage] = useState("正在读取…");
+  useEffect(() => {
+    let alive = true;
+    setMessage("正在读取…");
+    setRows([]);
+    setLimit(100);
+    const request = root
+      ? api.listVdiFolder(root, path, target)
+      : api
+          .searchAll("", "files", "all", [])
+          .then(({ files }) => files.map(({ path }) => ({ path, folder: false })));
+    request
+      .then((items) => {
+        if (!alive) return;
+        setRows(items);
+        setMessage(items.length ? "" : root ? "文件夹为空" : "暂无最近文件，请选择本机文件夹");
+      })
+      .catch((error) => {
+        if (alive) setMessage(String(error));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [root, path, target]);
+  // Large download folders should not mount thousands of interactive rows on the first paint.
+  const more = limit < rows.length && (
+    <button className="vdi-add w-full" onClick={() => setLimit((count) => count + 100)}>
+      加载更多 · 还有 {rows.length - limit} 项
+    </button>
+  );
+  return { rows: rows.slice(0, limit), message, more };
+}
+
+// File colors remain stable across companion themes.
+export function EntryIcon({ path, folder }: Entry) {
+  if (folder) return <Folder size={17} fill="#ffdc89" color="#ae7113" />;
+  if (/\.(xlsx?|csv)$/i.test(path)) return <FileSpreadsheet size={17} color="#12835c" />;
+  if (/\.(png|webp|jpe?g|gif)$/i.test(path)) return <FileImage size={17} color="#8756ba" />;
+  return <FileText size={17} color={/\.pdf$/i.test(path) ? "#cb5350" : "#3576c5"} />;
+}
+
+// The inbox view is read-only, with no reverse transfer or child navigation.
+export function Inbox({
+  folder,
+}: {
+  /** Confirmed or explicitly chosen import path. */ folder: string;
+}) {
+  const { rows, message, more } = useListing(folder, folder, true);
+  return (
+    <div className="vdi-scroll" aria-label="目录已有文件">
+      {message && <p>{message}</p>}
+      {rows.map((row) => (
+        <div className="vdi-row" key={row.path} title={row.path}>
+          <EntryIcon {...row} />
+          <span className="truncate">{basename(row.path)}</span>
+        </div>
+      ))}
+      {more}
+    </div>
+  );
+}
+
+interface Props {
+  /** Current queue, including successful transfers. */
+  files: string[];
+  /** Destination hit area for internal pointer drags. */
+  target: RefObject<HTMLElement | null>;
+  /** Stage paths without copying. */
+  add: (paths: string[]) => void;
+  /** Highlight the target during a valid drag. */
+  highlight: (over: boolean) => void;
+  /** Use the system multi-file dialog. */
+  pickFiles: () => void;
+  /** Show picker errors next to confirmation. */
+  report: (error: string) => void;
+}
+
+export function VdiBrowser({ files, target, add, highlight, pickFiles, report }: Props) {
+  const [stack, setStack] = useState<string[]>([]);
+  const root = stack[0] || "";
+  const path = stack[stack.length - 1] || "";
+  const { rows, message, more } = useListing(root, path, false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const queued = new Set(files);
+  const chosen = selected.filter((item) => !queued.has(item));
+  const grip = useRef<{ id: number; x: number; y: number; paths: string[]; moved: boolean } | null>(
+    null,
+  );
+  const [drag, setDrag] = useState<{ x: number; y: number; count: number }>();
+  const pane = useRef<HTMLElement>(null);
+
+  // Never carry an invisible selection into another source directory.
+  function navigate(next: string[]) {
+    setStack(next);
+    setSelected([]);
+    report("");
+  }
+  // A cancelled system dialog preserves the source and its current selection.
+  async function choose() {
+    try {
+      const folder = await api.pickVdiFolder(false);
+      if (folder) navigate([folder]);
+    } catch (e) {
+      report(String(e));
+    }
+  }
+  function stage(paths: string[]) {
+    add(paths);
+    setSelected([]);
+  }
+  // Only dropping inside the destination pane can change the queue.
+  function over(e: PointerEvent) {
+    const box = target.current?.getBoundingClientRect();
+    return (
+      !!box &&
+      e.clientX >= box.left &&
+      e.clientX < box.right &&
+      e.clientY >= box.top &&
+      e.clientY < box.bottom
+    );
+  }
+  function end() {
+    grip.current = null;
+    setDrag(undefined);
+    highlight(false);
+  }
+  // Pointer capture avoids conflicting with Tauri's native Finder/Explorer drop handler.
+  function move(e: PointerEvent) {
+    const current = grip.current;
+    if (!current || e.pointerId !== current.id || !pane.current) return;
+    if (!current.moved && Math.hypot(e.clientX - current.x, e.clientY - current.y) < 5) return;
+    current.moved = true;
+    const box = pane.current.getBoundingClientRect();
+    setDrag({ x: e.clientX - box.left, y: e.clientY - box.top, count: current.paths.length });
+    highlight(over(e));
+  }
+  // Preserve a regular click until a drag passes the movement threshold.
+  function finish(e: PointerEvent) {
+    const current = grip.current;
+    if (!current || e.pointerId !== current.id) return;
+    if (current.moved && over(e)) stage(current.paths);
+    end();
+  }
+  const suppressClick = useRef(false);
+  return (
+    <section ref={pane} aria-label="本机文件" className="vdi-source">
+      <div className="vdi-heading">
+        <strong>本机文件</strong>
+        {root && (
+          <button title="返回最近文件" aria-label="返回最近文件" onClick={() => navigate([])}>
+            <History size={15} />
+          </button>
+        )}
+        <button onClick={pickFiles} aria-label="添加文件" title="选择一个或多个文件">
+          <Plus size={16} />
+          添加文件
+        </button>
+      </div>
+      <div className="vdi-location">
+        {stack.length > 1 && (
+          <button aria-label="上一级" onClick={() => navigate(stack.slice(0, -1))}>
+            <ArrowUp size={15} />
+          </button>
+        )}
+        <button title={path || "选择本机文件夹"} onClick={choose} aria-label="选择本机文件夹">
+          <FolderOpen size={16} />
+          <span className="truncate">{path ? basename(path) : "最近文件"}</span>
+          <small>{path ? "更换" : "选文件夹"}</small>
+        </button>
+      </div>
+      <div key={path} className="vdi-scroll">
+        {message && <p>{message}</p>}
+        {rows.map((row) => {
+          const active = chosen.includes(row.path);
+          const added = queued.has(row.path);
+          const paths = active ? chosen : [row.path];
+          return (
+            <button
+              className="vdi-row"
+              key={row.path}
+              disabled={added}
+              aria-pressed={row.folder ? undefined : active}
+              title={row.path}
+              onPointerDown={(e) => {
+                if (row.folder || e.button !== 0 || !e.isPrimary) return;
+                suppressClick.current = false;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                grip.current = { id: e.pointerId, x: e.clientX, y: e.clientY, paths, moved: false };
+              }}
+              onPointerMove={move}
+              onPointerUp={(e) => {
+                suppressClick.current = !!grip.current?.moved;
+                finish(e);
+              }}
+              onLostPointerCapture={end}
+              onPointerCancel={end}
+              onClick={(e) => {
+                if (e.detail && suppressClick.current) return;
+                if (row.folder) navigate([...stack, row.path]);
+                else if (e.detail === 2) stage(paths);
+                else
+                  setSelected(
+                    active ? chosen.filter((item) => item !== row.path) : [...chosen, row.path],
+                  );
+              }}
+            >
+              <EntryIcon {...row} />
+              <span className="truncate">{basename(row.path)}</span>
+              {added ? (
+                <small>已添加</small>
+              ) : active ? (
+                <Check size={15} />
+              ) : row.folder ? (
+                <ArrowRight size={14} />
+              ) : null}
+            </button>
+          );
+        })}
+        {more}
+      </div>
+      {chosen.length > 0 && (
+        <button className="vdi-add" onClick={() => stage(chosen)}>
+          添加选中的 {chosen.length} 个文件 <ArrowRight size={14} />
+        </button>
+      )}
+      {drag && (
+        <div className="vdi-ghost" style={{ left: drag.x, top: drag.y }}>
+          {drag.count} 个文件
+        </div>
+      )}
+    </section>
+  );
+}

@@ -57,24 +57,29 @@ export function labelKey(key: string) {
   return key.replace("Super", isMac ? "⌘" : "Win").replace("Alt", isMac ? "⌥" : "Alt");
 }
 
+// Standalone function keys never type into the search field. Shift+F keys are safe too.
+const functionKey = /^F([1-9]|1\d|2[0-4])$/;
+
 // Use physical key codes so Shift+1 is recorded as 1 instead of an exclamation mark.
 export function chord(e: KeyboardEvent) {
-  if (!/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2]))$/.test(e.code)) return "";
+  const code = functionKey.test(e.key) ? e.key : e.code;
+  if (!/^(Key[A-Z]|Digit[0-9])$/.test(code) && !functionKey.test(code)) return "";
   return [
     e.ctrlKey && "Ctrl",
     e.metaKey && "Super",
     e.altKey && "Alt",
     e.shiftKey && "Shift",
-    e.code.replace(/^(Key|Digit)/, ""),
+    code.replace(/^(Key|Digit)/, ""),
   ]
     .filter(Boolean)
     .join("+");
 }
 
 export function validateKey(settings: ShotKeys, action: Action, key: string) {
-  if (!key) return "请按字母、数字或 F1–F12，可搭配修饰键。";
+  if (!key) return "请按字母、数字或 F1–F24，可搭配修饰键。";
   if (action === "capture" || action === "quick") {
-    if (!/^(Ctrl|Super|Alt)\+/.test(key)) return "截图和框选识字需搭配 Ctrl、Alt 或 Command。";
+    if (!functionKey.test(key.replace(/^Shift\+/, "")) && !/^(Ctrl|Super|Alt)\+/.test(key))
+      return "可直接按 F1–F24，字母和数字需搭配 Ctrl、Alt 或 Command。";
     if (
       ["1", "2", "3", "4", "5", "D", "K", "N", "C", "V", "X", "A", "Z", "S", "W", "Q", "R", "T"].some(
         (k) => mod + k === key,

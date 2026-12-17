@@ -17,6 +17,12 @@ pub enum Shape {
     Bot,
     Duck,
     Astro,
+    Whale,
+    Jelly,
+    Ghost,
+    Frog,
+    Mushroom,
+    Shiba,
 }
 
 impl Shape {
@@ -29,6 +35,12 @@ impl Shape {
             | Self::Dino
             | Self::Bot
             | Self::Duck
+            | Self::Whale
+            | Self::Jelly
+            | Self::Ghost
+            | Self::Frog
+            | Self::Mushroom
+            | Self::Shiba
             | Self::Astro => (88., 86.),
             Self::Pill => (84., 82.),
             Self::Tab => (80., 78.),
@@ -327,7 +339,8 @@ mod tests {
     #[test]
     fn every_companion_round_trips() {
         for name in [
-            "ball", "pill", "tab", "panda", "fox", "dino", "bot", "duck", "astro",
+            "ball", "pill", "tab", "panda", "fox", "dino", "bot", "duck", "astro", "whale",
+            "jelly", "ghost", "frog", "mushroom", "shiba",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);

@@ -1,3 +1,9 @@
+import whale from "./whale.svg";
+import jelly from "./jelly.svg";
+import ghost from "./ghost.svg";
+import frog from "./frog.svg";
+import mushroom from "./mushroom.svg";
+import shiba from "./shiba.svg";
 import panda from "./panda.svg";
 import fox from "./fox.svg";
 import dino from "./dino.svg";
@@ -19,6 +25,12 @@ export const dockShapes = {
   bot: { name: "蓝莓机甲", icon: bot, fur: "#a6d7ff", ink: "#26396c" },
   duck: { name: "柠檬鸭", icon: duck, fur: "#ffe066", ink: "#854827" },
   astro: { name: "小宇航员", icon: astro, fur: "#fcfaf8", ink: "#414263" },
+  whale: { name: "海盐鲸", icon: whale, fur: "#8dddf8", ink: "#215173" },
+  jelly: { name: "樱花水母", icon: jelly, fur: "#ffb6da", ink: "#713e76" },
+  ghost: { name: "月光幽灵", icon: ghost, fur: "#efeaff", ink: "#514577" },
+  frog: { name: "青柠蛙", icon: frog, fur: "#a0df77", ink: "#376642" },
+  mushroom: { name: "莓果菇", icon: mushroom, fur: "#fff2ce", ink: "#713a38" },
+  shiba: { name: "橘子柴", icon: shiba, fur: "#ffbc6c", ink: "#723e2f" },
 };
 
 // The pivot is the shoulder. Only the front paw waves, leaving the hit target still.
@@ -42,6 +54,10 @@ export function Greeter({
           />
           {shape === "bot" || shape === "astro" ? (
             <path d="M12 61L16 65L21 57" stroke="#4679c4" strokeLinecap="round" strokeWidth="3" />
+          ) : shape === "ghost" || shape === "jelly" ? (
+            <path d="M16 54L18 59L23 61L18 63L16 68L14 63L9 61L14 59Z" fill="#fff3a6" stroke={pet.ink} strokeWidth="1.4" />
+          ) : shape === "whale" || shape === "frog" || shape === "mushroom" ? (
+            <path d="M12 58Q12 53 18 54" stroke="white" strokeLinecap="round" strokeWidth="3" />
           ) : shape === "duck" ? (
             <path
               d="M12 58L17 65M18 56L22 63"

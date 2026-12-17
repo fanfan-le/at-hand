@@ -31,6 +31,8 @@ interface Props {
   settings: AppSettings;
   stats: IndexStats | null;
   updateState: UpdateState;
+  /** Jump to the update section when opened via a notification or the tray. */
+  focusUpdate: boolean;
   onClose: () => void;
   onSaveSettings: (s: AppSettings) => Promise<void>;
   onCheckUpdate: () => Promise<void>;
@@ -47,6 +49,7 @@ export const SettingsModal: React.FC<Props> = ({
   settings,
   stats,
   updateState,
+  focusUpdate,
   onClose,
   onSaveSettings,
   onCheckUpdate,
@@ -54,6 +57,10 @@ export const SettingsModal: React.FC<Props> = ({
   onNotify,
   onImported,
 }) => {
+  const updateCard = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (focusUpdate) updateCard.current?.scrollIntoView({ block: "start" });
+  }, [focusUpdate, updateState.version, updateState.checking]);
   const [keys, changeKeys] = useState(shotKeys);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(shortcutError);
@@ -134,7 +141,7 @@ export const SettingsModal: React.FC<Props> = ({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="偏好设置" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4">
+    <div role="dialog" aria-modal="true" aria-label="偏好设置" data-companion={floating.shape} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4">
       <div className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60 shrink-0">
           <div className="flex items-center gap-2">
@@ -153,12 +160,12 @@ export const SettingsModal: React.FC<Props> = ({
 
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
           <section className="dock-options">
-            <div><strong>悬浮入口</strong><button onClick={() => setFloating(defaultDock)}>恢复默认</button></div>
+            <div><strong>悬浮入口 · {dockShapes[floating.shape].name}</strong><button onClick={() => setFloating(defaultDock)}>恢复默认</button></div>
             <div role="group" aria-label="悬浮形状">
               {(Object.keys(dockShapes) as Dock["shape"][]).map(shape => (
-                <button key={shape} aria-pressed={floating.shape === shape}
+                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
                   onClick={() => setFloating({ ...floating, shape })}>
-                  <Greeter shape={shape} />{dockShapes[shape].name}
+                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
                 </button>
               ))}
             </div>
@@ -341,14 +348,15 @@ export const SettingsModal: React.FC<Props> = ({
           </div>
 
           {/* Software Auto-Update */}
-          <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2">
+          <div ref={updateCard} className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="min-w-0 break-all">
                 <div className="font-semibold text-slate-950 flex items-center gap-2">
                   <CloudDownload className="w-4 h-4 text-blue-700" />
-                  <span>软件推送更新（GitHub Releases 签名校验）</span>
+                  <span>软件更新</span>
                 </div>
                 <div className="text-slate-600 mt-0.5">
+                  启动及每 6 小时自动检查，确认后才安装。<br />
                   当前版本：v{version} · 数据库：{stats?.dbPath ?? "-"}
                 </div>
               </div>
@@ -356,7 +364,7 @@ export const SettingsModal: React.FC<Props> = ({
                 {updateState.available ? (
                   <button
                     onClick={onInstallUpdate}
-                    disabled={updateState.downloading}
+                    disabled={updateState.downloading || updateState.checking}
                     className="px-3 py-1.5 rounded-lg primary-glass disabled:opacity-50"
                   >
                     {updateState.downloading

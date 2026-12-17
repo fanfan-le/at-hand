@@ -1,0 +1,111 @@
+/* Keep the theme scoped to the launcher and its settings draft. Screenshots retain their real colors. */
+[data-companion="ball"] { --accent: #94522c; --tint-base: #ffe1c2; }
+[data-companion="pill"] { --accent: #ab3c68; --tint-base: #ffdaea; }
+[data-companion="tab"] { --accent: #4e4da4; --tint-base: #d6d9ff; }
+[data-companion="panda"] { --accent: #33465a; --tint-base: #d8e4e7; }
+[data-companion="fox"] { --accent: #b0411e; --tint-base: #ffceb9; }
+[data-companion="dino"] { --accent: #00745b; --tint-base: #b9f5db; }
+[data-companion="bot"] { --accent: #205bb4; --tint-base: #c5e2ff; }
+[data-companion="duck"] { --accent: #855906; --tint-base: #ffeb9f; }
+[data-companion="astro"] { --accent: #5a4399; --tint-base: #e0ceff; }
+[data-companion="whale"] { --accent: #087394; --tint-base: #c3f3ff; }
+[data-companion="jelly"] { --accent: #a02a77; --tint-base: #ffcfed; }
+[data-companion="ghost"] { --accent: #7251ad; --tint-base: #e4d7ff; }
+[data-companion="frog"] { --accent: #367420; --tint-base: #d7f5b1; }
+[data-companion="mushroom"] { --accent: #ad3546; --tint-base: #ffdad5; }
+[data-companion="shiba"] { --accent: #ac510e; --tint-base: #ffe1ad; }
+[data-companion] {
+  --focus: var(--accent);
+  --wash: color-mix(in srgb, var(--tint-base) 66%, white);
+  --paper: color-mix(in srgb, var(--tint-base) 23%, white);
+  --edge: color-mix(in srgb, var(--accent) 44%, white);
+  --line: color-mix(in srgb, var(--accent) 16%, #fafafa);
+  accent-color: var(--accent);
+}
+.frame .launcher {
+  background: radial-gradient(ellipse 70% 135px at 0 0, var(--wash), transparent), var(--paper);
+  border-color: var(--line);
+}
+.brand .greeter { width: 38px; height: 38px; }
+.launcher .glass-search { background: white; border-color: var(--line); }
+.launcher .glass-search:focus-within { border-color: var(--edge); box-shadow: 0 0 0 3px var(--wash); }
+.launcher .glass-search input { caret-color: var(--accent); }
+.frame .launcher nav [aria-pressed=true], .tools :is(.dock-close, .add),
+.dock-options [role=group] [aria-pressed=true], .shot-keys .key-list button:is(:hover,[aria-pressed=true]) {
+  background: var(--wash);
+  color: var(--accent);
+}
+.tools .dock-close:hover, .tools .add:hover { background: var(--tint-base); }
+.frame .result:hover, .frame .detail, .launcher footer, .frame [role=dialog] > div {
+  background: var(--paper);
+}
+.frame .result[aria-selected=true] {
+  color: var(--ink);
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.frame .result[aria-selected=true] .type-icon, .frame .result .row-action:hover {
+  background: var(--accent);
+  color: white;
+  box-shadow: none;
+}
+.frame .primary-glass {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 90%, white), var(--accent) 70%);
+  box-shadow: inset 0 1px 1px #ffffff8c, 0 2px 5px var(--line);
+}
+.frame [role=dialog] :is(.text-blue-700,.text-blue-800,.dock-options > div:first-child strong) { color: var(--accent); }
+.frame [role=dialog] :is(.bg-blue-50,.bg-blue-100) { background: var(--wash); border-color: var(--line); }
+.dock-options [aria-label="悬浮形状"] {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+}
+.dock-options [aria-label="悬浮形状"] button {
+  height: 72px;
+  background: var(--paper);
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.dock-options .greeter { width: 44px; height: 42px; }
+.dock-options [role=group] button:hover { background: var(--wash); color: var(--accent); }
+.dock-options [role=group] button[aria-pressed=true] {
+  background: var(--wash);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  margin: 0 12px 6px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: var(--wash);
+}
+.update-banner button:first-of-type { margin-left: auto; text-decoration: underline; }
+.update-banner button { padding: 3px; }
+.island { position: relative; }
+.island-update {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+  font: 700 11px/18px system-ui;
+  width: 20px;
+  border-radius: 20px;
+  border: 1px solid white;
+  background: #c63150;
+  color: white;
+  box-shadow: 0 2px 6px #41315233;
+}
+.island[data-side=top] .island-update { top: auto; bottom: 24px; }
+.island[data-side=bottom] .island-update { top: 26px; }
+@media (prefers-contrast: more) {
+  [data-companion] { --line: #6b7280; --paper: white; --accent: #003d90; }
+  .frame .result[aria-selected=true] { outline: 2px solid var(--accent); outline-offset: -2px; }
+}

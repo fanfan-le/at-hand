@@ -28,8 +28,7 @@ import { Island } from "./components/Island";
 import { VdiModal } from "./components/VdiModal";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { useUpdates } from "./useUpdates";
 import { withVdiHistory, api, isTauriEnv } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -42,10 +41,9 @@ import type {
   SearchResponse,
   SearchScope,
   UnifiedResult,
-  UpdateState,
 } from "./types";
 
-import logo from "../assets/icon.svg";
+import { Greeter } from "../assets/Greeter";
 import { ResultList } from "./components/ResultList";
 import {
   arrangeResults,
@@ -151,12 +149,6 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
-  const [updateState, setUpdateState] = useState<UpdateState>({
-    checking: false,
-    available: false,
-  });
-
-  const pendingUpdateRef = useRef<Update | null>(null);
   const launcher = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -166,6 +158,21 @@ export function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 2400);
   }, []);
+
+  const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);
+  const [focusUpdate, setFocusUpdate] = useState(false);
+
+  // The tray and banner jump directly to the upgrade control, including in compact windows.
+  const vdiOpen = vdi !== null;
+  const openUpdates = useCallback(() => {
+    // A tray action must not unmount the active queue and lose successful transfer results.
+    if (vdiOpen) {
+      notify("正在检查更新，关闭投递窗口后可查看结果");
+      return;
+    }
+    setFocusUpdate(true);
+    setShowSettings(true);
+  }, [vdiOpen, notify]);
 
   function closeDetail() {
     setDetail(false);
@@ -246,75 +253,12 @@ export function App() {
     }
   }, []);
 
-  const handleCheckUpdate = useCallback(
-    async (silent = false) => {
-      if (!isTauriEnv()) {
-        if (!silent) notify("当前为浏览器预览模式，请在桌面端检查更新");
-        return;
-      }
-      setUpdateState({ checking: true, available: false });
-      try {
-        const update = await check();
-        if (update?.available) {
-          pendingUpdateRef.current = update;
-          setUpdateState({
-            checking: false,
-            available: true,
-            version: update.version,
-            body: update.body ?? "发现新版本，建议更新以获取最新功能与修复。",
-          });
-          notify(`发现新版本 v${update.version}，可前往设置一键更新！`);
-        } else {
-          setUpdateState({ checking: false, available: false, upToDate: !silent });
-          if (!silent) notify("当前已是最新版本");
-        }
-      } catch (err) {
-        setUpdateState({
-          checking: false,
-          available: false,
-          error: silent ? undefined : `检查更新暂不可用（离线或尚未发布 Release）：${String(err)}`,
-        });
-      }
-    },
-    [notify],
-  );
-
-  const handleInstallUpdate = useCallback(async () => {
-    const update = pendingUpdateRef.current;
-    if (!update) return;
-    setUpdateState((prev) => ({ ...prev, downloading: true, progress: 0 }));
-    try {
-      let downloaded = 0;
-      let total = 1;
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started") {
-          total = event.data.contentLength ?? 1;
-        } else if (event.event === "Progress") {
-          downloaded += event.data.chunkLength;
-          setUpdateState((prev) => ({
-            ...prev,
-            progress: Math.min(100, Math.round((downloaded / total) * 100)),
-          }));
-        }
-      });
-      await relaunch();
-    } catch (err) {
-      setUpdateState((prev) => ({
-        ...prev,
-        downloading: false,
-        error: `更新安装失败：${String(err)}`,
-      }));
-    }
-  }, []);
-
   useEffect(() => {
     api
       .getSettings()
       .then(setSettings)
       .catch(() => {});
-    const timer = setTimeout(() => handleCheckUpdate(true), 3500);
-    return () => clearTimeout(timer);
-  }, [handleCheckUpdate]);
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -352,14 +296,14 @@ export function App() {
     const focus = listen("flashfind:focus", () => setActive(true));
     const rest = listen("flashfind:rest", () => setActive(false));
     const update = listen("flashfind:check-update", () => {
-      setShowSettings(true);
-      handleCheckUpdate(false);
+      openUpdates();
+      void handleCheckUpdate(false);
     });
     getCurrentWindow().isVisible().then(setActive);
     return () => {
       for (const event of [focus, rest, update]) event.then((off) => off());
     };
-  }, [handleCheckUpdate]);
+  }, [handleCheckUpdate, openUpdates]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -590,6 +534,7 @@ export function App() {
         if (e.key === "Escape") {
           setEditingQuick(undefined);
           setShowSettings(false);
+          setFocusUpdate(false);
         }
         return;
       }
@@ -721,11 +666,11 @@ export function App() {
   return (
     <>
       {!active && !isTauriEnv() && <Island onFiles={addFiles} onOpen={() => setActive(true)} />}
-      <div hidden={!active} className="frame" data-wide={wide}>
+      <div hidden={!active} className="frame" data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={detail && narrow}>
           <header data-tauri-drag-region>
             <div className="brand" data-tauri-drag-region title="拖动窗口">
-              <img src={logo} alt="手边" draggable={false} />
+              <Greeter shape={dock.shape} />
             </div>
             <div className="searchbar glass-search">
               <Search size={18} aria-hidden="true" />
@@ -788,7 +733,7 @@ export function App() {
                 <span>新增</span>
               </button>
               {updateState.available && (
-                <button onClick={() => setShowSettings(true)} title="有可用更新">
+                <button onClick={openUpdates} title="有可用更新" aria-label="查看更新">
                   <CloudDownload size={16} />
                 </button>
               )}
@@ -813,6 +758,16 @@ export function App() {
               </button>
             </div>
           </header>
+          {banner && !updateState.downloading && (
+            <div className="update-banner" role="status">
+              <CloudDownload size={16} />
+              <strong>手边 v{banner} 可更新</strong>
+              <button onClick={openUpdates}>查看更新内容</button>
+              <button aria-label="稍后提醒" title="本次运行不再提醒此版本" onClick={() => dismiss(banner)}>
+                <X size={15} />
+              </button>
+            </div>
+          )}
           <nav aria-label="搜索范围">
             {scopes.map(([key, label], i) => (
               <button
@@ -1237,6 +1192,8 @@ export function App() {
         {vdi !== null && !showSettings && editingQuick === undefined && (
           <VdiModal
             files={vdi}
+            narrow={narrow}
+            resize={isTauriEnv() || !smallScreen ? resize : undefined}
             addFiles={addFiles}
             clearFiles={() => setVdi([])}
             removeFile={(path) => setVdi((prev) => prev?.filter((p) => p !== path) ?? null)}
@@ -1264,7 +1221,8 @@ export function App() {
             settings={settings}
             stats={stats}
             updateState={updateState}
-            onClose={() => setShowSettings(false)}
+            focusUpdate={focusUpdate}
+            onClose={() => { setShowSettings(false); setFocusUpdate(false); }}
             onSaveSettings={async (s) => {
               const next = withVdiHistory(s, settings.vdiDropDir);
               await api.saveSettings(next);

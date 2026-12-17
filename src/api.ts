@@ -292,6 +292,23 @@ export const api = {
     return invoke("reveal_in_folder", { path });
   },
 
+  async pickVdiFolder(target: boolean): Promise<string | null> {
+    if (!isTauriEnv()) return target ? "/示例/VDI-Inbox" : "/示例/文档";
+    return invoke("pick_vdi_folder", { target });
+  },
+
+  // The demo displays names only. Native folder access is checked against the picker or VDI history.
+  async listVdiFolder(root: string, path: string, target: boolean): Promise<{ path: string; folder: boolean }[]> {
+    if (isTauriEnv()) return invoke("list_vdi_folder", { root, path, target });
+    if (target) return [{ path: path + "/上周简报.pdf", folder: false }];
+    if (path === root) return [
+      { path: path + "/春季展览", folder: true },
+      { path: path + "/项目说明.pdf", folder: false },
+      { path: path + "/需求清单.xlsx", folder: false },
+    ];
+    return mockFiles.map(({ path }) => ({ path, folder: false }));
+  },
+
   async deliverToVdiDir(sourcePath: string, expectedDir: string): Promise<string> {
     if (!isTauriEnv()) return sourcePath;
     return invoke<string>("deliver_to_vdi_dir", { sourcePath, expectedDir });
