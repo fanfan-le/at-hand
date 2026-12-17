@@ -191,7 +191,7 @@ export function App() {
     setToast(msg);
     setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 2400);
+    }, msg.length > 36 ? 6000 : 2400);
   }, []);
 
   const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);

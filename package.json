@@ -1,16 +1,16 @@
 {
   "name": "flashfind",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "手边 · At Hand — Rust 驱动的跨平台桌面搜索、区域截图与 VDI 文件投递",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build",
+    "tauri:build": "node scripts/tauri.mjs build",
     "website:dev": "npm --prefix website run dev",
     "website:build": "npm --prefix website run build"
   },

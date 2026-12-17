@@ -2,6 +2,13 @@
 #include <string.h>
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+// Check screen recording access; only trigger the macOS permission prompt when requested.
+bool shot_screen_access(bool request) {
+    if (CGPreflightScreenCaptureAccess()) return true;
+    return request ? CGRequestScreenCaptureAccess() : false;
+}
 
 // Only the frontmost selection is requested. Do not read an entire field or prompt for access.
 char *desk_selected_text(void) {

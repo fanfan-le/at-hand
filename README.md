@@ -28,15 +28,17 @@
 </div>
 
 > [!NOTE]
-> [v0.1.9](https://github.com/fanfan-le/at-hand/releases/tag/v0.1.9) 选中文字后按 Ctrl + Shift + 6 快速处理，截图标注后点「加入报告」整理成工单配图。新增灵宠待机动作，改进桌面文件拖入 VDI 的体验。已安装的用户可打开「偏好设置 → 检查更新」。
+> [v0.1.10](https://github.com/fanfan-le/at-hand/releases/tag/v0.1.10) 修复 macOS APFS 安装盘拖放安装与打包校验，接入可选 Apple 签名公证流程，并改进 macOS 截屏权限预检与更新后重授指引。已安装的用户可打开「偏好设置 → 检查更新」。
 
 <a id="start"></a>
 
 ## 第一次使用
 
-1. 从[官网](https://fanfan-le.github.io/at-hand/#downloads)或 [GitHub Releases](https://github.com/fanfan-le/at-hand/releases/latest) 选择你的系统和处理器。macOS 版尚未经过 Apple 公证。从「闪找 FlashFind」升级前请先退出旧版，应用标识和数据库目录保持不变。
+1. 从[官网](https://fanfan-le.github.io/at-hand/#downloads)或 [GitHub Releases](https://github.com/fanfan-le/at-hand/releases/latest) 选择你的系统和处理器。macOS 版是否经过 Apple 公证请以各版本发布说明为准。从「闪找 FlashFind」升级前请先退出旧版，应用标识和数据库目录保持不变。
 2. 按 **Option + Space**（macOS）或 **Alt + Space**（Windows）唤起手边。在偏好设置中选择文件夹，按需开启图片文字识别和剪贴板记录。
 3. 输入文件名、正文片段或拼音首字母。按 ↑ ↓ 切换结果，回车打开文件或复制内容。也可以先在[官网试一试](https://fanfan-le.github.io/at-hand/#demo)。
+
+**macOS 安装**　打开 DMG，把「手边 At Hand」拖到 Applications。拖不动时可在访达选中应用，依次按 `⌘C`、`⇧⌘A`、`⌘V`。完成后推出安装盘，从「应用程序」打开。若系统无法验证开发者，请先核对发布来源和文件校验值。参阅 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)。若报告恶意软件、文件损坏或校验不符，请停止安装。
 
 **Windows 下载和启动**　可在文件属性的「数字签名」中检查发布者，并在官网核对 EXE 的 SHA-256。浏览器提示「不常下载」时，请先核对来源和校验值。若提示恶意文件或哈希不符，请停止安装。若启动后没有主窗口，请点击悬浮伙伴或按 Alt + Space。出现异常时请记录 Windows 版本、系统架构和错误提示，反馈前遮盖个人路径。
 
@@ -61,7 +63,7 @@
 
 **问题报告**　「复制图文」将说明和截图合成一张 PNG，可粘贴到支持图片的工单编辑器。「只复制文字」包含图注，适用于纯文本表单。草稿只在本次运行中保留，退出前可保存 PNG。每份最多 8 张，单张最大 12 MB，合计最多 36 MB。请先遮挡敏感信息再加入报告。
 
-Windows 从当前显示器读取画面。macOS 需要屏幕录制权限，截屏时使用私有临时目录，读取后清理。钉图仅保留在本次运行中，重要图片请另存。图片不会写进手边的文字剪贴板历史。
+Windows 从当前显示器读取画面。macOS 需要「系统设置 → 隐私与安全性 → 录屏与系统录音」权限，截屏时使用私有临时目录，读取后清理；未公证的临时签名版本在覆盖更新后，若开关已开启仍无法截屏，请先选中「手边 At Hand」点下方「-」移除旧条目，再点「+」重新添加并退出重开。钉图仅保留在本次运行中，重要图片请另存。图片不会写进手边的文字剪贴板历史。
 
 <a id="dock"></a>
 
@@ -219,6 +221,12 @@ npm --prefix website ci
 npm run website:dev
 npm run website:build
 ```
+
+### macOS 安装盘与签名
+
+本机运行 `npm run tauri:build`，与发布工作流共用 `scripts/tauri.mjs`。只验证本地打包、没有更新签名私钥时，可运行 `npm run tauri:build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'`。Tauri 先生成应用，再由 `scripts/package-dmg.sh` 在干净的 APFS 安装盘中放入应用和指向 `/Applications` 的链接。使用访达默认布局。脚本以只读方式重新挂载，检查链接、签名和文件内容。手动验收时从安装盘拖到 Applications，再从「应用程序」启动。
+
+若要签名及公证正式版，在仓库 Actions Secrets 中配置 `APPLE_CERTIFICATE`（含私钥的 Developer ID Application 证书 .p12 的 Base64）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`（App 专用密码）及 `APPLE_TEAM_ID`。参阅 [Tauri macOS 签名文档](https://v2.tauri.app/distribute/sign/macos/)。五项都未配置时保留临时签名并在发布说明中标注。部分配置、签名或公证校验失败均会中止发布。Tauri 签署应用和更新包，安装盘另行签名、公证并附加公证票据。
 
 ### 发布新版本（自动打包双端 + 推送客户端更新 + 同步官网直链）
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 中的 `version`（例如改为 `0.2.0`）；

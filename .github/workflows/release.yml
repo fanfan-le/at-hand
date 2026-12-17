@@ -31,6 +31,7 @@ jobs:
         id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
@@ -43,16 +44,19 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
+          MAC_NOTE="macOS 版尚未经过 Apple 公证。"
+          if [[ "$MAC_SIGNED" == true ]]; then
+            MAC_NOTE="macOS 版已使用 Developer ID 签名并通过 Apple 公证。"
+          fi
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
-          - 划词处理。选中文字后按 Ctrl + Shift + 6，可复制纯文本、提取链接和转换格式。翻译和网页搜索需确认后才会在浏览器打开。macOS 需要辅助功能权限，不支持划词的应用可直接粘贴。
-          - 截图生成问题报告。标注后点「加入报告」，最多可整理 8 张图，调整顺序、补充图注和复现步骤。支持复制图文、单独复制文字或保存 PNG。草稿在退出应用后清除。
-          - 桌面文件可直接拖入 VDI。拖动期间面板保持可见，松开加入清单，确认后才投递。
-          - 灵宠待机时会探头、漂浮或打盹，并遵循系统的减少动态效果设置。
-          - 启动时及之后每小时自动检查更新，安装前仍需确认。
+          - 修复 macOS 安装盘图标无法拖入 Applications 的问题：改用干净的 APFS 磁盘映像与访达默认布局，并在打包后自动做只读挂载、签名与逐文件校验。
+          - 新增 macOS 可选 Developer ID Application 签名与 Apple 公证流程（发布说明自动标注签名状态）。
+          - 改进 macOS 截屏权限检测：截图前先做系统录屏权限预检并在首次缺权限时触发授权提示，避免出现空白全屏遮罩；覆盖更新临时签名版本后若开关已开启仍无法截屏，提示先点「-」移除旧条目再点「+」重新添加并重启。
+          - 延续 v0.1.9 的划词处理（Ctrl + Shift + 6）、截图问题报告、桌面文件直拖 VDI 与自动检查更新。
 
-          Windows 用户可在官网核对 EXE 的 SHA-256。macOS 版尚未经过 Apple 公证。
+          Windows 用户可在官网核对 EXE 的 SHA-256。${MAC_NOTE}
 
           [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
@@ -154,13 +158,54 @@ jobs:
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
           }
 
+      - name: Validate optional Apple signing configuration
+        if: runner.os == 'macOS'
+        id: apple
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPLE_CERTIFICATE$APPLE_CERTIFICATE_PASSWORD$APPLE_ID$APPLE_PASSWORD$APPLE_TEAM_ID" ]]; then
+            echo "::warning::No Apple credentials. This release uses ad hoc signing without notarization."
+            exit 0
+          fi
+          for key in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing $key"; exit 1; fi
+          done
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Import the Developer ID certificate into a temporary keychain
+        if: steps.apple.outputs.enabled == 'true'
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3.0.0
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Select the Developer ID Application certificate for this team
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          identity=$(security find-identity -v -p codesigning | awk -F'"' -v team="($APPLE_TEAM_ID)" '$2 ~ /^Developer ID Application: / && index($2,team) {print $2}')
+          [[ -n "$identity" && "$identity" != *$'\n'* ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
       - name: Build and upload Tauri release assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_ID: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_TEAM_ID || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          tauriScript: node scripts/tauri.mjs
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: ${{ needs.create-release.outputs.tag_name }}
           # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。

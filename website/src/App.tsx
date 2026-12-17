@@ -149,8 +149,13 @@ function Downloads() {
           </summary>
           <p>
             打开苹果菜单中的「关于本机」。芯片名称为 Apple M 系列时选择 Apple Silicon，处理器为 Intel
-            时选择 Intel。打开下载的 DMG，把应用拖到「应用程序」。当前版本未经过 Apple
-            公证，遇到安全提示请先核实下载来源。
+            时选择 Intel。打开 DMG，把「手边 At Hand」拖到 Applications，推出安装盘后从「应用程序」打开。
+          </p>
+          <p>
+            拖不动时，选中应用，依次按 ⌘C、⇧⌘A、⌘V。若当前版本未经过 Apple 公证，
+            遇到验证提示请核对来源和版本，参阅
+            <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noreferrer">Apple 说明</a>。
+            若提示恶意软件或文件损坏，请停止安装。
           </p>
         </details>
       </div>

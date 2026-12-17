@@ -247,6 +247,8 @@ pub async fn capture_region(
     if window.label() != "main" {
         return Err("请从手边面板发起截图".into());
     }
+    #[cfg(target_os = "macos")]
+    ensure_screen_access()?;
     // A hidden launcher may be on another display after a global shortcut.
     let visible = window.is_visible().map_err(err)?;
     let panel = Panel::for_capture(visible, clear_panel);
@@ -571,6 +573,42 @@ fn freeze(
     Ok(pixels)
 }
 
+#[cfg(any(target_os = "macos", test))]
+const SCREEN_PERMISSION_HINT: &str = "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」允许手边后退出重开；若开关已开启，请先点「-」移除旧条目再点「+」重新添加";
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn shot_screen_access(request: bool) -> bool;
+}
+
+// Preflight before opening the fullscreen overlay. Request the macOS prompt at most once per run.
+#[cfg(target_os = "macos")]
+fn ensure_screen_access() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static REQUESTED: AtomicBool = AtomicBool::new(false);
+    // SAFETY: CoreGraphics preflight/request functions take no pointers and return a plain bool.
+    if unsafe { shot_screen_access(false) } {
+        return Ok(());
+    }
+    if !REQUESTED.swap(true, Ordering::AcqRel) {
+        let _ = unsafe { shot_screen_access(true) };
+    }
+    Err(SCREEN_PERMISSION_HINT.into())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn screencapture_error_message(has_access: bool, stderr: &str) -> String {
+    let detail = stderr.trim();
+    if !has_access
+        || detail.is_empty()
+        || detail.contains("TCC")
+        || detail.contains("could not create image")
+    {
+        return SCREEN_PERMISSION_HINT.into();
+    }
+    format!("无法读取当前屏幕（{detail}）")
+}
+
 // macOS supplies a PNG. Use a private temporary directory and remove it before editing.
 #[cfg(target_os = "macos")]
 fn freeze(
@@ -595,11 +633,14 @@ fn freeze(
     let result = Command::new("/usr/sbin/screencapture")
         .args(["-x", "-t", "png", &rect])
         .arg(&path)
-        .status()
+        .output()
         .map_err(err)
-        .and_then(|status| {
-            if !status.success() {
-                return Err("请在系统设置中允许手边录制屏幕".into());
+        .and_then(|output| {
+            if !output.status.success() {
+                // SAFETY: CoreGraphics preflight takes no pointers and returns a plain bool.
+                let has_access = unsafe { shot_screen_access(false) };
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(screencapture_error_message(has_access, &stderr));
             }
             fs::read(&path).map_err(err)
         });
@@ -642,5 +683,15 @@ mod tests {
         assert_eq!(pin_axis(-1920, 1920, 0.25, 0.5, 136.), (-1440, 960));
         assert_eq!(pin_axis(0, 1000, 0.99, 0.01, 136.), (864, 136));
         assert_eq!(pin_axis(20, 80, 0., 1., 136.), (20, 80));
+    }
+
+    #[test]
+    fn macos_screencapture_errors_distinguish_tcc_from_other_failures() {
+        let denied = screencapture_error_message(false, "");
+        assert!(denied.contains("移除旧条目"));
+        let tcc = screencapture_error_message(true, "screencapture: capture error could not create image from rect");
+        assert!(tcc.contains("移除旧条目"));
+        let other = screencapture_error_message(true, "invalid rectangle");
+        assert_eq!(other, "无法读取当前屏幕（invalid rectangle）");
     }
 }
