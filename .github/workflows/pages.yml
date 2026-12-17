@@ -72,6 +72,10 @@ jobs:
             process.exit(0);
           }
 
+          // Prevent a temporary GitHub tag from being displayed as the public version.
+          if (!/^v\d+\.\d+\.\d+$/.test(release.tag_name)) {
+            throw new Error("Latest release is missing its version tag");
+          }
           const assets = release.assets || [];
           const pick = (fn) => assets.find(fn);
 

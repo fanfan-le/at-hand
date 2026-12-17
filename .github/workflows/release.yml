@@ -2,7 +2,6 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
-    branches: ["main"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -11,27 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  align-release-tag:
-    if: github.ref == 'refs/heads/main' && github.event.before == 'd373164c63520b9abc95ec0c40e25f470256dba6'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Align the v0.1.4 release with its signed update feed
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          repo="repos/${{ github.repository }}"
-          sha="e07d5aefed73dffeaaf28cbda9d52ac53f281ec7"
-          release="$repo/releases/485798128"
-          gh api "$release" | jq -e --arg sha "$sha" '.target_commitish == $sha and .tag_name == "untagged-32e2ab02057af9523714" and .name == "手边 At Hand v0.1.4"'
-          # Only release metadata differs from the signed build. Guard against source changes.
-          head="${{ github.sha }}"
-          gh api "$repo/compare/$sha...$head" | jq -e '.status == "ahead" and (.files | length == 1) and .files[0].filename == ".github/workflows/release.yml"'
-          gh api --method PATCH "$release" -f tag_name=v0.1.4 -f target_commitish="$head" -f make_latest=true | jq -e '.tag_name == "v0.1.4"'
-          gh api "$repo/releases/latest" | jq -e '.tag_name == "v0.1.4" and .id == 485798128'
-
   create-release:
-    if: github.event_name != 'push' || github.ref_type == 'tag'
     permissions:
       contents: write
     runs-on: ubuntu-latest
