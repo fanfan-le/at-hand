@@ -206,7 +206,7 @@ export const SettingsModal: React.FC<Props> = ({
               <span>VDI 单向导入目录</span>
             </div>
             <p className="text-slate-600">
-              请选择 IT 授权的文件夹。将一组文件拖到顶部胶囊，确认后即可投递。
+              请选择 IT 授权的文件夹。将一组文件拖到右侧悬浮球，确认后即可投递。
             </p>
             <div className="flex gap-2">
               <input

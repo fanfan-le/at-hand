@@ -678,31 +678,30 @@ footer img {
   border-radius: 90px;
   box-shadow: var(--rim);
 }
-.rest-button {
-  padding: 7px;
-  border-radius: 50%;
-}
-.rest-button:hover,
 .demo .demo-send:hover {
   background: white;
 }
 .demo-rest {
   position: relative;
   margin: 38px auto 0;
-  display: grid;
-  justify-items: center;
-  align-content: start;
+  width: min(586px, 88%);
   min-height: 330px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  border-right: 1px solid #8fafd8;
 }
 .demo-rest .island {
-  box-shadow:
-    var(--rim),
-    0 8px 28px #102c6630;
+  flex: none;
+  order: 1;
 }
 .demo-rest p {
-  margin-top: 16px;
-  font-size: 13px;
-  color: #344767;
+  max-width: 70%;
+  color: #1c4166;
+  font-size: 14px;
+}
+.demo-rest + .caption {
+  visibility: hidden;
 }
 .demo-delivery {
   padding: 16px 3px;
@@ -756,9 +755,6 @@ footer img {
   text-overflow: ellipsis;
 }
 
-.demo-rest p {
-  color: #1c4166;
-}
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   .caption {
     background:#fff;

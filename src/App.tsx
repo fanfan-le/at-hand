@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
+  Clipboard,
+  Pin,
+  PinOff,
   Minimize2,
   Maximize2,
   ScanLine,
@@ -16,7 +19,8 @@ import {
   Trash2,
   Pencil,
   CloudDownload,
-  Minus,
+  ChevronsRight,
+  Search,
 } from "lucide-react";
 import { Island } from "./components/Island";
 import { VdiModal } from "./components/VdiModal";
@@ -29,6 +33,7 @@ import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
 import type {
   AppSettings,
+  ClipboardEntry,
   IndexStats,
   QuickItem,
   QuickKind,
@@ -49,6 +54,13 @@ import {
   modifier,
   summon,
 } from "./launcher";
+
+const clipboardLabels: Record<ClipboardEntry["kind"], string> = {
+  text: "文本",
+  url: "网址",
+  ip: "IP 地址",
+  code: "代码",
+};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -100,6 +112,11 @@ export function App() {
   const pending = searchKey !== resolved;
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState("");
+  const [changingClip, setChangingClip] = useState(false);
+  // A previous confirmation must not remain armed when reopening the preview.
+  useEffect(() => {
+    if (!active || (narrow && !detail)) setConfirmId("");
+  }, [active, narrow, detail]);
   useEffect(() => {
     const resize = () => {
       setSmallScreen(window.innerWidth < 700);
@@ -638,6 +655,30 @@ export function App() {
     refreshStats();
   };
 
+  // Match the quick-item delete confirmation so adjacent icon buttons are safe to click.
+  async function changeClipboard(id: string, action: "pin" | "delete") {
+    if (changingClip) return;
+    if (action === "delete" && confirmId !== id) {
+      setConfirmId(id);
+      return;
+    }
+    setChangingClip(true);
+    setConfirmId("");
+    try {
+      if (action === "pin") await api.togglePinClipboard(id);
+      else {
+        await api.deleteClipboardEntry(id);
+        notify("已删除该条剪贴板记录");
+        refreshStats();
+      }
+      refreshSearch();
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setChangingClip(false);
+    }
+  }
+
   if (!active && !modal && draft === null)
     return isTauriEnv() ? null : <Island onFiles={addFiles} onOpen={() => setActive(true)} />;
 
@@ -651,6 +692,7 @@ export function App() {
               <img src={logo} alt="手边" draggable={false} />
             </div>
             <div className="searchbar glass-search">
+              <Search size={18} aria-hidden="true" />
               <input
                 ref={inputRef}
                 autoFocus
@@ -666,7 +708,7 @@ export function App() {
                 aria-activedescendant={selected ? "result-" + selectedIdx : undefined}
                 placeholder={
                   scope === "all"
-                    ? "搜文件、常用内容或剪贴板"
+                    ? "搜索文件、常用和剪贴板"
                     : scope === "quick"
                       ? "搜名称、内容、标签或拼音"
                       : scope === "files"
@@ -730,8 +772,8 @@ export function App() {
               >
                 <Settings size={16} />
               </button>
-              <button onClick={collapse} title="收起到顶部 (Esc)" aria-label="收起">
-                <Minus size={17} />
+              <button className="dock-close" onClick={collapse} title="收起到右侧 (Esc)" aria-label="收起">
+                收起 <ChevronsRight size={16} aria-hidden="true" />
               </button>
             </div>
           </header>
@@ -743,7 +785,7 @@ export function App() {
                 title={modifier + (i + 1)}
                 onClick={() => changeScope(key)}
               >
-                {key === "all" && query ? "全部" : label}
+                {key === "all" ? (query ? "全部" : "最近") : label}
               </button>
             ))}
             <button className="vdi-entry" title={`VDI 单向投递 (${modifier}5)`} onClick={openVdi}>
@@ -1057,43 +1099,34 @@ export function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="text-xs font-semibold text-slate-800">
-                        剪贴板历史 · {selected.item.kind}
-                      </div>
-                      <span className="text-[11px] text-slate-600">
-                        {formatTime(selected.item.createdAt)}
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 font-mono text-xs text-slate-800 max-h-52 overflow-y-auto whitespace-pre-wrap break-all select-text">
-                      {selected.item.content}
-                    </div>
-
-                    <div className="space-y-2 pt-1">
-                      <div className="grid gap-2">
-                        <button
-                          onClick={async () => {
-                            await api.togglePinClipboard(selected.item.id);
-                            refreshSearch();
-                          }}
-                          className="py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
-                        >
-                          {selected.item.pinned ? "取消置顶" : "置顶该条"}
-                        </button>
+                  <div className="clip-preview">
+                    <div className="flex items-center gap-2">
+                      <span className="type-icon clip"><Clipboard size={17} /></span>
+                      <div className="flex-1">
+                        <h3 className="text-sm font-semibold">{clipboardLabels[selected.item.kind]}</h3>
+                        <p className="text-xs text-slate-500">复制于 {formatTime(selected.item.createdAt)}</p>
                       </div>
                       <button
-                        onClick={async () => {
-                          await api.deleteClipboardEntry(selected.item.id);
-                          notify("已删除该条剪贴板记录");
-                          refreshSearch();
-                          refreshStats();
-                        }}
-                        className="w-full py-1.5 rounded-xl text-rose-700 hover:bg-rose-500/10 text-xs"
+                        aria-label={selected.item.pinned ? "取消置顶" : "置顶该条"}
+                        title={selected.item.pinned ? "取消置顶" : "置顶该条"}
+                        aria-pressed={selected.item.pinned}
+                        disabled={changingClip}
+                        onClick={() => changeClipboard(selected.item.id, "pin")}
                       >
-                        删除此条记录
+                        {selected.item.pinned ? <PinOff size={16} /> : <Pin size={16} />}
                       </button>
+                      <button
+                        className="clip-delete"
+                        title="删除此条记录"
+                        aria-label={confirmId === selected.item.id ? "确认删除" : "删除此条记录"}
+                        disabled={changingClip}
+                        onClick={() => changeClipboard(selected.item.id, "delete")}
+                      >
+                        {confirmId === selected.item.id ? "确认删除" : <Trash2 size={16} />}
+                      </button>
+                    </div>
+                    <div className={selected.item.kind === "code" ? "clip-content font-mono" : "clip-content"}>
+                      {selected.item.content}
                     </div>
                   </div>
                 )}
@@ -1125,7 +1158,8 @@ export function App() {
               <kbd>↑ ↓</kbd> 选择
             </span>
             <span className="legend">
-              <kbd>Esc</kbd> {query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
+              <kbd>Esc</kbd>
+              {confirmId ? "取消删除" : query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
             </span>
             {!selected && (
               <span>

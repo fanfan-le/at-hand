@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import {
   ArrowDown,
-  Minus,
+  ChevronsRight,
   Send,
   FolderOpen,
   ArrowUp,
@@ -92,6 +92,7 @@ const items = [
 ];
 export function Demo() {
   const [rest, setRest] = useState(false);
+  const [drag, setDrag] = useState(false);
   const [vdi, setVdi] = useState(false);
   const [names, setNames] = useState<string[]>([]);
   const [sent, setSent] = useState(false);
@@ -136,19 +137,25 @@ export function Demo() {
       <div className="demo-rest" id="demo">
         <button
           className="island"
-          onDragOver={(e) => e.preventDefault()}
+          data-drag={drag}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(e.dataTransfer.types.includes("Files"));
+          }}
+          onDragLeave={() => setDrag(false)}
           onDrop={(e) => {
             e.preventDefault();
+            setDrag(false);
             if (e.dataTransfer.files.length) showVdi(Array.from(e.dataTransfer.files, (f) => f.name));
           }}
           onClick={resume}
           aria-label="打开手边"
         >
-          <img src={logo} alt="" width="22" height="22" />
-          <b>手边</b>
-          <Search size={14} />
+          <span className="island-face">
+            {drag ? <Send size={22} /> : <img src={logo} alt="" draggable={false} />}
+          </span>
         </button>
-        <p>点击展开搜索，或拖入多个文件模拟投递</p>
+        <p>点击右侧悬浮球展开，或拖入文件模拟投递</p>
       </div>
     );
   return (
@@ -182,12 +189,12 @@ export function Demo() {
           {vdi ? "返回搜索" : "VDI 投递"}
         </button>
         <button
-          className="rest-button"
+          className="dock-close"
           onClick={() => setRest(true)}
-          title="收起为顶部胶囊"
+          title="收起到右侧 (Esc)"
           aria-label="收起演示"
         >
-          <Minus size={18} />
+          收起 <ChevronsRight size={16} aria-hidden="true" />
         </button>
       </div>
       {vdi ? (

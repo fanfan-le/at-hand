@@ -129,7 +129,7 @@ pub fn run() {
                 None::<&str>,
             )?;
             let island_i =
-                MenuItem::with_id(app, "island", "显示 / 隐藏顶部胶囊", true, None::<&str>)?;
+                MenuItem::with_id(app, "island", "显示 / 隐藏右侧悬浮球", true, None::<&str>)?;
             let reindex_i =
                 MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
             let update_i =
@@ -214,6 +214,7 @@ pub fn run() {
             drops::take_dropped_files,
             open_launcher,
             layout::resize_launcher,
+            layout::move_island,
             commands::search_all,
             commands::upsert_quick_item,
             commands::delete_quick_item,
