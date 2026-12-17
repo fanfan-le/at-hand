@@ -6,9 +6,11 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
-  workflow_run:
-    workflows: ["Release At Hand (macOS & Windows + Auto-Update)"]
-    types: [completed]
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
   workflow_dispatch:
 
 permissions:
@@ -35,6 +37,7 @@ jobs:
       - name: Sync latest release installers for direct same-origin download
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_RELEASE: ${{ inputs.release_tag }}
         run: |
           mkdir -p website/public/downloads
           node - <<'EOF'
@@ -45,31 +48,15 @@ jobs:
           const outDir = path.join("website", "public", "downloads");
           const manifestPath = path.join(outDir, "manifest.json");
 
-          let release = null;
-          try {
-            const raw = execFileSync(
-              "gh",
-              ["api", "repos/${{ github.repository }}/releases/latest"],
-              { encoding: "utf8" }
-            );
-            release = JSON.parse(raw);
-          } catch (e) {
-            console.log("No published release yet, writing pending manifest.");
-            fs.writeFileSync(
-              manifestPath,
-              JSON.stringify(
-                {
-                  ready: false,
-                  version: "v0.1.0",
-                  publishedAt: null,
-                  notes: "",
-                  files: {},
-                },
-                null,
-                2
-              )
-            );
-            process.exit(0);
+          // Keep the working deployment if GitHub is temporarily unavailable or still serving an old release.
+          const raw = execFileSync(
+            "gh",
+            ["api", "repos/${{ github.repository }}/releases/latest"],
+            { encoding: "utf8" }
+          );
+          const release = JSON.parse(raw);
+          if (process.env.EXPECTED_RELEASE && release.tag_name !== process.env.EXPECTED_RELEASE) {
+            throw new Error("Latest release differs from the published tag");
           }
 
           // Prevent a temporary GitHub tag from being displayed as the public version.
@@ -98,7 +85,7 @@ jobs:
 
           const files = {};
           for (const [key, asset] of targets) {
-            if (!asset) continue;
+            if (!asset) throw new Error("Missing installer: " + key);
             console.log(`Downloading ${asset.name} (${asset.size} bytes)...`);
             execFileSync(
               "gh",
