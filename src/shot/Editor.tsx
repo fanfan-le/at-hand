@@ -9,6 +9,7 @@ import {
   Download,
   Highlighter,
   ImagePlus,
+  FilePlus2,
   Monitor,
   Pencil,
   Pin,
@@ -386,14 +387,20 @@ function Editor({
   }
 
   // Export just the crop. Native pinning reuses the editor window so the pin stays in place.
-  async function perform(action: "copy" | "save" | "pin") {
+  async function perform(action: "copy" | "save" | "pin" | "report") {
     if (busy || !image || !box || !selected || drag.current) return;
     setBusy(true);
     try {
       const result = surface(box.width, box.height);
       compose(result, image, box, history.slice(0, index));
       const blob = await png(result);
-      if (action === "pin") {
+      if (action === "report") {
+        // Flatten marks and redactions first. Never send the uncropped frame to the workbench.
+        if (blob.size > 12 * 1024 * 1024) throw Error("单张截图超过 12 MB，请缩小选区");
+        if (native) await invoke("export_frame", await blob.arrayBuffer(), { headers: { "x-output": "report" } });
+        else window.dispatchEvent(new CustomEvent("report-preview", { detail: blob }));
+        close();
+      } else if (action === "pin") {
         const pin = {
           x: left + box.x * ratio,
           y: top + box.y * ratio,
@@ -738,6 +745,9 @@ function Editor({
             </button>
           </div>
           <div>
+            <button disabled={busy} title="将选区和标注加入本次问题报告" onClick={() => perform("report")}>
+              <FilePlus2 size={15} />加入报告
+            </button>
             <button onClick={()=>extra("qr")}>读二维码</button>
             <button onClick={()=>extra("table")}>提取表格</button>
             <button onClick={()=>extra("mask")}>遮挡敏感行</button>

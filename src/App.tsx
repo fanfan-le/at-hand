@@ -28,8 +28,10 @@ import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/
 import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiPanel } from "./components/VdiPanel";
+import { outsideClick } from "./vdiBlur";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
+import { useDeskIntake } from "./useDeskIntake";
 import { useUpdates } from "./useUpdates";
 import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
@@ -101,12 +103,23 @@ export function App() {
   const [active, setActive] = useState(false);
   // Keep the queue mounted independently of the selected tab, even while the launcher is collapsed.
   const [vdiOpen, setVdiOpen] = useState(false);
+  const [incoming, setIncoming] = useState(false);
   const [fileFilter, setFileFilter] = useState("");
   const [vdiPending, setVdiPending] = useState(0);
   const [vdi, setVdi] = useState<string[] | null>(null);
   const [format, setFormat] = useState("");
   const [popup,setPopup]=useState<Target>();
   const [desk,setDesk]=useState<DeskTab>();
+  // A shortcut can arrive while the launcher is collapsed. Keep other editor drafts mounted.
+  const showTool = useCallback((tab: DeskTab) => {
+    setActive(true);
+    setPopup(undefined);
+    setDesk(tab);
+  }, []);
+  const intake = useDeskIntake(showTool);
+  useEffect(() => {
+    if (!desk) intake.clearSelection();
+  }, [desk]);
   const [template,setTemplate]=useState("");
   const [basket,setBasket]=useState<string[]>([]);
   const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
@@ -230,7 +243,7 @@ export function App() {
     void bindKey(readKeys()).catch(e => {
       setShortcutError(String(e));
       notify("全局快捷键不可用，请在偏好设置中更换或点击面板截图");
-    });
+    }).finally(intake.start);
     return () => {
       for (const event of [errors, ended, queueError]) void event.then(off => off());
     };
@@ -354,6 +367,13 @@ export function App() {
     };
   }, [addFiles, notify, desk, stash]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
+  // Explorer can cover the target as soon as a file is picked up. Release topmost on tab change.
+  useEffect(() => {
+    if (!active || !vdiOpen || modal || capturing || !isTauriEnv()) return;
+    const main = getCurrentWindow();
+    void main.setAlwaysOnTop(true).catch(() => {});
+    return () => { void main.setAlwaysOnTop(false).catch(() => {}); };
+  }, [active, vdiOpen, modal, capturing]);
   useEffect(() => {
     if (vdiOpen && vdi?.length && modal)
       notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
@@ -362,7 +382,7 @@ export function App() {
     // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
     if (!active || capturing || (modal && !popup) || draft !== null || updateState.downloading) return;
     let composing = false;
-    let idle: number, blur: number;
+    let idle: number;
     const reset = () => {
       clearTimeout(idle);
       if (!composing && !vdiOpen) idle = window.setTimeout(collapse, 45000);
@@ -373,17 +393,32 @@ export function App() {
     };
     // Native focus changes also fire when Windows switches away from a WebView2 child.
     let disposed = false;
-    const onFocus = () => clearTimeout(blur);
+    let hovering = false;
+    const outside = outsideClick({
+      inspect: async () => {
+        if (pickerActive() || hovering) return "focused";
+        if (!isTauriEnv()) return document.hasFocus() ? "focused" : "outside";
+        if (vdiOpen && await api.vdiPointerHeld().catch(() => false)) return "held";
+        return await getCurrentWindow().isFocused().catch(() => document.hasFocus()) ? "focused" : "outside";
+      },
+      collapse: () => { if (!pickerActive()) collapse(); },
+    });
+    const onFocus = outside.cancel;
     const onBlur = () => {
-      clearTimeout(blur);
-      if (disposed || pickerActive()) return;
-      blur = window.setTimeout(async () => {
-        const focused = isTauriEnv()
-          ? await getCurrentWindow().isFocused().catch(() => document.hasFocus())
-          : document.hasFocus();
-        if (!disposed && !focused && !pickerActive()) collapse();
-      }, 160);
+      if (!disposed && !pickerActive() && !hovering) outside.start();
     };
+    // Native Tauri drop events carry the visual state only. Rust checks and queues the full paths once.
+    const dropListener = isTauriEnv() && vdiOpen && !popup
+      ? getCurrentWindow().onDragDropEvent(({ payload }) => {
+          if (disposed) return;
+          const inside = payload.type === "enter" || payload.type === "over";
+          if (inside === hovering && payload.type === "over") return;
+          hovering = inside;
+          setIncoming(inside);
+          if (payload.type === "leave") onBlur();
+          else outside.cancel();
+        })
+      : null;
     const nativeFocus = isTauriEnv()
       ? getCurrentWindow().onFocusChanged(({payload}) => payload ? onFocus() : onBlur())
       : null;
@@ -405,7 +440,11 @@ export function App() {
     window.addEventListener("blur", onBlur);
     return () => {
       clearTimeout(idle);
-      clearTimeout(blur);
+      outside.cancel();
+      if (dropListener) {
+        setIncoming(false);
+        void dropListener.then(off => off()).catch(() => {});
+      }
       events.forEach((name) => window.removeEventListener(name, reset));
       window.removeEventListener("compositionstart", pause);
       window.removeEventListener("compositionend", resume);
@@ -952,6 +991,7 @@ export function App() {
               files={vdi}
               visible={vdiOpen}
               interactive={active && vdiOpen && !modal}
+              incoming={incoming}
               filter={fileFilter}
               clearFilter={() => setFileFilter("")}
               pendingChanged={setVdiPending}
@@ -1326,7 +1366,7 @@ export function App() {
           } else {notify("已删除记录");void refreshSearch();void refreshStats();}
           setPopup(undefined);setSelectedIdx(0);closeDetail();
         }}/>}
-        {desk && <Workbench start={desk} change={setDesk} basket={basket} setBasket={setBasket} template={template}
+        {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} template={template}
           restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
           send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}

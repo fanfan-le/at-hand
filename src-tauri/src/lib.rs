@@ -10,6 +10,7 @@ mod layout;
 mod models;
 mod screenshot;
 mod shot_ocr;
+mod selection;
 mod vdi;
 
 use commands::AppState;
@@ -214,6 +215,8 @@ pub fn run() {
     let result = tauri::Builder::default()
         .manage(app_state)
         .manage(desk::Paste::default())
+        .manage(selection::Binding::default())
+        .manage(screenshot::ReportFrame::default())
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
@@ -231,6 +234,9 @@ pub fn run() {
                         return;
                     }
                     if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if selection::handle(app, shortcut) {
                         return;
                     }
                     if *shortcut == Shortcut::new(Some(Modifiers::ALT), Code::Space) {
@@ -377,6 +383,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             drops::take_dropped_files,
+            drops::vdi_pointer_held,
+            selection::bind_selection,
+            screenshot::take_report_frame,
             desk::paste_queue,
             desk::desk_files,
             desk::desk_backup,

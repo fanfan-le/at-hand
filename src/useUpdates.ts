@@ -6,7 +6,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { isTauriEnv } from "./api";
 import type { UpdateState } from "./types";
 
-const interval = 6 * 60 * 60 * 1000;
+const interval = 60 * 60 * 1000;
 const retry = 15 * 60 * 1000;
 const notifiedKey = "at-hand-notified-version";
 const idle = { checking: false, available: false };
@@ -33,6 +33,7 @@ export function useUpdates(notify: (message: string) => void) {
   const pending = useRef<Update | null>(null);
   const busy = useRef(false);
   const nextCheck = useRef(0);
+  const timer = useRef<number>();
   const retryOnline = useRef(false);
   const mounted = useRef(false);
   const announced = useRef("");
@@ -80,6 +81,17 @@ export function useUpdates(notify: (message: string) => void) {
           }));
       } finally {
         busy.current = false;
+        // Schedule from completion, including manual checks. A fixed retry poll can slip by 15 minutes.
+        if (mounted.current) {
+          clearTimeout(timer.current);
+          const due = () => {
+            if (!mounted.current) return;
+            const remaining = nextCheck.current - Date.now();
+            if (remaining > 0) timer.current = window.setTimeout(due, remaining);
+            else return handleCheckUpdate(true);
+          };
+          timer.current = window.setTimeout(due, Math.max(0, nextCheck.current - Date.now()));
+        }
       }
     },
     [notify],
@@ -88,19 +100,17 @@ export function useUpdates(notify: (message: string) => void) {
   useEffect(() => {
     if (!isTauriEnv()) return;
     mounted.current = true;
-    const poll = () => void handleCheckUpdate(true);
+    const poll = () => handleCheckUpdate(true);
     const online = () => {
       if (retryOnline.current) nextCheck.current = 0;
-      poll();
+      return poll();
     };
-    const startup = window.setTimeout(poll, 3500);
-    const timer = window.setInterval(poll, retry);
+    timer.current = window.setTimeout(poll, 3500);
     window.addEventListener("online", online);
     window.addEventListener("focus", poll);
     return () => {
       mounted.current = false;
-      clearTimeout(startup);
-      clearInterval(timer);
+      clearTimeout(timer.current);
       window.removeEventListener("online", online);
       window.removeEventListener("focus", poll);
       void pending.current?.close().catch(() => {});
@@ -138,8 +148,10 @@ export function useUpdates(notify: (message: string) => void) {
       setState((prev) => ({ ...prev, downloading: false, error: "更新安装失败 · " + String(err) }));
     } finally {
       busy.current = false;
+      // An overdue timer may have fired while the installer held the lock.
+      if (mounted.current && Date.now() >= nextCheck.current) void handleCheckUpdate(true);
     }
-  }, []);
+  }, [handleCheckUpdate]);
 
   return { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss };
 }

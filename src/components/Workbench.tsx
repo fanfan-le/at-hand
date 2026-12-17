@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Shield,
   ArchiveRestore,
+  FileText,
 } from "lucide-react";
 import { api, isTauriEnv } from "../api";
 import {
@@ -23,6 +24,9 @@ import {
   type Archive,
   type Delivery,
 } from "../deskTools";
+import { ProblemReport } from "./ProblemReport";
+import { SelectionActions } from "./SelectionActions";
+import type { Intake } from "../useDeskIntake";
 import { HistoryTools } from "./HistoryTools";
 
 const tabs = {
@@ -31,11 +35,16 @@ const tabs = {
   投递: History,
   模板: ClipboardList,
   文本: Braces,
+  报告: FileText,
   隐私: Shield,
   备份: ArchiveRestore,
 };
 export type DeskTab = keyof typeof tabs;
 interface Props {
+  /** Session-only report and explicit text selections from the native shortcuts. */
+  intake: Intake;
+  /** Capture a new figure without the panel in the screenshot. */
+  screenshot: () => void;
   /** Active tool, also used for routing native drops. */
   start: DeskTab;
   /** Change tool without opening another desktop window. */
@@ -65,6 +74,8 @@ function stored<T>(key: string, fallback: T): T {
 // All persistent content stays in the main webview. Nothing is shared with the island except queue size.
 export function Workbench({
   start: tab,
+  intake,
+  screenshot,
   change,
   basket,
   setBasket,
@@ -77,13 +88,18 @@ export function Workbench({
   const [index, select] = useState(0);
   const [name, rename] = useState("");
   const [fields, fill] = useState(new Map<string, string>());
-  const [text, edit] = useState("");
+  const [text, edit] = useState(intake.selection.text);
   const [past, log] = useState(() => stored<Delivery[]>("delivery-recent", []));
   const [backup, review] = useState<Archive>();
   const [count, remaining] = useState(0);
   const [busy, wait] = useState(false);
   const [pin, setPin] = useState(false);
   const [status, say] = useState("");
+  // A failed selection must not erase an in-progress manual edit.
+  useEffect(() => {
+    if (intake.selection.text) edit(intake.selection.text);
+    say("");
+  }, [intake.selection]);
   const space = spaces[index];
   const source = template || space.template;
   const result = renderTemplate(source, fields);
@@ -149,7 +165,8 @@ export function Workbench({
     文件: "文件暂存",
     投递: "VDI 投递记录",
     模板: "填空模板",
-    文本: "文本处理",
+    文本: "划词与文本处理",
+    报告: "问题报告",
     隐私: "剪贴板与隐私",
     备份: "本地备份与恢复",
   };
@@ -305,14 +322,25 @@ export function Workbench({
               </button>
             </>
           )}
+          {tab === "报告" && (
+            <ProblemReport intake={intake} screenshot={screenshot} run={run} busy={busy} />
+          )}
           {tab === "文本" && (
             <>
+              <SelectionActions intake={intake} text={text} copy={copy} run={run} busy={busy} />
               <textarea
+                aria-label="待处理文字"
                 placeholder="粘贴要处理的文字…"
                 value={text}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => {
+                  if (intake.selection.error) intake.clearSelection();
+                  edit(e.target.value);
+                }}
               />
               <div className="desk-actions">
+                {intake.selection.text && text !== intake.selection.text && (
+                  <button onClick={() => edit(intake.selection.text)}>恢复选区</button>
+                )}
                 {Object.entries(transforms).map(([k, fn]) => (
                   <button key={k} disabled={!text} onClick={() => run(async () => edit(fn(text)))}>
                     {k}

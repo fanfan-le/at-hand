@@ -249,3 +249,47 @@
     padding: 5px;
   }
 }
+
+/* Keep the report actions reachable while scrolling through a multi-image draft. */
+.desk .report-form {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.report-form > .desk-actions:first-child {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  padding-block: 10px;
+  margin-top: -10px;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.desk .report-form input:not([type="checkbox"]) { width: 100%; }
+.desk .report-form .report-copy { background: var(--accent); color: white; }
+.report-figure,
+.report-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 10px;
+}
+.report-figure {
+  grid-template-columns: minmax(62px, 30%) minmax(0, 1fr);
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.report-figure img {
+  width: 100%;
+  height: 82px;
+  object-fit: contain;
+  border-radius: 7px;
+  background: var(--paper);
+}
+.report-figure strong { margin-right: auto; color: var(--accent); }
+.report-figure input { margin-top: 8px; }
+.desk .address-copies { width: 100%; }
+.desk .address-copies button { margin-block: 3px; }
+.desk [role="alert"] { color: #b21a3c; }

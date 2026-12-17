@@ -84,7 +84,7 @@ test("native batch skips empty requests and propagates transaction failure", asy
 });
 
 // Exercise the same pure helpers as the desktop UI without reading a system clipboard.
-function helpers(module) {
+function helpers(module, globals = {}) {
   const file = path.join(__dirname, "../src/" + module + ".ts");
   const result = ts.transpileModule(readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -98,9 +98,128 @@ function helpers(module) {
     btoa,
     atob,
     crypto: require("node:crypto"),
+    ...globals,
   });
   return exports;
 }
+// Advance one scheduled callback at a time without sleeping or accessing OS input.
+function fakeClock() {
+  let id = 0;
+  const timers = new Map();
+  return {
+    timers,
+    setTimeout(fn, delay) {
+      timers.set(++id, { fn, delay });
+      return id;
+    },
+    clearTimeout(key) {
+      timers.delete(key);
+    },
+    async fire() {
+      const [key, { fn }] = timers.entries().next().value;
+      timers.delete(key);
+      await fn();
+    },
+  };
+}
+
+test("desktop drag survives blur, cancellation folds the panel, focus cancels stale checks", async () => {
+  const clock = fakeClock();
+  const { outsideClick } = helpers("vdiBlur", { window: clock });
+  let state = "held",
+    closed = 0;
+  const listener = outsideClick({ inspect: async () => state, collapse: () => closed++ });
+  listener.start();
+  await clock.fire();
+  await clock.fire();
+  assert.equal(closed, 0);
+  state = "outside";
+  await clock.fire();
+  assert.equal(closed, 0);
+  listener.cancel(); // drop reached the main window
+  assert.equal(clock.timers.size, 0);
+  listener.start();
+  await clock.fire();
+  assert.equal(closed, 1);
+  state = "held";
+  listener.start();
+  await clock.fire();
+  state = "outside";
+  await clock.fire();
+  await clock.fire();
+  assert.equal(closed, 2);
+  listener.start();
+  const result = clock.fire();
+  listener.cancel();
+  await result;
+  assert.equal(closed, 2);
+});
+
+test("successful manual and automatic checks share one hourly timer and offline retry stays at 15 min", async () => {
+  let now = 1,
+    failed = false,
+    checks = 0;
+  const clock = fakeClock();
+  const events = new Map();
+  const cleanup = [];
+  const hooks = {
+    useCallback: (fn) => fn,
+    useRef: (current) => ({ current }),
+    useState: (initial) => [initial, () => {}],
+    useEffect: (fn) => {
+      const off = fn();
+      if (off) cleanup.push(off);
+    },
+  };
+  const deps = {
+    react: hooks,
+    "./api": { isTauriEnv: () => true },
+    "@tauri-apps/api/event": { emitTo: async () => {} },
+    "@tauri-apps/plugin-updater": {
+      check: async () => {
+        checks++;
+        if (failed) throw Error("offline");
+        return null;
+      },
+    },
+  };
+  const { useUpdates } = helpers("useUpdates", {
+    window: {
+      ...clock,
+      addEventListener: (name, fn) => events.set(name, fn),
+      removeEventListener: (name) => events.delete(name),
+    },
+    Date: { now: () => now },
+    clearTimeout: clock.clearTimeout,
+    require: (name) => deps[name] || {},
+  });
+  const { handleCheckUpdate } = useUpdates(() => {});
+  const delay = () => {
+    assert.equal(clock.timers.size, 1);
+    return Array.from(clock.timers.values())[0].delay;
+  };
+  assert.equal(delay(), 3500);
+  await clock.fire();
+  assert.equal(delay(), 3600000);
+  now += 3599999;
+  events.get("focus")();
+  assert.equal(checks, 1);
+  now++;
+  await clock.fire();
+  assert.equal(checks, 2);
+  await handleCheckUpdate(false);
+  assert.equal(checks, 3);
+  assert.equal(delay(), 3600000);
+  failed = true;
+  await handleCheckUpdate(false);
+  assert.equal(delay(), 900000);
+  failed = false;
+  await events.get("online")();
+  assert.equal(delay(), 3600000);
+  cleanup.forEach((off) => off());
+  assert.equal(clock.timers.size, 0);
+});
+
 test("copy order, deduplication and individual addresses", () => {
   const { orderedRecords, combineRecords, addresses } = helpers("recordTools");
   const items = ["a", "b", "a"].map((content, id) => ({ type: "clipboard", item: { id, content } }));
@@ -143,4 +262,35 @@ test("mask and table geometry, unique overlap and no-scroll rejection", () => {
   const a = data.slice(0, 100 * 32 * 4);
   assert.equal(overlap(a, data.slice(60 * 32 * 4), 32, 100), 40);
   assert.throws(() => overlap(a, a, 32, 100));
+});
+
+test("report text omits blanks, numbers steps and keeps notes attached while reordering", () => {
+  const { emptyReport, moveFigure, reportText } = helpers("report");
+  const frames = [{ note: "登录" }, { note: "报错" }];
+  const draft = { ...emptyReport, title: " 导入失败 ", steps: "打开文件\r\n \n点击导入",
+    actual: "无响应", figures: moveFigure(frames, 1, -1) };
+  assert.equal(reportText(draft),
+    "导入失败\n\n复现步骤\n1. 打开文件\n2. 点击导入\n\n实际结果\n无响应\n\n图 1 · 报错\n图 2 · 登录");
+  assert.equal(reportText(emptyReport), "问题报告");
+  assert.equal(frames[0].note, "登录");
+  assert.equal(moveFigure(frames, 0, -1), frames);
+  assert.equal(moveFigure(frames, 1, 1), frames);
+  assert.equal(reportText(draft, false).includes("图 1"), false);
+  draft.figures.shift();
+  assert.ok(reportText(draft).endsWith("图 1 · 登录"));
+});
+
+test("lookup treats punctuation and URLs as data, never as a destination", () => {
+  const { lookupUrl } = helpers("lookup");
+  const value = "https://example.org/path?q=x&lang=en#A+B / 中文";
+  const query = new URL(lookupUrl("search", value));
+  assert.equal(query.origin, "https://www.bing.com");
+  assert.equal(query.searchParams.get("q"), value);
+  const translation = new URL(lookupUrl("translate", value));
+  assert.equal(translation.origin, "https://translate.google.com");
+  assert.equal(translation.searchParams.get("text"), value);
+  assert.equal(translation.searchParams.get("tl"), "en");
+  assert.equal(new URL(lookupUrl("translate", "one")).searchParams.get("tl"), "zh-CN");
+  assert.throws(() => lookupUrl("search", "    "));
+  assert.throws(() => lookupUrl("translate", "a".repeat(1501)));
 });

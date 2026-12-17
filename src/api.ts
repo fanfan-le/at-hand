@@ -157,6 +157,9 @@ function previewDirectories() {
 }
 
 export const api = {
+  vdiPointerHeld() {
+    return invoke<boolean>("vdi_pointer_held");
+  },
   takeDroppedFiles() {
     return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
   },

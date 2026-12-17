@@ -378,7 +378,7 @@ export const SettingsModal: React.FC<Props> = ({
                   <span>软件更新</span>
                 </div>
                 <div className="text-slate-600 mt-0.5">
-                  启动及每 6 小时自动检查，确认后才安装。<br />
+                  启动时及之后每小时自动检查，确认后才安装。<br />
                   当前版本：v{version} · 数据库：{stats?.dbPath ?? "-"}
                 </div>
               </div>

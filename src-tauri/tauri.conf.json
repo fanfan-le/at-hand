@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "手边 At Hand",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "identifier": "io.github.fanfanle.flashfind",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "dragDropEnabled": true,
         "title": "手边 · At Hand",
         "width": 552,
         "height": 336,

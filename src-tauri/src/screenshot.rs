@@ -168,6 +168,20 @@ fn suppress_transition(window: &WebviewWindow, suppress: bool) {
     }
 }
 
+// Hand off only the flattened selection to the main window, never the full desktop frame.
+#[derive(Default)]
+pub struct ReportFrame(Mutex<Option<Vec<u8>>>);
+
+#[tauri::command]
+pub fn take_report_frame(window: WebviewWindow) -> Result<Response, String> {
+    if window.label() != "main" {
+        return Err("请从主面板读取报告截图".into());
+    }
+    let state = window.state::<ReportFrame>();
+    let bytes = state.0.lock().map_err(err)?.take().ok_or("截图已取出")?;
+    Ok(Response::new(bytes))
+}
+
 // A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
 pub fn finish(app: &tauri::AppHandle, label: &str) {
     let state = app.state::<Capture>();
@@ -179,6 +193,7 @@ pub fn finish(app: &tauri::AppHandle, label: &str) {
         return;
     };
     drop(active);
+    let report = app.state::<ReportFrame>().0.lock().is_ok_and(|frame| frame.is_some());
     match session.panel {
         Panel::Clear => {
             if let Some(main) = app.get_webview_window("main") {
@@ -189,10 +204,14 @@ pub fn finish(app: &tauri::AppHandle, label: &str) {
                 suppress_transition(&main, false);
             }
         }
-        Panel::Hidden => crate::show_island(app),
+        Panel::Hidden if !report => crate::show_island(app),
+        Panel::Hidden => {}
         Panel::Keep => {}
     }
-    let _ = app.emit_to("main", "capture-ended", ());
+    if report {
+        crate::open_launcher(app.clone());
+    }
+    let _ = app.emit_to("main", "capture-ended", report);
 }
 
 // Only wait for a compositor update if we actually removed a window.
@@ -414,7 +433,8 @@ fn pin_axis(origin: i32, size: u32, start: f64, fraction: f64, min: f64) -> (i32
 // Only the cropped, flattened PNG crosses this boundary. The user chooses any save path.
 #[tauri::command]
 pub async fn export_frame(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
-    if !window.label().starts_with("shot-") {
+    let action = request.headers().get("x-output").and_then(|v| v.to_str().ok());
+    if !window.label().starts_with("shot-") && window.label() != "main" {
         return Err("无效的截图窗口".into());
     }
     let InvokeBody::Raw(bytes) = request.body() else {
@@ -423,11 +443,24 @@ pub async fn export_frame(window: WebviewWindow, request: Request<'_>) -> Result
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("图像格式无效".into());
     }
-    if request
-        .headers()
-        .get("x-output")
-        .is_some_and(|v| v == "save")
-    {
+    if action == Some("report") {
+        let capture = window.state::<Capture>();
+        let active = capture.0.lock().map_err(err)?;
+        if !active.as_ref().is_some_and(|s| s.label == window.label()) {
+            return Err("请在当前截图中添加".into());
+        }
+        if bytes.len() > 12 * 1024 * 1024 {
+            return Err("单张截图超过 12 MB，请缩小选区".into());
+        }
+        let state = window.state::<ReportFrame>();
+        let mut pending = state.0.lock().map_err(err)?;
+        if pending.is_some() {
+            return Err("请等待上一张截图加入报告".into());
+        }
+        *pending = Some(bytes.clone());
+        return Ok(true);
+    }
+    if action == Some("save") {
         let name = chrono::Local::now()
             .format("手边-%Y%m%d-%H%M%S.png")
             .to_string();

@@ -18,6 +18,8 @@ interface Props {
   visible: boolean;
   /** Ignore keyboard shortcuts behind Settings or in a collapsed window. */
   interactive: boolean;
+  /** The OS is dragging external files over the desktop window. */
+  incoming: boolean;
   /** Current filename filter from the launcher search field. */
   filter: string;
   /** Reset the filter on folder navigation. */
@@ -49,6 +51,7 @@ export function VdiPanel({
   files,
   visible,
   interactive,
+  incoming,
   filter,
   clearFilter,
   pendingChanged,
@@ -190,10 +193,17 @@ export function VdiPanel({
       aria-label="VDI 投递"
       className="vdi-workspace"
       onDragOver={(e) => {
-        if (preview) e.preventDefault();
+        if (preview && e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          highlight(true);
+        }
+      }}
+      onDragLeave={e => {
+        if (preview && (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))) highlight(false);
       }}
       onDrop={(e) => {
         e.preventDefault();
+        highlight(false);
         if (preview) addFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
@@ -209,7 +219,8 @@ export function VdiPanel({
             report={setError}
             pickFiles={() => void choose(false)}
           />
-          <section ref={target} aria-label="VDI 导入目录" className="vdi-target" data-over={over}>
+          <section ref={target} aria-label="VDI 导入目录" className="vdi-target" data-over={over || incoming}>
+            {incoming && <div className="vdi-drop-hint" role="status">松开加入清单，确认后投递</div>}
             <div className="vdi-heading">
               <strong>VDI 导入目录</strong>
               {!!alternatives.length && (
@@ -266,7 +277,7 @@ export function VdiPanel({
               <button className="vdi-empty" onClick={() => choose(false)}>
                 <Greeter shape="courier" />
                 <strong>拖到这里，加入清单</strong>
-                <span>也可以点击选择文件</span>
+                <span>可从桌面拖入，或点击选择文件</span>
               </button>
             ) : (
               <ul aria-label="投递文件" className="delivery-list vdi-scroll">

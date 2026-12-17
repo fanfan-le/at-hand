@@ -3,6 +3,34 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 
+// Only the frontmost selection is requested. Do not read an entire field or prompt for access.
+char *desk_selected_text(void) {
+    @autoreleasepool {
+        if (!AXIsProcessTrusted()) return NULL;
+        AXUIElementRef system = AXUIElementCreateSystemWide();
+        CFTypeRef focus = NULL, kind = NULL, text = NULL;
+        AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute, &focus);
+        CFRelease(system);
+        if (!focus) return NULL;
+        AXUIElementRef element = (AXUIElementRef)focus;
+        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute, &kind);
+        if (!kind || !CFEqual(kind, kAXSecureTextFieldSubrole)) {
+            AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute, &text);
+        }
+        if (kind) CFRelease(kind);
+        CFRelease(focus);
+        NSString *value = CFBridgingRelease(text);
+        if (![value isKindOfClass:[NSString class]] || value.length > 16000) return NULL;
+        const char *utf8 = value.UTF8String;
+        return utf8 ? strdup(utf8) : NULL;
+    }
+}
+
+// During a desktop drag the source becomes active before the first drag-enter event.
+bool desk_primary_pressed(void) {
+    @autoreleasepool { return ([NSEvent pressedMouseButtons] & 1) != 0; }
+}
+
 // Read only the change counter so paused clipboard contents are never fetched.
 long desk_change_count(void) {
     @autoreleasepool { return [NSPasteboard generalPasteboard].changeCount; }

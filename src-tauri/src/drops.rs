@@ -13,10 +13,45 @@ pub fn receive(window: &Window, paths: &[PathBuf]) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .extend_from_slice(paths);
-    if window.label() == "island" {
-        crate::open_launcher(window.app_handle().clone());
+    // Explorer retains focus after an OS drop. Re-focus the queue before the blur timeout.
+    crate::open_launcher(window.app_handle().clone());
+    let _ = window.emit_to("main", "flashfind:drop-ready", ());
+}
+
+// Only query the primary pointer button after VDI loses focus, before a drag reaches the webview.
+#[tauri::command]
+pub fn vdi_pointer_held(window: Window) -> bool {
+    if window.label() != "main" || !window.is_visible().unwrap_or(false) {
+        return false;
     }
-    let _ = window.emit("flashfind:drop-ready", ());
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+            WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON},
+        };
+        // SAFETY: no hooks or buffers. Only test the current primary button's down bit.
+        unsafe {
+            let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+                VK_RBUTTON
+            } else {
+                VK_LBUTTON
+            };
+            GetAsyncKeyState(i32::from(button)) < 0
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn desk_primary_pressed() -> bool;
+        }
+        // SAFETY: this function only reads the NSEvent mouse button bitmask.
+        unsafe { desk_primary_pressed() }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        false
+    }
 }
 
 #[derive(Serialize)]
