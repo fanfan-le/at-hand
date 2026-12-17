@@ -7,6 +7,7 @@ mod extractor;
 mod indexer;
 mod layout;
 mod models;
+mod desk;
 mod screenshot;
 mod shot_ocr;
 mod vdi;
@@ -196,6 +197,7 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .manage(app_state)
+        .manage(desk::Paste::default())
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
@@ -209,6 +211,9 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
+                    if desk::handle_paste(app, shortcut, event.state) {
+                        return;
+                    }
                     if event.state != ShortcutState::Pressed {
                         return;
                     }
@@ -349,6 +354,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             drops::take_dropped_files,
+            desk::paste_queue,
+            desk::desk_files,
+            desk::desk_backup,
+            desk::open_tools,
+            clipboard::history_options,
+            clipboard::history_image,
+            screenshot::next_frame,
             open_launcher,
             layout::resize_launcher,
             layout::move_island,
@@ -357,6 +369,7 @@ pub fn run() {
             commands::search_all,
             commands::upsert_quick_item,
             commands::delete_quick_item,
+            commands::delete_records,
             commands::record_quick_use,
             commands::export_quick_items,
             commands::import_quick_items,

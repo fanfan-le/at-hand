@@ -52,7 +52,7 @@ fn copy_limited(input: impl Read, out: &mut impl io::Write, left: &mut u64) -> R
 }
 
 // Flatten only the selected files and keep both when two folders contain the same name.
-fn pack(paths: &[String], output: &Path) -> Result<(), String> {
+pub(crate) fn pack(paths: &[String], output: &Path) -> Result<(), String> {
     let mut zip = ZipWriter::new(File::create_new(output).map_err(|e| e.to_string())?);
     let mut names = HashSet::new();
     let mut left = MAX_BYTES;

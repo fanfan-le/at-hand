@@ -1,5 +1,30 @@
 #import <Vision/Vision.h>
 #include <string.h>
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+
+// Read only the change counter so paused clipboard contents are never fetched.
+long desk_change_count(void) {
+    @autoreleasepool { return [NSPasteboard generalPasteboard].changeCount; }
+}
+
+// Paste only on an explicit queue shortcut and never prompt for accessibility access.
+bool desk_paste(bool checkOnly) {
+    if (!AXIsProcessTrusted()) return false;
+    if (checkOnly) return true;
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, 9, true);
+    CGEventRef up = CGEventCreateKeyboardEvent(NULL, 9, false);
+    if (down && up) {
+        CGEventSetFlags(down, kCGEventFlagMaskCommand);
+        CGEventSetFlags(up, kCGEventFlagMaskCommand);
+        CGEventPost(kCGHIDEventTap, down);
+        CGEventPost(kCGHIDEventTap, up);
+    }
+    bool sent = down && up;
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+    return sent;
+}
 
 // The image borrows the validated RGBA buffer only for the synchronous request.
 char *shot_vision_read(const uint8_t *pixels, uint32_t width, uint32_t height) {
@@ -21,11 +46,13 @@ char *shot_vision_read(const uint8_t *pixels, uint32_t width, uint32_t height) {
             request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
         }
         if (![handler performRequests:@[request] error:NULL]) return NULL;
-        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        NSMutableArray *lines = [NSMutableArray array];
         for (VNRecognizedTextObservation *line in request.results) {
             NSString *text = [line topCandidates:1].firstObject.string;
-            if (text.length) [lines addObject:text];
+            CGRect rect = line.boundingBox;
+            if (text.length) [lines addObject:@{@"text":text, @"x":@(rect.origin.x), @"y":@(1 - CGRectGetMaxY(rect)), @"w":@(rect.size.width), @"h":@(rect.size.height)}];
         }
-        return strdup([lines componentsJoinedByString:@"\n"].UTF8String);
+        NSData *json = [NSJSONSerialization dataWithJSONObject:lines options:0 error:NULL];
+        return json ? strdup([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding].UTF8String) : NULL;
     }
 }

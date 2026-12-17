@@ -339,6 +339,30 @@ pub async fn take_frame(window: WebviewWindow) -> Result<Response, String> {
     Ok(Response::new(task.await.map_err(err)??))
 }
 
+// Each click requests exactly one more frame after the user manually scrolls.
+#[tauri::command]
+pub async fn next_frame(window: WebviewWindow) -> Result<Response, String> {
+    let (origin, size) = {
+        let state = window.state::<Capture>();
+        let active = state.0.lock().map_err(err)?;
+        let s = active
+            .as_ref()
+            .filter(|s| s.label == window.label() && s.frame.is_none())
+            .ok_or("截图会话无效")?;
+        (s.origin, s.size)
+    };
+    let scale = window.scale_factor().map_err(err)?;
+    window.hide().map_err(err)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        freeze(origin, size, scale)
+    })
+    .await;
+    window.show().map_err(err)?;
+    let _ = window.set_focus();
+    Ok(Response::new(result.map_err(err)??))
+}
+
 // Keep the original screen coordinates when turning a selection into a floating reference.
 #[tauri::command]
 pub fn pin_frame(

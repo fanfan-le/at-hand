@@ -10,6 +10,7 @@ import "./index.css";
 import "../assets/material.css";
 import "./themes.css";
 import "./vdi.css";
+import "./desk.css";
 
 const label = isTauriEnv() ? getCurrentWindow().label : "preview";
 if (!isTauriEnv()) document.body.classList.add("browser-stage");

@@ -1,0 +1,464 @@
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  X,
+  NotebookPen,
+  Files,
+  History,
+  Braces,
+  ClipboardList,
+  Shield,
+  ArchiveRestore,
+} from "lucide-react";
+import { api, isTauriEnv } from "../api";
+import {
+  emptySpace,
+  renderTemplate,
+  readBackup,
+  transforms,
+  type Workspace,
+  type Archive,
+  type Delivery,
+} from "../deskTools";
+import { HistoryTools } from "./HistoryTools";
+
+const tabs = {
+  便笺: NotebookPen,
+  文件: Files,
+  投递: History,
+  模板: ClipboardList,
+  文本: Braces,
+  隐私: Shield,
+  备份: ArchiveRestore,
+};
+export type DeskTab = keyof typeof tabs;
+interface Props {
+  /** Active tool, also used for routing native drops. */
+  start: DeskTab;
+  /** Change tool without opening another desktop window. */
+  change: (tab: DeskTab) => void;
+  /** References to the originals. No file contents are persisted. */
+  basket: string[];
+  /** Persist staging across panel collapses. */
+  setBasket: Dispatch<SetStateAction<string[]>>;
+  /** Optional snippet selected in the main list. */
+  template: string;
+  /** Show hidden recent files again. */
+  restore: () => void;
+  /** Stage only, the user confirms the destination in VDI. */
+  send: (paths: string[]) => void;
+  /** Return to the previous search. */
+  close: () => void;
+}
+
+function stored<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// All persistent content stays in the main webview. Nothing is shared with the island except queue size.
+export function Workbench({
+  start: tab,
+  change,
+  basket,
+  setBasket,
+  template,
+  restore,
+  send,
+  close,
+}: Props) {
+  const [spaces, setSpaces] = useState(() => stored<Workspace[]>("desk-spaces", [emptySpace("默认")]));
+  const [index, select] = useState(0);
+  const [name, rename] = useState("");
+  const [fields, fill] = useState(new Map<string, string>());
+  const [text, edit] = useState("");
+  const [past, log] = useState(() => stored<Delivery[]>("delivery-recent", []));
+  const [backup, review] = useState<Archive>();
+  const [count, remaining] = useState(0);
+  const [busy, wait] = useState(false);
+  const [pin, setPin] = useState(false);
+  const [status, say] = useState("");
+  const space = spaces[index];
+  const source = template || space.template;
+  const result = renderTemplate(source, fields);
+  const native = isTauriEnv();
+
+  // Preserve visible edits when storage is full and tell the user to make a backup.
+  function save(next: Workspace[]) {
+    setSpaces(next);
+    try {
+      localStorage.setItem("desk-spaces", JSON.stringify(next));
+      say("");
+    } catch {
+      say("本地空间不足，未保存，请先备份");
+    }
+  }
+  function update(value: Partial<Workspace>) {
+    save(spaces.map((s, i) => (i === index ? { ...s, ...value } : s)));
+  }
+  async function run(task: () => Promise<unknown>) {
+    if (busy) return;
+    wait(true);
+    say("");
+    try {
+      const message = await task();
+      if (typeof message === "string") say(message);
+    } catch (e) {
+      say(String(e));
+    } finally {
+      wait(false);
+    }
+  }
+  const copy = (s: string) =>
+    run(async () => {
+      if (!s.trim()) return "请填写内容";
+      await api.copyText(s);
+      return "已复制";
+    });
+  const queue = (skip: boolean) =>
+    invoke<number>("paste_queue", { values: skip ? null : [], skip }).then(remaining);
+  useEffect(() => {
+    if (!native) return;
+    void invoke<number>("paste_queue", { values: null, skip: false })
+      .then(remaining)
+      .catch((e) => say(String(e)));
+    const off = listen<number>("queue-size", (e) => remaining(e.payload));
+    return () => {
+      off.then((fn) => fn());
+      void getCurrentWindow().setAlwaysOnTop(false);
+    };
+  }, []);
+  // Import is additive. Do not overwrite a workspace or an existing quick item's primary key.
+  async function accept() {
+    if (!backup) return;
+    const next = [...spaces, ...backup.spaces.map((s) => ({ ...s, name: s.name + " · 恢复" }))];
+    const n = await api.importQuickItems(JSON.stringify(backup.items));
+    review(undefined);
+    localStorage.setItem("desk-spaces", JSON.stringify(next));
+    setSpaces(next);
+    return "已新增 " + n + " 条常用内容、" + backup.spaces.length + " 个工作空间";
+  }
+  const titles = {
+    便笺: "工作便笺",
+    文件: "文件暂存",
+    投递: "VDI 投递记录",
+    模板: "填空模板",
+    文本: "文本处理",
+    隐私: "剪贴板与隐私",
+    备份: "本地备份与恢复",
+  };
+  return (
+    <div
+      className="desk"
+      role="dialog"
+      aria-label="工具箱"
+      aria-modal="true"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && busy) e.preventDefault();
+      }}
+    >
+      <aside>
+        {(Object.keys(tabs) as DeskTab[]).map((k) => {
+          const Icon = tabs[k];
+          return (
+            <button
+              key={k}
+              aria-pressed={tab === k}
+              disabled={busy}
+              onClick={() => {
+                say("");
+                change(k);
+              }}
+            >
+              <Icon size={15} />
+              {k}
+            </button>
+          );
+        })}
+      </aside>
+      <div className="desk-body">
+        <header data-tauri-drag-region>
+          <strong>{titles[tab]}</strong>
+          {count > 0 && (
+            <>
+              <span>F8 · {count}</span>
+              <button onClick={() => run(() => queue(true))}>跳过</button>
+              <button onClick={() => run(() => queue(false))}>结束</button>
+            </>
+          )}
+          <button autoFocus aria-label="关闭工具箱" disabled={busy} onClick={close}>
+            <X size={17} />
+          </button>
+        </header>
+        <article key={tab}>
+          {(tab === "便笺" || (tab === "模板" && !template)) && (
+            <div className="desk-actions">
+              <select
+                aria-label="工作空间"
+                value={index}
+                onChange={(e) => {
+                  select(+e.target.value);
+                  fill(new Map());
+                }}
+              >
+                {spaces.map((s, i) => (
+                  <option key={i} value={i}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                placeholder="新空间名称"
+                maxLength={30}
+                value={name}
+                onChange={(e) => rename(e.target.value)}
+              />
+              <button
+                disabled={!name.trim() || spaces.some((s) => s.name === name.trim())}
+                onClick={() => {
+                  save([...spaces, emptySpace(name.trim())]);
+                  select(spaces.length);
+                  rename("");
+                  fill(new Map());
+                }}
+              >
+                新建
+              </button>
+            </div>
+          )}
+          {tab === "便笺" && (
+            <>
+              <textarea
+                placeholder="随手记下来，按工作空间自动保存在本机…"
+                value={space.note}
+                onChange={(e) => update({ note: e.target.value })}
+              />
+              <div className="desk-actions">
+                <button disabled={!space.note} onClick={() => copy(space.note)}>
+                  复制便笺
+                </button>
+                {native && (
+                  <button
+                    aria-pressed={pin}
+                    onClick={() =>
+                      run(async () => {
+                        await getCurrentWindow().setAlwaysOnTop(!pin);
+                        setPin(!pin);
+                      })
+                    }
+                  >
+                    {pin ? "取消置顶" : "面板置顶"}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {tab === "模板" && (
+            <>
+              <p>
+                用 {"{{客户}}"} 填空，{"{{日期}}"} 和 {"{{当前时间}}"} 自动填写。常用文本也支持这些变量。
+              </p>
+              {!template && (
+                <textarea
+                  value={source}
+                  onChange={(e) => {
+                    update({ template: e.target.value });
+                    fill(new Map());
+                  }}
+                />
+              )}
+              {Array.from(result.fields, ([key, options]) => (
+                <label key={key} className="desk-actions">
+                  {key}
+                  {options.length ? (
+                    <select
+                      value={fields.get(key) ?? options[0]}
+                      onChange={(e) => fill(new Map(fields).set(key, e.target.value))}
+                    >
+                      {options.map((v, i) => (
+                        <option key={i}>{v}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={fields.get(key) ?? ""}
+                      onChange={(e) => fill(new Map(fields).set(key, e.target.value))}
+                    />
+                  )}
+                </label>
+              ))}
+              <pre>{result.text}</pre>
+              <button
+                disabled={
+                  !result.text ||
+                  Array.from(result.fields).some(([k, v]) => !(fields.get(k) ?? v[0])?.trim())
+                }
+                onClick={() => copy(renderTemplate(source, fields).text)}
+              >
+                复制填写结果
+              </button>
+            </>
+          )}
+          {tab === "文本" && (
+            <>
+              <textarea
+                placeholder="粘贴要处理的文字…"
+                value={text}
+                onChange={(e) => edit(e.target.value)}
+              />
+              <div className="desk-actions">
+                {Object.entries(transforms).map(([k, fn]) => (
+                  <button key={k} disabled={!text} onClick={() => run(async () => edit(fn(text)))}>
+                    {k}
+                  </button>
+                ))}
+                <button disabled={!text} onClick={() => copy(text)}>
+                  复制结果
+                </button>
+              </div>
+            </>
+          )}
+          {tab === "文件" && (
+            <>
+              <div className="desk-actions">
+                <button
+                  disabled={!native || busy}
+                  onClick={() =>
+                    run(async () => {
+                      const paths = await open({ multiple: true, directory: false });
+                      if (paths) setBasket((old) => Array.from(new Set([...old, ...paths])));
+                    })
+                  }
+                >
+                  选取文件
+                </button>
+                <button disabled={!basket.length || busy} onClick={() => send(basket)}>
+                  加入 VDI
+                </button>
+                {[false, true].map((zip) => (
+                  <button
+                    key={String(zip)}
+                    disabled={!native || busy || !basket.length}
+                    onClick={() => run(() => invoke("desk_files", { paths: basket, zip }))}
+                  >
+                    {zip ? "存为 ZIP" : "复制文件"}
+                  </button>
+                ))}
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    restore();
+                    say("已恢复最近列表中的文件");
+                  }}
+                >
+                  恢复最近列表
+                </button>
+              </div>
+              <p>从列表右键加入，也可以拖放文件至此。移除只清理暂存列表。</p>
+              {basket.map((path) => (
+                <div className="desk-row" key={path}>
+                  <span title={path}>{path}</span>
+                  <button
+                    aria-label="移除"
+                    disabled={busy}
+                    onClick={() => setBasket((old) => old.filter((p) => p !== path))}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+          {tab === "投递" && (
+            <>
+              <div className="desk-actions">
+                <p>本机仅保留最近 20 次投递的路径和状态。</p>
+                <button
+                  disabled={!past.length}
+                  onClick={() => {
+                    localStorage.removeItem("delivery-recent");
+                    log([]);
+                  }}
+                >
+                  清空记录
+                </button>
+              </div>
+              {past.map(({ paths, folder, ok, time, mode }, i) => (
+                <div className="desk-row" key={i}>
+                  <span title={paths.join("\n")}>
+                    {ok ? "完成" : "失败"} · {new Date(time).toLocaleString()} ·{" "}
+                    {{ copy: "复制", pack: "打包", extract: "解压" }[mode]} {paths.length} 项<br />
+                    {paths[0]} → {folder}
+                  </span>
+                  <button onClick={() => send(paths)}>重新选入</button>
+                </div>
+              ))}
+            </>
+          )}
+          {tab === "隐私" && <HistoryTools />}
+          {tab === "备份" && (
+            <>
+              <p>
+                明文 JSON
+                包含常用内容、工作空间、便笺和模板。请妥善保管。剪贴板、文件和投递记录不参与备份。
+              </p>
+              <div className="desk-actions">
+                <button
+                  disabled={!native || busy}
+                  onClick={() =>
+                    run(async () =>
+                      invoke("desk_backup", {
+                        data: JSON.stringify({
+                          version: 1,
+                          spaces,
+                          items: JSON.parse(await api.exportQuickItems()),
+                        }),
+                      }),
+                    )
+                  }
+                >
+                  保存备份
+                </button>
+                <button
+                  disabled={!native || busy}
+                  onClick={() =>
+                    run(async () => {
+                      review(undefined);
+                      const json = await invoke<string | null>("desk_backup", { data: null });
+                      if (json) review(readBackup(json));
+                    })
+                  }
+                >
+                  选择备份
+                </button>
+              </div>
+              {backup && (
+                <>
+                  <p>
+                    将追加 {backup.items.length} 条常用内容和 {backup.spaces.length}{" "}
+                    个工作空间，重复导入会保留副本。
+                  </p>
+                  <div className="desk-actions">
+                    <button disabled={busy} onClick={() => run(accept)}>
+                      确认追加
+                    </button>
+                    <button disabled={busy} onClick={() => review(undefined)}>
+                      取消
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </article>
+        {(status || busy) && <p role="status">{busy ? "处理中…" : status}</p>}
+      </div>
+    </div>
+  );
+}

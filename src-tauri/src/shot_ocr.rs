@@ -3,9 +3,21 @@ use tauri::{
     WebviewWindow,
 };
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Line {
+    text: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
 // Read the flattened crop only. No original pixels under a redaction, temporary files or network.
 #[tauri::command]
-pub async fn read_selection(window: WebviewWindow, request: Request<'_>) -> Result<String, String> {
+pub async fn read_selection(
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<serde_json::Value, String> {
     if !window.label().starts_with("shot-") {
         return Err("请从截图窗口识字".into());
     }
@@ -22,9 +34,28 @@ pub async fn read_selection(window: WebviewWindow, request: Request<'_>) -> Resu
     let (w, h) = (dimension("x-width"), dimension("x-height"));
     check_size(w, h, bytes.len())?;
     let crop = bytes.clone();
-    tauri::async_runtime::spawn_blocking(move || recognize(crop, w, h))
-        .await
-        .map_err(|e| e.to_string())?
+    let layout = dimension("x-layout") == 1;
+    tauri::async_runtime::spawn_blocking(move || {
+        if layout {
+            read_lines(crop, w, h).map(|lines| serde_json::json!(lines))
+        } else {
+            recognize(crop, w, h).map(serde_json::Value::String)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// Preserve the original fast-copy output for ordinary recognition.
+fn recognize(pixels: Vec<u8>, w: u32, h: u32) -> Result<String, String> {
+    let lines = read_lines(pixels, w, h)?;
+    clean(
+        &lines
+            .into_iter()
+            .map(|l| l.text)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 // Bound both the allocation and the native framework's row stride.
@@ -74,7 +105,7 @@ mod win {
         Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
     };
 
-    type Reply = mpsc::Sender<Result<String, String>>;
+    type Reply = mpsc::Sender<Result<Vec<super::Line>, String>>;
     type Job = (Vec<u8>, u32, u32, Reply);
 
     // Retain one engine on its own MTA thread. Warming it in parallel with capture
@@ -115,7 +146,7 @@ mod win {
         pixels: &mut [u8],
         w: u32,
         h: u32,
-    ) -> windows::core::Result<String> {
+    ) -> windows::core::Result<Vec<super::Line>> {
         for px in pixels.chunks_exact_mut(4) {
             px.swap(0, 2);
         }
@@ -129,9 +160,24 @@ mod win {
         let result = engine.RecognizeAsync(&bitmap)?.join()?;
         let mut lines = Vec::new();
         for line in result.Lines()? {
-            lines.push(line.Text()?.to_string());
+            // Normalize word bounds so masks follow any downsampling applied by the editor.
+            let (mut x, mut y, mut right, mut bottom) = (1f64, 1f64, 0f64, 0f64);
+            for word in line.Words()? {
+                let r = word.BoundingRect()?;
+                x = x.min(r.X as f64 / w as f64);
+                y = y.min(r.Y as f64 / h as f64);
+                right = right.max((r.X + r.Width) as f64 / w as f64);
+                bottom = bottom.max((r.Y + r.Height) as f64 / h as f64);
+            }
+            lines.push(super::Line {
+                text: line.Text()?.to_string(),
+                x,
+                y,
+                w: right - x,
+                h: bottom - y,
+            });
         }
-        Ok(lines.join("\n"))
+        Ok(lines)
     }
 }
 
@@ -141,7 +187,7 @@ pub fn warm_up() {
 }
 
 #[cfg(windows)]
-fn recognize(pixels: Vec<u8>, w: u32, h: u32) -> Result<String, String> {
+fn read_lines(pixels: Vec<u8>, w: u32, h: u32) -> Result<Vec<Line>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     win::engine()
         .try_send((pixels, w, h, tx))
@@ -149,11 +195,11 @@ fn recognize(pixels: Vec<u8>, w: u32, h: u32) -> Result<String, String> {
     let text = rx
         .recv_timeout(std::time::Duration::from_secs(10))
         .map_err(|_| "系统识字未响应，请重试")??;
-    clean(&text)
+    Ok(text)
 }
 
 #[cfg(target_os = "macos")]
-fn recognize(pixels: Vec<u8>, w: u32, h: u32) -> Result<String, String> {
+fn read_lines(pixels: Vec<u8>, w: u32, h: u32) -> Result<Vec<Line>, String> {
     use std::ffi::{c_char, CStr};
     extern "C" {
         fn shot_vision_read(pixels: *const u8, width: u32, height: u32) -> *mut c_char;
@@ -167,12 +213,12 @@ fn recognize(pixels: Vec<u8>, w: u32, h: u32) -> Result<String, String> {
         }
         let value = CStr::from_ptr(text).to_string_lossy().into_owned();
         free(text);
-        clean(&value)
+        serde_json::from_str(&value).map_err(|e| e.to_string())
     }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn recognize(_: Vec<u8>, _: u32, _: u32) -> Result<String, String> {
+fn read_lines(_: Vec<u8>, _: u32, _: u32) -> Result<Vec<Line>, String> {
     Err("当前系统不支持截图识字".into())
 }
 

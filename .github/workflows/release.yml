@@ -3,7 +3,7 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 on:
   push:
     branches: ["main"]
-    paths: ["src-tauri/tauri.conf.json", ".github/workflows/release.yml"]
+    paths: ["src-tauri/tauri.conf.json"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -57,10 +57,13 @@ jobs:
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
-          - 截图与框选识字默认全局生效，升级保留已关闭的选择和自定义按键。
-          - 按截图或框选识字快捷键，直接截取当前画面。打开偏好设置也能使用，录入新按键时暂停触发。
-          - 点面板「截图」可暂时隐藏面板。完成、取消或钉图后原位恢复，保留搜索和编辑状态。Windows 减少截图时的窗口过渡效果。
-          - 重新设计了 19 款悬浮伙伴。搜索、截图工具栏和 VDI 面板随伙伴切换配色，拖入文件时由送货无人机接应。
+          - 右键删除单条剪贴板或常用记录。文件可从「最近」移除，磁盘原件保留。
+          - 多选支持合并去重、两条对比和 F8 顺序粘贴。右键伙伴可控制队列、暂存文件或管理便笺。
+          - 截图支持手动续接、二维码、简单表格和敏感行遮挡。分享前请检查识别及遮挡结果。
+          - 工具箱新增工作空间、模板、文本转换、本地备份、VDI 投递记录和隐私暂停。图片历史默认关闭。
+          - 在「剪贴板」和「常用」底栏点「多选」，可以逐条勾选，也可以按 Ctrl / ⌘ + A 全选当前结果。
+          - 支持先搜索、筛选再清理。确认页列出待删内容和置顶数量，按 Esc 可返回调整。确认删除后无法撤销。
+          - 仅处理选中记录，保留其他记录和本地文件。数据库写入失败时整批回滚。
 
           Windows 用户可在官网核对 EXE 的 SHA-256。macOS 版尚未经过 Apple 公证。
 
@@ -87,10 +90,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # This draft already has signed Windows and ARM assets from the same sources.
         include:
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          # Reserve ARM capacity for Apple Silicon. Intel builds run on native hardware.
           - platform: macos-15-intel
             args: "--target x86_64-apple-darwin"
+          - platform: windows-latest
+            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -106,7 +113,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2

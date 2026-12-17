@@ -19,6 +19,7 @@ export function Island({
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
+  const [remaining,setRemaining]=useState(0);
   const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
   const [moving, setMoving] = useState(false);
@@ -69,6 +70,7 @@ export function Island({
     const copied = listen<NonNullable<typeof timing>>("ocr-copied", ({ payload }) =>
       setTiming(payload),
     );
+    const queue=listen<number>("queue-size",({payload})=>setRemaining(payload));
     const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
@@ -77,6 +79,7 @@ export function Island({
     return () => {
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
+      queue.then(off=>off());
       hint.then((off) => off());
       greet.then((off) => off());
       unlisten.then((off) => off());
@@ -90,6 +93,7 @@ export function Island({
   return (
     <button
       className="island"
+      onContextMenu={e=>{e.preventDefault();if(isTauriEnv())void invoke("open_tools");else onOpen();}}
       data-drag={drag}
       data-shape={dock.shape}
       data-side={moving ? "free" : dockSide(dock)}
@@ -132,7 +136,7 @@ export function Island({
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
-      {available && !drag && !timing && <span className="island-update" aria-hidden="true">新</span>}
+      {(available || remaining>0) && !drag && !timing && <span className="island-update" aria-hidden="true">{remaining||"新"}</span>}
       {timing && !drag ? (
         <span
           className="copy-timing"

@@ -32,7 +32,7 @@ jobs:
             package-lock.json
             website/package-lock.json
       - run: npm ci
-      - run: node --test tests/capture.test.cjs tests/companions.test.cjs
+      - run: node --test tests/capture.test.cjs tests/companions.test.cjs tests/records.test.cjs
       - run: npm run build
       - run: npm --prefix website ci
       - run: npm run website:build

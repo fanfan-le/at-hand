@@ -1,4 +1,4 @@
-use crate::db::{default_watch_dirs, Database};
+use crate::db::{default_watch_dirs, Database, RecordScope};
 use crate::indexer::IndexerState;
 use crate::models::{AppSettings, IndexStats, QuickItem, SearchResponse};
 use chrono::Local;
@@ -72,6 +72,21 @@ pub fn upsert_quick_item(state: State<'_, AppState>, item: QuickItem) -> Result<
 pub fn delete_quick_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
     db.delete_quick_item(&id).map_err(|e| e.to_string())
+}
+
+// Restrict bulk deletion to the launcher's confirmed list, not the island or a pin.
+#[tauri::command]
+pub fn delete_records(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    scope: RecordScope,
+    ids: Vec<String>,
+) -> Result<usize, String> {
+    if window.label() != "main" {
+        return Err("请从手边面板删除记录".into());
+    }
+    let mut db = state.db.lock().map_err(|e| e.to_string())?;
+    db.delete_records(scope, &ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

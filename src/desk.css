@@ -1,0 +1,251 @@
+/* All desk surfaces follow the current companion, including compact window sizes. */
+.row-popup,
+.desk {
+  position: fixed;
+  z-index: 55;
+  color: var(--ink);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow:
+    0 12px 34px #14284921,
+    0 2px 4px #1428490b;
+}
+.row-popup {
+  padding: 7px;
+  width: 230px;
+  max-height: 185px;
+  overflow: auto;
+  background: white;
+}
+.row-popup strong,
+.row-popup p {
+  padding: 5px 9px;
+  color: var(--muted);
+}
+.row-popup strong {
+  font-weight: 500;
+}
+.row-popup button,
+.address-copies button,
+.desk button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.row-popup button,
+.address-copies button {
+  width: 100%;
+}
+.row-popup .danger {
+  color: #b21a3c;
+}
+.row-popup .danger:hover {
+  background: #fff0f3;
+}
+.address-copies {
+  max-height: 98px;
+  overflow: auto;
+  margin-block: 8px;
+  color: var(--accent);
+}
+.address-copies button,
+.row-popup button:enabled:hover {
+  background: var(--wash);
+}
+.address-copies button + button {
+  margin-top: 4px;
+}
+.shot .shot-reading {
+  max-height: 96vh;
+  overflow: auto;
+}
+.shot .address-copies button {
+  color: var(--accent);
+  background: var(--wash);
+}
+.desk {
+  inset: 7px;
+  display: flex;
+  overflow: hidden;
+}
+.desk aside {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 6px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+}
+.desk-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: white;
+}
+.desk header,
+.desk-actions,
+.desk-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.desk header {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px 6px 16px;
+}
+.desk header strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.desk header span {
+  color: var(--accent);
+}
+.desk article {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+}
+.desk article > * {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.desk-actions {
+  flex-wrap: wrap;
+}
+.desk article button,
+.batch-sheet .desk-actions button {
+  color: var(--accent);
+  background: var(--wash);
+  padding: 6px 9px;
+}
+.desk aside button[aria-pressed="true"],
+.desk button:hover:enabled,
+.desk button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+.desk :disabled,
+.batch-sheet .desk-actions :disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.desk p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.desk p[role="status"] {
+  padding: 6px 14px;
+  background: var(--wash);
+  max-height: 60px;
+  overflow: auto;
+  color: var(--accent);
+}
+.desk :is(textarea, input:not([type="checkbox"]), select),
+.desk-actions select {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline-color: var(--accent);
+  color: var(--ink);
+  background: var(--paper);
+  user-select: text;
+  min-width: 0;
+}
+.desk select {
+  max-width: 140px;
+}
+.desk input:not([type="checkbox"]) {
+  width: 120px;
+  flex: 1;
+}
+.desk article textarea {
+  resize: none;
+  min-height: 86px;
+  width: 100%;
+  flex: 1;
+  line-height: 1.7;
+  padding: 11px;
+}
+.desk-row {
+  width: 100%;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 7px;
+}
+.desk-row span,
+.desk label {
+  overflow-wrap: anywhere;
+}
+.desk-row span {
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.desk pre,
+.desk-preview pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.6;
+  background: var(--paper);
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin-block: 4px;
+  width: 100%;
+}
+.desk-preview .insert {
+  color: #066342;
+  background: #dcfce7;
+}
+.desk-preview .remove {
+  color: #96243b;
+  background: #ffe4e6;
+}
+.desk-preview pre span {
+  display: block;
+}
+.desk img {
+  max-height: 155px;
+  object-fit: contain;
+}
+.batch-sheet section b {
+  width: 19px;
+  text-align: center;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+}
+@media (max-width: 510px) {
+  .desk aside {
+    padding: 6px 3px;
+  }
+  .desk aside button {
+    padding: 7px;
+  }
+  .desk article {
+    padding: 10px;
+  }
+  .desk-actions {
+    gap: 4px;
+  }
+  .desk header button {
+    padding: 5px;
+  }
+}

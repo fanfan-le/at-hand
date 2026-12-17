@@ -204,6 +204,19 @@ export const api = {
     return invoke<QuickItem>("upsert_quick_item", { item });
   },
 
+  // Match the desktop transaction in preview. Never interpret a record ID as a file path.
+  async deleteRecords(scope: "quick" | "clipboard", ids: string[]): Promise<number> {
+    if (!ids.length) return 0;
+    if (isTauriEnv()) return invoke<number>("delete_records", { scope, ids });
+    const rows = scope === "quick" ? mockQuickItems : mockClipboard;
+    const selected = new Set(ids);
+    const before = rows.length;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (selected.has(rows[i].id)) rows.splice(i, 1);
+    }
+    return before - rows.length;
+  },
+
   async deleteQuickItem(id: string): Promise<void> {
     if (!isTauriEnv()) {
       const index = mockQuickItems.findIndex((it) => it.id === id);

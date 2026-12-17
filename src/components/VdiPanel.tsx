@@ -163,6 +163,12 @@ export function VdiPanel({
         } catch (e) {
           result = { error: String(e) };
         }
+        // History is optional and cannot change the result of delivery.
+        if(!preview) try {
+          const old=JSON.parse(localStorage.getItem("delivery-recent") || "[]");
+          const recent={paths:batch,folder,mode,ok:"dest" in result,time:Date.now()};
+          localStorage.setItem("delivery-recent",JSON.stringify([recent,...old].slice(0,20)));
+        } catch { /* Storage may be full. */ }
         setResults((prev) => {
           const next = new Map(prev);
           for (const item of batch) next.set(item, result);

@@ -12,12 +12,13 @@ import {
   CornerDownLeft,
   ChevronLeft,
   Plus,
-  Settings,
+  Settings, LayoutGrid,
   RefreshCw,
   Copy,
   FolderOpen,
   Send,
   Trash2,
+  ListChecks,
   Pencil,
   CloudDownload,
   ChevronsRight,
@@ -45,6 +46,10 @@ import type {
 } from "./types";
 
 import { Greeter } from "../assets/Greeter";
+import { AddressCopies } from "./components/AddressCopies";
+import { BatchDelete, type Batch } from "./components/BatchDelete";
+import { RecordMenu, type Target } from "./components/RecordMenu";
+import { Workbench, type DeskTab } from "./components/Workbench";
 import { ResultList } from "./components/ResultList";
 import {
   arrangeResults,
@@ -100,6 +105,14 @@ export function App() {
   const [vdiPending, setVdiPending] = useState(0);
   const [vdi, setVdi] = useState<string[] | null>(null);
   const [format, setFormat] = useState("");
+  const [popup,setPopup]=useState<Target>();
+  const [desk,setDesk]=useState<DeskTab>();
+  const [template,setTemplate]=useState("");
+  const [basket,setBasket]=useState<string[]>([]);
+  const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
+    try { return JSON.parse(localStorage.getItem("hidden-recent") || "[]"); } catch {return [];}
+  });
+  const stash=useCallback((paths:string[])=>setBasket(old=>Array.from(new Set([...old,...paths]))),[]);
   const addFiles = useCallback((paths: string[]) => {
     if (!paths.length) return;
     setVdiOpen(true);
@@ -124,9 +137,11 @@ export function App() {
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState("");
   const [changingClip, setChangingClip] = useState(false);
+  const [batch, setBatch] = useState<Batch | null>(null);
   // A previous confirmation must not remain armed when reopening the preview.
   useEffect(() => {
     if (!active || (narrow && !detail)) setConfirmId("");
+    if (!active) {setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
   }, [active, narrow, detail]);
   useEffect(() => {
     const resize = () => {
@@ -209,6 +224,7 @@ export function App() {
   // Keep global capture available while browsing either file pane.
   useEffect(() => {
     if (!isTauriEnv()) return;
+    const queueError=listen("queue-error",()=>notify("粘贴失败，当前项已保留，请检查目标应用权限"));
     const ended = listen("capture-ended", () => setCapturing(false));
     const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
     void bindKey(readKeys()).catch(e => {
@@ -216,7 +232,7 @@ export function App() {
       notify("全局快捷键不可用，请在偏好设置中更换或使用托盘截图");
     });
     return () => {
-      for (const event of [errors, ended]) void event.then(off => off());
+      for (const event of [errors, ended, queueError]) void event.then(off => off());
     };
   }, [notify]);
   useEffect(() => {
@@ -305,6 +321,7 @@ export function App() {
   useEffect(() => {
     if (!isTauriEnv()) return;
     const focus = listen("flashfind:focus", () => setActive(true));
+    const tools=listen("desk-tools",()=>{setActive(true);setDesk("便笺");});
     const rest = listen("flashfind:rest", () => setActive(false));
     const update = listen("flashfind:check-update", () => {
       openUpdates();
@@ -312,7 +329,7 @@ export function App() {
     });
     getCurrentWindow().isVisible().then(setActive);
     return () => {
-      for (const event of [focus, rest, update]) event.then((off) => off());
+      for (const event of [focus, rest, update, tools]) event.then((off) => off());
     };
   }, [handleCheckUpdate, openUpdates]);
 
@@ -323,7 +340,7 @@ export function App() {
       if (disposed) return;
       try {
         const { paths, skipped } = await api.takeDroppedFiles();
-        addFiles(paths);
+        if(desk==="文件") stash(paths); else addFiles(paths);
         if (skipped) notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
       } catch {
         notify("无法接收文件，请重新拖入");
@@ -335,8 +352,8 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [addFiles, notify]);
-  const modal = showSettings || editingQuick !== undefined;
+  }, [addFiles, notify, desk, stash]);
+  const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   useEffect(() => {
     if (vdiOpen && vdi?.length && modal)
       notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
@@ -387,8 +404,13 @@ export function App() {
   }, [active, capturing, modal, vdiOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
-    () => (error ? [] : arrangeResults(results, scope, query, settings.enableClipboard)),
-    [results, scope, query, settings.enableClipboard, error],
+    () => {
+      if(error) return [];
+      const rows=arrangeResults(results, scope, query, settings.enableClipboard);
+      // Hiding is local to the recent list. Explicit searches still include the indexed file.
+      return scope==="all" && !query.trim() ? rows.filter(row=>row.type!=="file"||!hiddenFiles.includes(row.item.path)) : rows;
+    },
+    [results, scope, query, settings.enableClipboard, error, hiddenFiles],
   );
   const lastIndex = useRef<IndexStats | null>(null);
   useEffect(() => {
@@ -468,6 +490,9 @@ export function App() {
               ? draft
               : entry.item.value;
           if (!text.trim()) return;
+          if(entry.item.kind==="snippet" && /\{\{[^{}\n]+\}\}/.test(text)){
+            setTemplate(text);setDesk("模板");return;
+          }
 
           if (entry.item.kind === "url") {
             await api.openPath(entry.item.value);
@@ -552,6 +577,12 @@ export function App() {
         return;
       }
       if (!active) return;
+      // Batch selection handles Escape and confirmation without firing row actions.
+      if (batch) return;
+      if (popup || desk) {
+        if (e.key==="Escape"){setPopup(undefined);setDesk(undefined);setTemplate("");}
+        return;
+      }
       if (editingQuick !== undefined || showSettings) {
         if (e.key === "Escape") {
           setEditingQuick(undefined);
@@ -626,6 +657,7 @@ export function App() {
     pending,
     editingQuick,
     showSettings,
+    batch, popup, desk,
     unified,
     secondary,
     selected,
@@ -773,6 +805,7 @@ export function App() {
                   {narrow ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
                 </button>
               )}
+              <button title="工具箱" aria-label="工具箱" onClick={()=>setDesk("便笺")}><LayoutGrid size={16}/></button>
               <button
                 onClick={() => setShowSettings(true)}
                 title={`偏好设置 (${modifier},)`}
@@ -932,6 +965,12 @@ export function App() {
           <main aria-busy={pending} className={selected ? "" : "no-result"}>
             <ResultList
               entries={unified}
+              context={(entry,i,x,y)=>{
+                if(pending || changingClip || draft!==null) return;
+                setSelectedIdx(i);
+                setConfirmId("");
+                setPopup({entry,x,y});
+              }}
               pending={pending}
               searching={!!query.trim()}
               home={home}
@@ -1179,6 +1218,7 @@ export function App() {
                         {confirmId === selected.item.id ? "确认删除" : <Trash2 size={16} />}
                       </button>
                     </div>
+                    <AddressCopies text={selected.item.content} copy={copyPart} />
                     <div className={selected.item.kind === "code" ? "clip-content font-mono" : "clip-content"}>
                       {selected.item.content}
                     </div>
@@ -1206,6 +1246,21 @@ export function App() {
                 )}
                 {secondaryLabel}
                 <kbd>{modifier}D</kbd>
+              </button>
+            )}
+            {selected && (scope === "quick" || scope === "clipboard") && (
+              <button
+                className="secondary batch-open"
+                title={draft !== null ? "请先结束临时改写" : "多选 · 合并复制、对比、顺序粘贴或删除"}
+                disabled={pending || changingClip || draft !== null}
+                onClick={() => {
+                  // Capture the displayed results, not later arrivals or another scope's matches.
+                  setConfirmId("");
+                  const entries = unified.filter((entry): entry is Batch["entries"][number] => entry.type === scope);
+                  setBatch({ scope, entries });
+                }}
+              >
+                <ListChecks size={15} /> 多选
               </button>
             )}
             <span className="legend">
@@ -1243,6 +1298,38 @@ export function App() {
           <div className="toast" role="status">
             {toast}
           </div>
+        )}
+        {popup && <RecordMenu target={popup} cancel={()=>setPopup(undefined)} finish={action=>{
+          const {entry}=popup;
+          if(entry.type==="file"){
+            if(action==="basket"){stash([entry.item.path]);notify("已加入工具箱 · 文件暂存");}
+            else {
+              const list=Array.from(new Set([entry.item.path,...hiddenFiles])).slice(0,500);
+              localStorage.setItem("hidden-recent",JSON.stringify(list));
+              setHiddenFiles(list);
+              notify("已从最近移除，原文件保留");
+            }
+          } else {notify("已删除记录");void refreshSearch();void refreshStats();}
+          setPopup(undefined);setSelectedIdx(0);closeDetail();
+        }}/>}
+        {desk && <Workbench start={desk} change={setDesk} basket={basket} setBasket={setBasket} template={template}
+          restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
+          send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
+          close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}
+        {batch && (
+          <BatchDelete
+            batch={batch}
+            queued={()=>{setBatch(null);collapse();}}
+            onClose={() => setBatch(null)}
+            onDeleted={count => {
+              setBatch(null);
+              setSelectedIdx(0);
+              closeDetail();
+              notify(count ? "已删除 " + count + " 条记录" : "选中的记录已不存在");
+              void refreshSearch();
+              void refreshStats();
+            }}
+          />
         )}
         {editingQuick !== undefined && (
           <QuickItemModal

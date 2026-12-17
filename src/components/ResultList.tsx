@@ -26,7 +26,7 @@ const kinds = {
   snippet: [MessageSquareText, "文本"],
 } as const;
 
-function describe(entry: UnifiedResult, searching: boolean) {
+export function describe(entry: UnifiedResult, searching: boolean) {
   if (entry.type === "file") {
     const { name, snippet, path, ocrUsed, ext, modifiedAt } = entry.item;
     const image = ["png", "jpeg", "jpg", "webp", "bmp"].includes(ext);
@@ -62,6 +62,8 @@ interface Props {
   entries: UnifiedResult[];
   index: number;
   select: (index: number) => void;
+  /** Right-click should act on this row, even when a different result is selected. */
+  context: (entry:UnifiedResult, index:number, x:number, y:number)=>void;
   execute: (entry: UnifiedResult) => void;
   empty: string;
   reset: () => void;
@@ -85,6 +87,7 @@ export function ResultList({
   index,
   select,
   execute,
+  context,
   empty,
   reset,
   resetLabel,
@@ -127,6 +130,10 @@ export function ResultList({
             className="result"
             aria-keyshortcuts={i < 9 ? "Alt+" + (i + 1) : undefined}
             onMouseDown={(e) => e.preventDefault()}
+            onContextMenu={e => {
+              e.preventDefault();
+              context(entry,i,e.clientX,e.clientY);
+            }}
             onClick={() => select(i)}
             onDoubleClick={() => execute(entry)}
           >

@@ -24,8 +24,10 @@ import {
 import { api, isTauriEnv } from "../api";
 import { useDock } from "../dock";
 import { bounds, compose, png, surface, type Box, type Mark, type Point } from "./drawing";
-import { fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
+import { masks, table, overlap, type Line } from "./extract";
+import { decodeFrame, fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
 import { chord, labelKey, readKeys } from "./keys";
+import { AddressCopies } from "../components/AddressCopies";
 import { Pinned, type PinData } from "./Pinned";
 import { adjust, edges, type Edge } from "./crop";
 import { Loupe } from "./Loupe";
@@ -307,17 +309,70 @@ function Editor({
   }
 
   // Let users check ambiguous characters before copying from a regular screenshot.
-  async function copyReading() {
-    if (!reading?.trim() || busy) return;
+  async function copyReading(value = reading) {
+    if (!value?.trim() || busy) return;
     setBusy(true);
     try {
-      await api.copyText(reading);
+      await api.copyText(value);
       close();
     } catch (e) {
       setMessage("复制失败 · " + String(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  const scrollArea=useRef<Box>();
+  // Freeze one additional crop per explicit action. The user controls scrolling in the source app.
+  async function extra(mode:"qr"|"table"|"mask"|"scroll"){
+    if(!image||!box||busy||!selected)return;
+    setBusy(true);
+    setMessage("");
+    try{
+      const frame=surface(box.width,box.height);
+      compose(frame,image,box,history.slice(0,index));
+      if(mode==="scroll"){
+        if(index>0)throw Error("请先拼接长图，再添加标注");
+        const area=scrollArea.current??box;
+        if(frame.width!==area.width || frame.height<area.height)throw Error("请保持原选区大小");
+        const next=await decodeFrame(await invoke<ArrayBuffer>("next_frame"));
+        if(area.x+area.width>next.width||area.y+area.height>next.height)throw Error("屏幕尺寸已更改，请重新截图");
+        const w=Math.min(area.width,80),h=area.height;
+        const sample=surface(w,h).getContext("2d")!;
+        const rows=(src:HTMLCanvasElement,x:number,y:number)=>{
+          sample.drawImage(src,x,y,area.width,h,0,0,w,h);
+          return sample.getImageData(0,0,w,h).data;
+        };
+        const match=overlap(rows(frame,0,frame.height-h),rows(next,area.x,area.y),w,h);
+        const height=frame.height+h-match;
+        if(height>16000||height*frame.width>16000000)throw Error("长图已达尺寸上限，请先保存");
+        const joined=surface(frame.width,height);
+        const ctx=joined.getContext("2d")!;
+        ctx.drawImage(frame,0,0);
+        ctx.drawImage(next,area.x,area.y+match,area.width,h-match,0,frame.height,area.width,h-match);
+        scrollArea.current=area;
+        setHistory([]);setIndex(0);
+        setImage(joined);setBox({x:0,y:0,width:frame.width,height});
+        setMessage("已拼接 · 请检查接缝，可继续向下续接");
+      }else if(mode==="qr"){
+        const {default:jsQR}=await import("jsqr");
+        const pixels=frame.getContext("2d")!.getImageData(0,0,frame.width,frame.height);
+        const value=jsQR(pixels.data,frame.width,frame.height)?.data;
+        if(!value)throw Error("未识别到二维码，请框选完整二维码");
+        setReading(value);
+      }else{
+        const lines=await recognize<Line[]>(frame,true);
+        if(!lines.length)throw Error("没有识别到文字");
+        if(mode==="table"){setReading(table(lines));setMessage("已按位置分行分列，粘贴到表格前请核对");}
+        else{
+          const marks=masks(lines,box);
+          if(!marks.length)throw Error("未找到明显的敏感行，请手动检查");
+          setHistory([...history.slice(0,index),...marks]);setIndex(index+marks.length);
+          setMessage("已遮挡 "+marks.length+" 处，请检查漏遮，误遮可撤销");
+        }
+      }
+    }catch(e){setMessage(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
   }
 
   function reset() {
@@ -529,11 +584,12 @@ function Editor({
             onChange={(e) => setReading(e.target.value)}
             disabled={busy}
           />
+          <AddressCopies text={reading} copy={copyReading} busy={busy} />
           <footer>
             <button disabled={busy} onClick={() => setReading(undefined)}>
               返回标注
             </button>
-            <button className="shot-copy" disabled={busy || !reading.trim()} onClick={copyReading}>
+            <button className="shot-copy" disabled={busy || !reading.trim()} onClick={() => void copyReading()}>
               <Copy size={16} />
               复制文字
             </button>
@@ -680,6 +736,12 @@ function Editor({
             <button title="关闭截图 (Esc)" onClick={close}>
               <X size={17} />
             </button>
+          </div>
+          <div>
+            <button onClick={()=>extra("qr")}>读二维码</button>
+            <button onClick={()=>extra("table")}>提取表格</button>
+            <button onClick={()=>extra("mask")}>遮挡敏感行</button>
+            {isTauriEnv()&&<button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={()=>extra("scroll")}>接长图 · 3 秒内下滚</button>}
           </div>
           <div className="shot-palette">
             <strong>{tools.find(([id]) => id === tool)?.[1]}</strong>

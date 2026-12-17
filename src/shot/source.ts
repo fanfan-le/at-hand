@@ -21,6 +21,10 @@ export async function fromImage(blob: Blob) {
 export async function initialFrame() {
   if (!isTauriEnv()) return example();
   const bytes = await invoke<ArrayBuffer>("take_frame");
+  return decodeFrame(bytes);
+}
+
+export async function decodeFrame(bytes:ArrayBuffer) {
   const head = new DataView(bytes);
   if (head.getUint32(0) === 0x89504e47) return fromImage(new Blob([bytes], { type: "image/png" }));
   const canvas = surface(head.getUint32(0, true), head.getUint32(4, true));
@@ -103,7 +107,7 @@ export async function output(blob: Blob, action: "copy" | "save") {
 
 // Downsample only oversized selections. Small print benefits from a 2x crop.
 // Pixel IPC avoids PNG compression, disk access and command-line tools on the hot path.
-export async function recognize(crop: HTMLCanvasElement) {
+export async function recognize<T=string>(crop: HTMLCanvasElement,layout=false) {
   if (!isTauriEnv()) throw new Error("截图识字需要手边桌面版，网页预览不会上传图片");
   const { width, height } = crop;
   const scale = Math.min(height < 44 ? 2 : 1, 4000 / Math.max(width, height));
@@ -111,7 +115,7 @@ export async function recognize(crop: HTMLCanvasElement) {
   const ctx = target.getContext("2d")!;
   if (target !== crop) ctx.drawImage(crop, 0, 0, target.width, target.height);
   const pixels = ctx.getImageData(0, 0, target.width, target.height);
-  return invoke<string>("read_selection", new Uint8Array(pixels.data.buffer), {
-    headers: { "x-width": String(target.width), "x-height": String(target.height) },
+  return invoke<T>("read_selection", new Uint8Array(pixels.data.buffer), {
+    headers: { "x-layout":layout?"1":"0", "x-width": String(target.width), "x-height": String(target.height) },
   });
 }

@@ -5,6 +5,14 @@ use rusqlite::{params, Connection, Result};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+// The delete command accepts a record collection, never a path or arbitrary table name.
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordScope {
+    Quick,
+    Clipboard,
+}
+
 pub struct Database {
     pub path: PathBuf,
     conn: Connection,
@@ -203,6 +211,28 @@ impl Database {
         self.conn
             .execute("DELETE FROM quick_items WHERE id = ?1", params![id])?;
         Ok(())
+    }
+
+    // A failure rolls back the whole selection. Expired clipboard entries and duplicate
+    // IDs affect zero rows, so only report records that were actually deleted.
+    pub fn delete_records(&mut self, scope: RecordScope, ids: &[String]) -> Result<usize> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let sql = match scope {
+            RecordScope::Quick => "DELETE FROM quick_items WHERE id = ?1",
+            RecordScope::Clipboard => "DELETE FROM clipboard_history WHERE id = ?1",
+        };
+        let tx = self.conn.transaction()?;
+        let mut deleted = 0;
+        {
+            let mut statement = tx.prepare(sql)?;
+            for id in ids {
+                deleted += statement.execute([id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(deleted)
     }
 
     pub fn record_quick_use(&self, id: &str) -> Result<()> {
@@ -675,6 +705,39 @@ fn take_chars(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Matching IDs across collections must never delete the other collection.
+    #[test]
+    fn batch_delete_is_scoped_and_atomic() {
+        let mut db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        db.conn
+            .execute_batch(
+                "INSERT INTO quick_items(id,title,kind,value,updated_at) VALUES
+              ('a','A','snippet','A',1), ('b','B','snippet','B',2), ('c','C','snippet','C',3);
+             INSERT INTO clipboard_history(id,content,kind,pinned,created_at) VALUES
+              ('a','A','text',1,1), ('b','B','text',0,2), ('c','C','text',1,3);
+             CREATE TRIGGER fail_delete BEFORE DELETE ON quick_items WHEN OLD.id='b'
+             BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+            )
+            .unwrap();
+        let ids = ["a".into(), "b".into(), "a".into(), "expired".into()];
+        assert_eq!(db.delete_records(RecordScope::Clipboard, &[]).unwrap(), 0);
+        assert_eq!(db.delete_records(RecordScope::Clipboard, &ids).unwrap(), 2);
+        let remaining = db.search_clipboard("", 30, false).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "c");
+        assert!(remaining[0].pinned);
+        assert!(db.delete_records(RecordScope::Quick, &ids).is_err());
+        assert_eq!(db.list_all_quick_items().unwrap().len(), 3);
+        db.conn.execute_batch("DROP TRIGGER fail_delete").unwrap();
+        assert_eq!(db.delete_records(RecordScope::Quick, &ids).unwrap(), 2);
+        assert_eq!(db.list_all_quick_items().unwrap()[0].id, "c");
+        assert!(serde_json::from_str::<RecordScope>(r#""files""#).is_err());
+    }
 
     #[test]
     fn recent_clipboard_precedes_older_pins_on_home_only() {

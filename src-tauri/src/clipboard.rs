@@ -4,6 +4,138 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tauri::WebviewWindow;
+
+#[derive(Default)]
+struct History {
+    until: i64,
+    images: bool,
+    last: Option<i64>,
+    frames: Vec<(String, arboard::ImageData<'static>)>,
+}
+static HISTORY: Mutex<History> = Mutex::new(History {
+    until: 0,
+    images: false,
+    last: None,
+    frames: Vec::new(),
+});
+
+// During a pause only inspect the OS change number. Never replay the last private copy.
+fn sequence() -> i64 {
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() as i64
+    }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        extern "C" {
+            fn desk_change_count() -> i64;
+        }
+        desk_change_count()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        chrono::Utc::now().timestamp_millis()
+    }
+}
+
+#[tauri::command]
+pub fn history_options(
+    window: WebviewWindow,
+    minutes: Option<u32>,
+    images: Option<bool>,
+    clear: bool,
+) -> Result<(i64, bool, Vec<String>), String> {
+    if window.label() != "main" {
+        return Err("请从主面板操作".into());
+    }
+    let mut log = HISTORY.lock().map_err(|e| e.to_string())?;
+    if let Some(m) = minutes {
+        if !matches!(m, 0 | 5 | 15 | 30) {
+            return Err("暂停时间无效".into());
+        }
+        log.until = if m == 0 {
+            0
+        } else {
+            chrono::Utc::now().timestamp() + 60 * i64::from(m)
+        };
+        log.last = Some(sequence());
+    }
+    if let Some(value) = images {
+        log.images = value;
+        log.last = Some(sequence());
+    }
+    if !log.images || clear {
+        log.frames.clear();
+    }
+    Ok((
+        log.until,
+        log.images,
+        log.frames.iter().map(|f| f.0.clone()).collect(),
+    ))
+}
+
+// Only the selected image crosses IPC. Delete and copy never create disk files.
+#[tauri::command]
+pub async fn history_image(
+    window: WebviewWindow,
+    id: String,
+    action: String,
+) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "main" {
+        return Err("请从主面板操作".into());
+    }
+    let image = {
+        let mut log = HISTORY.lock().map_err(|e| e.to_string())?;
+        let i = log
+            .frames
+            .iter()
+            .position(|f| f.0 == id)
+            .ok_or("图片已过期")?;
+        if action == "delete" {
+            log.frames.remove(i);
+            return Ok(tauri::ipc::Response::new(Vec::<u8>::new()));
+        }
+        log.frames[i].1.clone()
+    };
+    let mut bytes = Vec::new();
+    if action == "copy" {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_image(image))
+            .map_err(|e| e.to_string())?;
+    } else {
+        use image::ImageEncoder;
+        image::codecs::png::PngEncoder::new(&mut bytes)
+            .write_image(
+                &image.bytes,
+                image.width as u32,
+                image.height as u32,
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+// Drop oldest frames before exceeding either memory or entry limit.
+fn remember(log: &mut History, image: arboard::ImageData<'static>) {
+    const LIMIT: usize = 48 * 1024 * 1024;
+    if image.bytes.len() > LIMIT
+        || log
+            .frames
+            .first()
+            .is_some_and(|f| f.1.width == image.width && f.1.bytes == image.bytes)
+    {
+        return;
+    }
+    log.frames
+        .insert(0, (uuid::Uuid::new_v4().to_string(), image));
+    while log.frames.len() > 10 || log.frames.iter().map(|f| f.1.bytes.len()).sum::<usize>() > LIMIT
+    {
+        log.frames.pop();
+    }
+}
+
 pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let secret_re = Regex::new(
@@ -15,11 +147,27 @@ pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool
         let mut last_seen = String::new();
         loop {
             std::thread::sleep(Duration::from_millis(900));
-            if !enabled.load(Ordering::Relaxed) {
+            let seq = sequence();
+            let Ok(mut log) = HISTORY.lock() else {
+                continue;
+            };
+            if !enabled.load(Ordering::Relaxed) || log.until > 0 {
+                if log.until <= chrono::Utc::now().timestamp() {
+                    log.until = 0;
+                }
+                log.last = Some(seq);
+                continue;
+            }
+            if log.last == Some(seq) {
                 continue;
             }
             if let Ok(mut cb) = arboard::Clipboard::new() {
+                if sequence() != seq {
+                    continue;
+                }
                 if let Ok(text) = cb.get_text() {
+                    log.last = Some(seq);
+                    drop(log);
                     let trimmed = text.trim();
                     if trimmed.is_empty() || trimmed == last_seen || trimmed.len() > 16_000 {
                         continue;
@@ -36,6 +184,13 @@ pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool
                     let kind = classify_text(trimmed, &ip_re);
                     if let Ok(guard) = db.lock() {
                         let _ = guard.insert_clipboard(trimmed, kind);
+                    }
+                } else {
+                    log.last = Some(seq);
+                    if log.images {
+                        if let Ok(image) = cb.get_image() {
+                            remember(&mut log, image);
+                        }
                     }
                 }
             }
