@@ -196,7 +196,6 @@ export function Workbench({
     const off = listen<number>("queue-size", (e) => remaining(e.payload));
     return () => {
       off.then((fn) => fn());
-      void getCurrentWindow().setAlwaysOnTop(false);
     };
   }, []);
   // Import is additive. Do not overwrite a workspace or an existing quick item's primary key.

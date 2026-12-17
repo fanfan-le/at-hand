@@ -278,6 +278,14 @@ pub fn desk_pocket_count(window: WebviewWindow, count: usize) {
     }
 }
 
+// Relay the configurable hover-to-open preference to the floating companion window.
+#[tauri::command]
+pub fn desk_hover_open(window: WebviewWindow, enabled: bool) {
+    if window.label() == "main" {
+        let _ = window.app_handle().emit_to("island", "hover-open", enabled);
+    }
+}
+
 // Relay lightweight local companion micro-reactions (happy, care, catch) to the floating island.
 #[tauri::command]
 pub fn companion_mood(window: WebviewWindow, mood: String, text: Option<String>) {

@@ -9,6 +9,7 @@ import { isTauriEnv } from "../api";
 
 import { Greeter } from "../../assets/Greeter";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
+import { readHoverOpen } from "../companionCare";
 
 type MoodNotice = { mood: "happy" | "care" | "catch"; text?: string };
 
@@ -24,6 +25,7 @@ export function Island({
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
   const [pocket, setPocket] = useState(0);
+  const [hoverOpen, setHoverOpen] = useState(readHoverOpen);
   const [mood, setMood] = useState<MoodNotice>();
   const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
@@ -34,6 +36,13 @@ export function Island({
   );
   const moved = useRef(false);
   const moveFrame = useRef(0);
+  const hoverTimer = useRef<number>();
+  const clearHover = () => {
+    if (hoverTimer.current) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = undefined;
+    }
+  };
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
   function moveWindow(grabX: number, grabY: number, finished: boolean) {
@@ -77,17 +86,21 @@ export function Island({
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const bag = listen<number>("pocket-size", ({ payload }) => setPocket(payload));
+    const hoverPref = listen<boolean>("hover-open", ({ payload }) => setHoverOpen(payload));
     const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
     const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
       if (payload.type !== "over") setDrag(payload.type === "enter");
+      if (payload.type === "enter" || payload.type === "over") clearHover();
     });
     return () => {
+      clearHover();
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
       queue.then((off) => off());
       bag.then((off) => off());
+      hoverPref.then((off) => off());
       react.then((off) => off());
       hint.then((off) => off());
       greet.then((off) => off());
@@ -121,7 +134,17 @@ export function Island({
       data-mood={mood?.mood || ""}
       data-shape={dock.shape}
       data-side={moving ? "free" : dockSide(dock)}
+      onPointerEnter={() => {
+        if (!hoverOpen || drag || moving || grip.current || mood?.text) return;
+        clearHover();
+        hoverTimer.current = window.setTimeout(() => {
+          hoverTimer.current = undefined;
+          if (!grip.current) onOpen();
+        }, 180);
+      }}
+      onPointerLeave={clearHover}
       onPointerDown={(e) => {
+        clearHover();
         if (!e.isPrimary || e.button !== 0) return;
         moved.current = false;
         const rect = e.currentTarget.getBoundingClientRect();
@@ -152,7 +175,7 @@ export function Island({
           onOpen();
         }
       }}
-      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件（点击复制路径或加工） · ` : ""}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
+      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${hoverOpen ? "悬停或点击" : "点击"}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
       aria-label={
         available
           ? "打开手边，有新版本 v" + available
@@ -162,6 +185,7 @@ export function Island({
       }
       onDragOver={(e) => {
         e.preventDefault();
+        clearHover();
         if (e.dataTransfer.types.includes("Files")) setDrag(true);
       }}
       onDragLeave={() => setDrag(false)}

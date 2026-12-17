@@ -1,5 +1,5 @@
 import { Greeter, dockShapes } from "../../assets/Greeter";
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,6 +14,7 @@ import {
   FolderOpen,
   Globe,
   MessageSquareText,
+  Paperclip,
   Pipette,
   Receipt,
   Rewind,
@@ -34,36 +35,16 @@ const contexts: Record<
   ContextId,
   { app: string; label: string; hint: string; priority: string[] }
 > = {
-  dev: {
-    app: "VS Code",
-    label: "编程模式",
-    hint: "命令与地址优先",
-    priority: ["命令", "IP"],
-  },
-  chat: {
-    app: "微信",
-    label: "沟通模式",
-    hint: "话术与开票优先",
-    priority: ["话术", "常用"],
-  },
-  browser: {
-    app: "Chrome",
-    label: "浏览模式",
-    hint: "网址与开票优先",
-    priority: ["网址", "常用"],
-  },
-  vdi: {
-    app: "ToDesk",
-    label: "远程模式",
-    hint: "地址与投递优先",
-    priority: ["IP", "命令"],
-  },
+  dev: { app: "VS Code", label: "编程模式", hint: "命令与地址优先", priority: ["命令", "IP"] },
+  chat: { app: "微信", label: "沟通模式", hint: "话术与开票优先", priority: ["话术", "常用"] },
+  browser: { app: "Chrome", label: "浏览模式", hint: "网址与开票优先", priority: ["网址", "常用"] },
+  vdi: { app: "ToDesk", label: "远程模式", hint: "地址与投递优先", priority: ["IP", "命令"] },
 };
 
 const items = [
   {
     title: "查看最近 100 行日志",
-    value: "tail -n 100 app.log",
+    value: "tail -n 100 /var/log/at-hand.log",
     type: "命令",
     icon: Terminal,
     keywords: "rz log cmd",
@@ -97,78 +78,84 @@ const items = [
     keywords: "sc sucai url",
   },
   {
+    title: "增值税发票.png",
+    value: "离线 OCR · 住宿费 ¥ 1,280.00",
+    type: "OCR",
+    icon: FileImage,
+    keywords: "fp fapiao 1280 截图",
+  },
+  {
     title: "周四 14:30，三楼山茶会议室",
     value: "周四 14:30，三楼山茶会议室",
     type: "剪贴板",
     icon: Clipboard,
     keywords: "会议 时间 地点",
   },
-  {
-    title: "增值税发票.png",
-    value: "OCR 识别 · 住宿费 ¥ 1,280.00",
-    type: "OCR",
-    icon: FileImage,
-    keywords: "fp fapiao 1280 截图",
-  },
 ];
 
 const replayFrames = [
-  { ago: "-9s", clock: "22:48:06", state: "normal", note: "正在提交接口配置…" },
+  { ago: "-9s", clock: "00:14:06", state: "normal", note: "正在提交接口配置…" },
   {
     ago: "-6s",
-    clock: "22:48:09",
+    clock: "00:14:09",
     state: "error",
     note: "ECONNREFUSED 10.20.12.13:8080 · 鉴权超时",
   },
-  { ago: "-3s", clock: "22:48:12", state: "fading", note: "弹窗已自动消失" },
-  { ago: "刚刚", clock: "22:48:15", state: "normal", note: "页面恢复空白状态" },
+  { ago: "-3s", clock: "00:14:12", state: "fading", note: "报错 Toast 已自动消失" },
+  { ago: "刚刚", clock: "00:14:15", state: "normal", note: "桌面恢复常态" },
 ] as const;
 
 const swatches = [
-  { name: "晴空主蓝", hex: "#1269DE", rgb: "rgb(18, 105, 222)" },
-  { name: "机械青辉", hex: "#51F9EC", rgb: "rgb(81, 249, 236)" },
-  { name: "暖阳琥珀", hex: "#FFAD17", rgb: "rgb(255, 173, 23)" },
-  { name: "告警洋红", hex: "#FF2D78", rgb: "rgb(255, 45, 120)" },
-  { name: "深海合金", hex: "#14213C", rgb: "rgb(20, 33, 60)" },
+  { name: "星环青辉", hex: "#51F9EC", rgb: "rgb(81, 249, 236)" },
+  { name: "电光主蓝", hex: "#3B82F6", rgb: "rgb(59, 130, 246)" },
+  { name: "量子紫罗", hex: "#A78BFA", rgb: "rgb(167, 139, 250)" },
+  { name: "差异洋红", hex: "#FF2D78", rgb: "rgb(255, 45, 120)" },
+  { name: "口袋琥珀", hex: "#F59E0B", rgb: "rgb(245, 158, 11)" },
 ];
 
 const pocketSamples = [
-  { name: "报错截图-1.png", image: true },
-  { name: "报错截图-2.png", image: true },
-  { name: "春季展览提案.pdf", image: false },
-  { name: "网关排查日志.log", image: false },
+  { name: "微信截图-报错1.png", path: "/Users/demo/WeChat/微信截图-报错1.png", image: true },
+  { name: "微信截图-报错2.png", path: "/Users/demo/WeChat/微信截图-报错2.png", image: true },
+  { name: "接口联调文档.pdf", path: "/Users/demo/WeChat/接口联调文档.pdf", image: false },
+  { name: "线上网关日志.log", path: "/Users/demo/Desktop/线上网关日志.log", image: false },
 ];
 
-// Client-only interactive playground showcasing v0.2.0 core workflows without uploading any data.
 export function Demo({
   shape,
 }: {
-  /** Selected companion shared with the interactive gallery. */ shape: keyof typeof dockShapes;
+  shape: keyof typeof dockShapes;
 }) {
   const [rest, setRest] = useState(false);
   const [drag, setDrag] = useState(false);
   const [mode, setMode] = useState<DemoMode>("lookup");
 
-  // Lookup + Context state
   const [ctxId, setCtxId] = useState<ContextId>("dev");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [status, setStatus] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
-  // Capture lab state
   const [lab, setLab] = useState<CaptureLab>("diff");
   const [diffView, setDiffView] = useState<DiffView>("curtain");
   const [split, setSplit] = useState(52);
-  const [onion, setOnion] = useState(50);
+  const [onion, setOnion] = useState(52);
   const [replayIdx, setReplayIdx] = useState(1);
   const [picked, setPicked] = useState(swatches[0]);
 
-  // Pocket + VDI state
-  const [pocket, setPocket] = useState<string[]>(["报错截图-1.png", "报错截图-2.png"]);
+  const [pocket, setPocket] = useState<string[]>([
+    "/Users/demo/WeChat/微信截图-报错1.png",
+    "/Users/demo/WeChat/微信截图-报错2.png",
+  ]);
   const [pocketNote, setPocketNote] = useState("");
+  const [catchPulse, setCatchPulse] = useState("");
   const [hoverDrop, setHoverDrop] = useState(false);
   const dragItem = useRef("");
+
+  useEffect(() => {
+    if (!catchPulse) return;
+    const t = setTimeout(() => setCatchPulse(""), 1900);
+    return () => clearTimeout(t);
+  }, [catchPulse]);
 
   const ctx = contexts[ctxId];
   const sortedItems = [...items]
@@ -186,59 +173,94 @@ export function Demo({
     })
     .slice(0, 4);
 
-  const pocketImages = pocket.filter((name) => /\.(png|jpe?g|webp|heic)$/i.test(name));
+  const pocketImages = pocket.filter((p) => /\.(png|jpe?g|webp|heic)$/i.test(p));
 
   async function copy(value: string, label = "已复制") {
     try {
       await navigator.clipboard.writeText(value);
-      setStatus(`${label}：${value.slice(0, 26)}`);
     } catch {
-      setStatus(`${label}：${value.slice(0, 26)}`);
+      /* Clipboard may be unavailable in insecure contexts. */
     }
+    setStatus(`${label} · ${value.slice(0, 28)}`);
+    setPocketNote(`${label} · ${value.slice(0, 28)}`);
   }
 
-  function addPocket(names: string[]) {
-    setRest(false);
-    setMode("pocket");
-    setPocket((prev) => Array.from(new Set([...prev, ...names])));
-    setPocketNote(`已收入口袋（共 ${Array.from(new Set([...pocket, ...names])).length} 项）`);
+  function catchToPocket(paths: string[], keepRest = false) {
+    const next = Array.from(new Set([...pocket, ...paths])).slice(0, 10);
+    const added = next.length - pocket.length;
+    setPocket(next);
+    if (!keepRest) {
+      setRest(false);
+      setMode("pocket");
+    }
+    setCatchPulse(added > 0 ? `叼住 +${added}` : "已在口袋");
+    setPocketNote(
+      added > 0 ? `灵宠已叼住 +${added} 个文件（${next.length}/10）` : "文件已在口袋中",
+    );
   }
 
   if (rest) {
     return (
-      <div className="demo-rest" id="demo">
-        <button
-          className="island"
-          data-side="right"
-          data-shape={shape}
-          data-drag={drag}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDrag(e.dataTransfer.types.includes("Files"));
-          }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDrag(false);
-            if (e.dataTransfer.files.length) {
-              addPocket(Array.from(e.dataTransfer.files, (f) => f.name));
-            }
-          }}
-          onClick={() => setRest(false)}
-          aria-label="打开手边"
-        >
-          {pocket.length > 0 && !drag && (
-            <span className="demo-badge" aria-hidden="true">
-              {pocket.length}
-            </span>
-          )}
-          <span className="island-face">
-            <Greeter shape={drag ? "courier" : shape} />
-          </span>
-        </button>
-        <p>
-          点右侧的 <strong>{dockShapes[shape].name}</strong> 展开，或把文件拖到它身上放进随手口袋
-        </p>
+      <div className="demo-rest" id="demo" data-companion={shape}>
+        <div className="rest-desktop">
+          <div className="rest-hint">
+            <span className="rest-tag">桌边静默态 · 零打扰</span>
+            <p>
+              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上，它会直接叼住挂起；
+              点击它即可展开复制路径。
+            </p>
+            <div className="rest-quick-drops">
+              {pocketSamples.slice(0, 3).map((f) => (
+                <button
+                  key={f.path}
+                  disabled={pocket.includes(f.path)}
+                  onClick={() => catchToPocket([f.path], true)}
+                >
+                  + 模拟扔给灵宠：{f.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            className="island rest-island"
+            data-side="right"
+            data-shape={shape}
+            data-drag={drag}
+            data-holding={pocket.length > 0 && !drag}
+            data-mood={catchPulse ? "catch" : ""}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(e.dataTransfer.types.includes("Files"));
+            }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              if (e.dataTransfer.files.length) {
+                catchToPocket(
+                  Array.from(e.dataTransfer.files, (f) => `/Users/demo/Drop/${f.name}`),
+                  true,
+                );
+              }
+            }}
+            onClick={() => setRest(false)}
+            aria-label="打开手边"
+          >
+            {pocket.length > 0 && !drag && !catchPulse && (
+              <span className="demo-pocket-chip" aria-hidden="true">
+                <Paperclip size={10} />
+                {pocket.length}
+              </span>
+            )}
+            {catchPulse ? (
+              <span className="demo-catch-bubble">{catchPulse}</span>
+            ) : (
+              <span className="island-face">
+                <Greeter shape={drag ? "courier" : shape} />
+              </span>
+            )}
+          </button>
+        </div>
       </div>
     );
   }
@@ -246,11 +268,9 @@ export function Demo({
   const currentReplay = replayFrames[replayIdx];
 
   return (
-    <>
+    <div className="demo-shell" id="demo" data-companion={shape}>
       <div
         className="demo"
-        data-companion={shape}
-        id="demo"
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
           if (mode === "lookup" && query) {
@@ -268,21 +288,27 @@ export function Demo({
             return;
           const card = event.currentTarget;
           const bounds = card.getBoundingClientRect();
-          card.style.setProperty("--shine-x", event.clientX - bounds.left + "px");
-          card.style.setProperty("--shine-y", event.clientY - bounds.top + "px");
+          card.style.setProperty("--mx", event.clientX - bounds.left + "px");
+          card.style.setProperty("--my", event.clientY - bounds.top + "px");
         }}
       >
+        <div className="demo-beam" aria-hidden="true" />
         <div className="demo-head">
+          <div className="demo-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
           <Greeter shape={shape} />
           <strong>手边 · At Hand</strong>
-          <span className="local">纯离线互动演示</span>
+          <span className="hud-chip">LOCAL · OFFLINE</span>
           <button
-            className="dock-close"
+            className="hud-collapse"
             onClick={() => setRest(true)}
-            title="收起到右侧 (Esc)"
+            title="收起到右侧看灵宠叼住文件"
             aria-label="收起演示"
           >
-            收起 <ChevronsRight size={16} aria-hidden="true" />
+            收起挂边 <ChevronsRight size={15} aria-hidden="true" />
           </button>
         </div>
 
@@ -307,7 +333,7 @@ export function Demo({
               setStatus("");
             }}
           >
-            <Scissors size={14} /> 截屏 · Diff · 回看
+            <Scissors size={14} /> 截屏 · Diff · 30s 回看
           </button>
           <button
             role="tab"
@@ -318,15 +344,15 @@ export function Demo({
               setStatus("");
             }}
           >
-            <Briefcase size={14} /> 随手口袋 &amp; VDI
-            {pocket.length > 0 && <em className="tab-pill">{pocket.length}</em>}
+            <Briefcase size={14} /> 灵宠随手口袋
+            {pocket.length > 0 && <em className="tab-pill">{pocket.length}/10</em>}
           </button>
         </div>
 
         {mode === "lookup" && (
           <>
             <div className="demo-ctx-bar" role="group" aria-label="模拟当前前台软件">
-              <span className="demo-ctx-label">模拟前台软件：</span>
+              <span className="demo-ctx-label">模拟前台应用</span>
               {(Object.keys(contexts) as ContextId[]).map((id) => (
                 <button
                   key={id}
@@ -345,21 +371,21 @@ export function Demo({
             <div className="demo-ctx-banner">
               <Sparkles size={13} />
               <span>
-                当前：{ctx.app} · <strong>{ctx.label}</strong>（{ctx.hint}）
+                ACTIVE_CONTEXT: <strong>{ctx.app}</strong> → {ctx.label}（{ctx.hint}）
               </span>
               {ctxId === "vdi" && (
                 <button className="mini-link" onClick={() => setMode("pocket")}>
-                  去投递 VDI →
+                  打开口袋/VDI →
                 </button>
               )}
             </div>
 
-            <div className="demo-search glass-search">
-              <Search size={18} />
+            <div className="hud-search">
+              <Search size={17} />
               <input
                 aria-label="搜索示例内容"
                 ref={input}
-                placeholder="搜开票、日志、OCR 发票或按上方切换前台软件…"
+                placeholder="搜开票、日志、OCR 发票或点上方切换软件…"
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -382,7 +408,7 @@ export function Demo({
                   }
                 }}
               />
-              {query && (
+              {query ? (
                 <button
                   aria-label="清空搜索"
                   onClick={() => {
@@ -390,8 +416,10 @@ export function Demo({
                     setActive(0);
                   }}
                 >
-                  <X size={16} />
+                  <X size={15} />
                 </button>
+              ) : (
+                <kbd>↵ 复制</kbd>
               )}
             </div>
 
@@ -410,7 +438,7 @@ export function Demo({
                     onDoubleClick={() => void copy(value)}
                   >
                     <span className="glyph">
-                      <Icon size={16} />
+                      <Icon size={15} />
                     </span>
                     <span className="item">
                       <b>
@@ -419,13 +447,13 @@ export function Demo({
                       </b>
                       <small>{value}</small>
                     </span>
-                    <span>{type}</span>
+                    <span className="match-type">{type}</span>
                   </button>
                 );
               })}
               {!sortedItems.length && (
                 <button className="clear" onClick={() => setQuery("")}>
-                  示例中没有匹配项，点击清空搜索
+                  无匹配示例，点击清空搜索
                 </button>
               )}
             </div>
@@ -435,16 +463,16 @@ export function Demo({
                 {status || (
                   <>
                     <ArrowUp size={13} />
-                    <ArrowDown size={13} /> 切换结果 · 回车复制
+                    <ArrowDown size={13} /> 选择条目 · 回车直接复制
                   </>
                 )}
               </span>
               {sortedItems[active] && (
                 <button
-                  className="primary-glass"
+                  className="hud-primary"
                   onClick={() => void copy(sortedItems[active].value)}
                 >
-                  {status.startsWith("已") ? <Check size={14} /> : <Copy size={14} />} 复制选中项
+                  {status.startsWith("已") ? <Check size={14} /> : <Copy size={14} />} 复制选中
                 </button>
               )}
             </div>
@@ -455,7 +483,7 @@ export function Demo({
           <>
             <div className="demo-subtabs" role="group" aria-label="截屏实验室功能">
               <button aria-pressed={lab === "diff"} onClick={() => setLab("diff")}>
-                <Columns2 size={14} /> 钉图 Diff 对比
+                <Columns2 size={14} /> 两张钉图 Diff
               </button>
               <button aria-pressed={lab === "replay"} onClick={() => setLab("replay")}>
                 <Rewind size={14} /> 30 秒报错回看
@@ -469,11 +497,16 @@ export function Demo({
               <div className="lab-stage">
                 <div className="lab-diff-canvas">
                   <div className="mock-card mock-before">
-                    <span className="mock-pill">改版前 · Pin A</span>
-                    <strong>订单结算页</strong>
-                    <div className="mock-line w-80" />
-                    <div className="mock-price">¥ 199.00</div>
-                    <span className="mock-btn-old">确认支付</span>
+                    <div className="mock-col">
+                      <span className="mock-pill">PIN_A · 改版前</span>
+                      <strong>网关发布控制台</strong>
+                      <span className="mock-btn-old">部署到灰度</span>
+                    </div>
+                    <div className="mock-metrics">
+                      <span className="mock-stat-label">P95 延迟</span>
+                      <div className="mock-price">128 ms</div>
+                      <span className="mock-ver">BUILD v0.1.9</span>
+                    </div>
                   </div>
                   {diffView !== "diff" && (
                     <div
@@ -484,11 +517,16 @@ export function Demo({
                           : { opacity: onion / 100 }
                       }
                     >
-                      <span className="mock-pill after">改版后 · Pin B</span>
-                      <strong>订单结算页 · 优惠已减</strong>
-                      <div className="mock-line w-80" />
-                      <div className="mock-price after">¥ 159.00</div>
-                      <span className="mock-btn-new">立即下单</span>
+                      <div className="mock-col">
+                        <span className="mock-pill after">PIN_B · 改版后</span>
+                        <strong>网关发布控制台 · 加速已开</strong>
+                        <span className="mock-btn-new">立即全量发布</span>
+                      </div>
+                      <div className="mock-metrics">
+                        <span className="mock-stat-label after">P95 延迟 ↓67%</span>
+                        <div className="mock-price after">42 ms</div>
+                        <span className="mock-ver after">BUILD v0.2.1</span>
+                      </div>
                     </div>
                   )}
                   {diffView === "curtain" && (
@@ -498,15 +536,22 @@ export function Demo({
                   )}
                   {diffView === "diff" && (
                     <div className="mock-card mock-diff">
-                      <span className="mock-pill diff">像素差异高亮 · 差异 6.4%</span>
-                      <strong>
-                        订单结算页 <mark>· 优惠已减</mark>
-                      </strong>
-                      <div className="mock-line w-80 dim" />
-                      <div className="mock-price">
-                        <mark>¥ 159.00</mark>
+                      <div className="mock-col">
+                        <span className="mock-pill diff">PIXEL_DIFF · 差异 6.4%</span>
+                        <strong>
+                          网关发布控制台 <mark>· 加速已开</mark>
+                        </strong>
+                        <span className="mock-btn-diff">立即全量发布</span>
                       </div>
-                      <span className="mock-btn-diff">立即下单（颜色与文案变更）</span>
+                      <div className="mock-metrics">
+                        <span className="mock-stat-label">变更像素高亮</span>
+                        <div className="mock-price">
+                          <mark>42 ms</mark>
+                        </div>
+                        <span className="mock-ver">
+                          <mark>v0.2.1</mark>
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -516,7 +561,7 @@ export function Demo({
                       [
                         ["curtain", "卷帘"],
                         ["onion", "叠图"],
-                        ["diff", "差异高亮"],
+                        ["diff", "像素差异"],
                       ] as const
                     ).map(([id, label]) => (
                       <button
@@ -530,7 +575,7 @@ export function Demo({
                   </div>
                   {diffView === "curtain" && (
                     <label className="lab-slider">
-                      卷帘位置
+                      卷帘 {split}%
                       <input
                         type="range"
                         min={5}
@@ -542,7 +587,7 @@ export function Demo({
                   )}
                   {diffView === "onion" && (
                     <label className="lab-slider">
-                      透明度 {onion}%
+                      叠图 {onion}%
                       <input
                         type="range"
                         min={0}
@@ -560,19 +605,19 @@ export function Demo({
               <div className="lab-stage">
                 <div className="lab-replay-screen" data-state={currentReplay.state}>
                   <div className="lab-replay-top">
-                    <span>纯内存回看帧 · {currentReplay.clock}</span>
-                    <span>不落盘 · 上限 18 MiB</span>
+                    <span>RING_BUFFER · {currentReplay.clock}</span>
+                    <span>纯内存 · ≤ 18 MiB · 不落盘</span>
                   </div>
                   <div className="lab-replay-body">
                     {currentReplay.state === "error" ? (
                       <div className="flash-toast">
-                        <strong>⚠ 一闪而过的报错被抓回来了</strong>
+                        <strong>⚠ 6 秒前闪过的报错已找回</strong>
                         <code>{currentReplay.note}</code>
                         <button
-                          className="primary-glass"
-                          onClick={() => void copy(currentReplay.note, "已离线提字复制")}
+                          className="hud-primary"
+                          onClick={() => void copy(currentReplay.note, "已离线提字")}
                         >
-                          <Copy size={13} /> 一键框选提字
+                          <Copy size={13} /> 框选提字复制
                         </button>
                       </div>
                     ) : (
@@ -607,7 +652,7 @@ export function Demo({
                       onMouseEnter={() => setPicked(sw)}
                       onClick={() => {
                         setPicked(sw);
-                        void copy(sw.hex, "已吸取色值");
+                        void copy(sw.hex, "已吸色");
                       }}
                     >
                       <span style={{ background: sw.hex }} />
@@ -621,7 +666,7 @@ export function Demo({
                   <strong>{picked.hex}</strong>
                   <span>{picked.rgb}</span>
                   <button
-                    className="primary-glass"
+                    className="hud-primary"
                     onClick={() => void copy(picked.hex, "已复制色值")}
                   >
                     按 C 复制 HEX
@@ -634,13 +679,13 @@ export function Demo({
               <span role="status">
                 {status ||
                   (lab === "diff"
-                    ? "拖动滑块或切换「差异高亮」体验两张钉图对比"
+                    ? "拖动卷帘或切换「像素差异」查看变更百分比"
                     : lab === "replay"
-                      ? "点击「-6s」找回刚才闪过的报错弹窗"
-                      : "悬停或点击任意色块体验放大镜吸色")}
+                      ? "点「-6s」红点帧抓回刚才一闪而过的报错"
+                      : "悬停或点击色块，实机截图时按 C 即复制 HEX")}
               </span>
-              <button className="dock-close" onClick={() => setMode("pocket")}>
-                体验随手口袋 →
+              <button className="hud-ghost" onClick={() => setMode("pocket")}>
+                试玩随手口袋 →
               </button>
             </div>
           </>
@@ -649,35 +694,35 @@ export function Demo({
         {mode === "pocket" && (
           <>
             <div className="demo-delivery">
-              <section aria-label="桌面示例文件">
+              <section aria-label="微信 / 桌面示例文件">
                 <strong>
-                  <FolderOpen size={15} /> 桌面文件（点选或拖入）
+                  <FolderOpen size={14} /> 微信 / 桌面文件（点选或拖入）
                 </strong>
-                {pocketSamples.map(({ name, image }) => {
-                  const staged = pocket.includes(name);
+                {pocketSamples.map(({ name, path, image }) => {
+                  const staged = pocket.includes(path);
                   return (
                     <button
-                      key={name}
+                      key={path}
                       draggable
                       disabled={staged}
                       onDragStart={(e) => {
-                        dragItem.current = name;
-                        e.dataTransfer.setData("text/plain", name);
+                        dragItem.current = path;
+                        e.dataTransfer.setData("text/plain", path);
                       }}
                       onDragEnd={() => {
                         dragItem.current = "";
                         setHoverDrop(false);
                       }}
-                      onClick={() => addPocket([name])}
+                      onClick={() => catchToPocket([path])}
                     >
-                      {image ? <FileImage size={15} /> : <FileText size={15} />}
+                      {image ? <FileImage size={14} /> : <FileText size={14} />}
                       <span>{name}</span>
                     </button>
                   );
                 })}
               </section>
               <section
-                aria-label="灵宠随手口袋"
+                aria-label="灵宠叼住的口袋"
                 data-over={hoverDrop}
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -690,45 +735,49 @@ export function Demo({
                 onDrop={(e) => {
                   e.preventDefault();
                   setHoverDrop(false);
-                  addPocket(
+                  catchToPocket(
                     dragItem.current
                       ? [dragItem.current]
-                      : Array.from(e.dataTransfer.files, (f) => f.name),
+                      : Array.from(e.dataTransfer.files, (f) => `/Users/demo/Drop/${f.name}`),
                   );
                   dragItem.current = "";
                 }}
               >
                 <strong>
-                  <Briefcase size={15} /> 随手口袋（{pocket.length} 项）
+                  <Paperclip size={14} /> 灵宠已叼住（{pocket.length}/10 · 可配置）
                 </strong>
                 {!pocket.length && (
                   <p>
-                    拖文件到这里
+                    把文件拖到灵宠身上
                     <br />
-                    一键拼图、打包或投 VDI
+                    一键复制路径或拼图
                   </p>
                 )}
-                {pocket.map((name) => (
-                  <button
-                    key={name}
-                    aria-label={"移除 " + name}
-                    onClick={() => {
-                      setPocket((prev) => prev.filter((item) => item !== name));
-                      setPocketNote("");
-                    }}
-                  >
-                    {/\.(png|jpe?g|webp)$/i.test(name) ? (
-                      <FileImage size={15} />
-                    ) : (
-                      <FileText size={15} />
-                    )}
-                    <span>{name}</span>
-                    <X size={13} />
-                  </button>
-                ))}
+                {pocket.map((path) => {
+                  const name = path.split("/").pop() || path;
+                  return (
+                    <div className="demo-pocket-row" key={path}>
+                      <span title={path}>{name}</span>
+                      <button onClick={() => void copy(path, "已复制路径")}>复制路径</button>
+                      <button
+                        aria-label={`移出 ${name}`}
+                        onClick={() => setPocket((prev) => prev.filter((p) => p !== path))}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
               </section>
             </div>
             <div className="demo-pocket-ops">
+              <button
+                className="hud-primary"
+                disabled={!pocket.length}
+                onClick={() => void copy(pocket.join("\n"), `已复制 ${pocket.length} 条路径`)}
+              >
+                <Copy size={13} /> 复制全部路径
+              </button>
               <button
                 disabled={pocketImages.length < 2}
                 onClick={() =>
@@ -740,44 +789,27 @@ export function Demo({
               <button
                 disabled={!pocket.length}
                 onClick={() =>
-                  setPocketNote(`已生成压缩包：手边口袋-20261218.zip（${pocket.length} 项）`)
+                  setPocketNote(`已打包：手边口袋-20261218.zip（${pocket.length} 项）`)
                 }
               >
                 打包 ZIP
               </button>
               <button
-                className="primary-glass"
                 disabled={!pocket.length}
-                onClick={() => setPocketNote(`已模拟投递 ${pocket.length} 项至 VDI-Inbox`)}
+                onClick={() => setPocketNote(`已投递 ${pocket.length} 项至 VDI-Inbox`)}
               >
-                <Send size={13} /> 投递 VDI
+                <Send size={13} /> 投 VDI
               </button>
-              {pocket.length > 0 && (
-                <button
-                  onClick={() => {
-                    setPocket([]);
-                    setPocketNote("口袋已清空");
-                  }}
-                >
-                  清空
-                </button>
-              )}
+              <button onClick={() => setRest(true)}>收起看灵宠叼着它</button>
             </div>
             <div className="demo-bottom">
               <span role="status">
-                {pocketNote || "试试点「纵拼长图」或点右上角「收起」看灵宠口袋角标"}
+                {pocketNote || "点「收起挂边」体验文件直接挂在悬浮灵宠身上的静默态"}
               </span>
             </div>
           </>
         )}
       </div>
-      <p className="caption">
-        {mode === "lookup"
-          ? "切换上方前台软件，感受按场景自动置顶；全程仅本地模拟，不读取你的电脑"
-          : mode === "capture"
-            ? "在浏览器直接体验钉图卷帘/差异对比、30 秒回看与放大镜吸色"
-            : "点击或拖放示例文件到随手口袋，仅演示文件名，绝不上传文件"}
-      </p>
-    </>
+    </div>
   );
 }

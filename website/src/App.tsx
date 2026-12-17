@@ -1,31 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   ArrowDown,
   ArrowUpRight,
   Briefcase,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Cpu,
   Download,
-  FolderSearch,
   Github,
+  Heart,
   Laptop,
   LockKeyhole,
   Monitor,
+  Paperclip,
   Scissors,
   ShieldCheck,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import logo from "../../assets/icon.svg";
 import { Demo } from "./Demo";
+import { Ambient } from "./Ambient";
 import { Greeter, companions, dockShapes, stoneFriends } from "../../assets/Greeter";
-import { Waves } from "./Waves";
 
 const base = import.meta.env.BASE_URL;
 const repo = "https://github.com/fanfan-le/at-hand";
 const platforms = [
-  ["macArm", "macOS", "Apple Silicon (M 系列)", Laptop],
-  ["macIntel", "macOS", "Intel 处理器", Laptop],
+  ["macArm", "macOS", "Apple Silicon (M1–M4)", Laptop],
+  ["macIntel", "macOS", "Intel x64", Laptop],
   ["winExe", "Windows", "x64 安装包", Monitor],
 ] as const;
 type Platform = (typeof platforms)[number][0];
@@ -36,153 +40,152 @@ interface Manifest {
   files: Partial<Record<Platform, { name: string; path: string; size: number; sha256?: string }>>;
 }
 
-const pillars = [
-  {
-    icon: Scissors,
-    kicker: "截屏全链路",
-    title: "吸色 · 钉图对比 · 30 秒报错回看",
-    desc: "截图放大镜悬停按 C 顺手复制 HEX / RGB；钉住两张图可一键卷帘、半透明叠图或像素差异高亮；开启 30 秒纯内存回看后，一闪而过的报错弹窗也能用时间轴切回框选识字或合成 8 图工单报告。",
-    tags: ["按 C 吸色", "两张钉图 Diff", "30 秒纯内存回看", "离线 Vision / WinOCR", "问题报告"],
-    accent: "blue",
-  },
-  {
-    icon: Briefcase,
-    kicker: "灵宠随手口袋",
-    title: "拖给灵宠叼住挂在桌边，随手复制路径",
-    desc: "微信或桌面发来的文件直接拖到悬浮灵宠身上，它静默叼住挂在桌边并亮起角标（上限默认 10 个可配置）。点击灵宠即可一键复制单个或全部文件路径、复制文件、纵/横拼图、打包 ZIP 或投递 VDI。",
-    tags: ["灵宠叼住挂起", "一键复制路径", "上限可配 (默认10)", "纵/横拼图", "VDI 投递"],
-    accent: "amber",
-  },
-  {
-    icon: Sparkles,
-    kicker: "上下文自动变身",
-    title: "呼出那一刻，就知道你要找什么",
-    desc: "呼出面板前纯本地识别前台应用（不录标题、不联网），自动切换编程、沟通、浏览或远程模式：在 VS Code 优先推命令与地址，在微信优先推话术与开票，在远程桌面高亮 VDI 投递，随时可一键暂停。",
-    tags: ["编程模式", "沟通模式", "浏览模式", "远程 VDI 模式", "零云端读取"],
-    accent: "violet",
-  },
-  {
-    icon: FolderSearch,
-    kicker: "秒级速查与效率工具箱",
-    title: "文件正文、剪贴板、划词与顺序填表",
-    desc: "全文索引本地文档与截图文字，支持拼音首字母检索；选中文字按 Ctrl + Shift + 6 提取链接或转换格式；多选内容按 F8 逐格顺序粘贴，常用开票资料可单独复制抬头或税号。",
-    tags: ["正文 + 截图检索", "Ctrl+Shift+6 划词", "F8 顺序粘贴", "开票按字段复制", "便笺 / 模板"],
-    accent: "teal",
-  },
+const telemetry = [
+  ["~7.5 MB", "Rust 原生安装包"],
+  ["0 B", "云端文件上传与遥测"],
+  ["≤ 18 MiB", "30 秒纯内存回看上限"],
+  ["19 位", "可换色石犀与机械伙伴"],
 ] as const;
 
 const commitments = [
   {
     icon: LockKeyhole,
     title: "100% 本地闭环，零遥测",
-    text: "文件索引、OCR 识字、图片拼接、剪贴板历史和前台场景识别全部在本机完成，绝不上传你的文件和屏幕内容。",
+    text: "文件索引、OCR 识字、图片拼接、剪贴板历史与前台场景识别全部在本机运行，绝不上传任何文档与屏幕画面。",
   },
   {
     icon: ShieldCheck,
     title: "敏感缓存默认关闭，不落盘",
-    text: "30 秒回看与剪贴板图片历史默认关闭且仅存于内存（设容量上限），关闭开关或退出应用立刻清空。",
+    text: "30 秒回看与图片历史默认关闭且仅存于内存，设严格容量上限；关闭开关或退出应用立刻释放清零。",
   },
   {
     icon: Cpu,
-    title: "Rust 原生轻巧，更新完全可控",
-    text: "基于 Rust + 系统原生框架构建，约 7 MB 安装包低内存常驻。每小时静默检查更新，需你明确确认才会安装。",
+    title: "原生低内存常驻，更新可控",
+    text: "Rust + 系统原生接口构建，秒级冷启；每小时静默检查新版本，始终需要你明确确认才会下载安装。",
   },
 ] as const;
+
+function trackSpotlight(e: PointerEvent<HTMLElement>) {
+  if (e.pointerType !== "mouse") return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+}
 
 function Brand() {
   return (
     <a href="#top" className="brand">
-      <img src={logo} width="34" height="34" alt="" />
-      手边 <span>At Hand</span>
+      <img src={logo} width="30" height="30" alt="" />
+      <span>
+        手边 <em>At Hand</em>
+      </span>
     </a>
   );
 }
 
 function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean }) {
+  const [copiedSha, setCopiedSha] = useState(false);
+  const sha = manifest?.files.winExe?.sha256;
+
   return (
-    <section id="downloads" className="wrap download-grid">
-      <div>
-        <p className="kicker">免费开源 · macOS &amp; Windows</p>
-        <h2>把「手边」放到你的桌边</h2>
-        <p>
-          已安装旧版手边？打开「偏好设置 → 检查更新」即可无缝升级。手边会在启动时及此后每小时自动检查一次，安装前始终需要你的确认。
-        </p>
-        <div className="version-pill">
-          <CheckCircle2 size={15} />
-          <span>
-            {manifest?.ready
-              ? `当前最新版本：${manifest.version}`
-              : failed
-                ? "暂时无法加载安装包列表，可前往 GitHub 下载。"
-                : manifest
-                  ? "本站直链安装包尚未同步。"
-                  : "正在读取最新版本信息…"}
-          </span>
+    <section id="downloads" className="wrap section-block reveal">
+      <div className="download-shell" onPointerMove={trackSpotlight}>
+        <div className="download-intro">
+          <span className="section-tag">FREE &amp; OPEN SOURCE · MACOS / WINDOWS</span>
+          <h2>把「手边」放到你的桌边</h2>
+          <p>
+            已安装旧版？直接在「偏好设置 → 检查更新」即可升级。手边会在启动时及此后每小时静默检查一次，安装前始终需要你确认。
+          </p>
+          <div className="version-badge">
+            <CheckCircle2 size={15} />
+            <span>
+              {manifest?.ready
+                ? `当前最新版本 ${manifest.version}`
+                : failed
+                  ? "暂无法读取直链，请前往 GitHub Releases"
+                  : manifest
+                    ? "本站安装包同步中"
+                    : "正在获取最新版本…"}
+            </span>
+          </div>
+          <a className="text-link" href={repo + "/releases/latest"}>
+            查看完整更新日志与全部资产 <ArrowUpRight size={15} />
+          </a>
         </div>
-        <a className="releases" href={repo + "/releases/latest"}>
-          查看完整更新日志与全部安装包 <ArrowUpRight size={15} />
-        </a>
-      </div>
-      <div>
-        {platforms.map(([key, name, arch, Icon]) => {
-          const file = manifest?.ready && manifest.files?.[key];
-          return (
-            <div key={key} className="platform">
-              <div className="platform-icon">
-                <Icon size={21} />
-              </div>
-              <div className="platform-meta">
-                <strong>{name}</strong>
-                <span>{arch}</span>
-              </div>
-              {file ? (
-                <a className="platform-btn" download={file.name} href={base + file.path}>
-                  <small>{(file.size / 1048576).toFixed(1)} MB</small>
-                  下载 <Download size={15} />
-                </a>
-              ) : (
-                <a className="platform-btn" href={repo + "/releases/latest"}>
-                  前往发布页 <ArrowUpRight size={15} />
-                </a>
-              )}
-            </div>
-          );
-        })}
 
-        <details>
-          <summary>
-            如何选择与安装 macOS 版本？（含升级后录屏权限说明） <ChevronDown size={16} />
-          </summary>
-          <p>
-            点击左上角苹果菜单 →「关于本机」：Apple M 系列芯片选 Apple Silicon，Intel 处理器选
-            Intel。打开 DMG 把「手边 At Hand」拖到 Applications，推出安装盘后从「应用程序」打开。
-          </p>
-          <p>
-            若当前版本尚未经过 Apple 公证，首次打开遇到验证提示请核对来源和版本，参阅
-            <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noreferrer">
-              Apple 说明
-            </a>
-            。覆盖更新临时签名版本后，如果系统设置里「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边
-            At Hand」点下方 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重启手边。
-          </p>
-        </details>
+        <div className="download-list">
+          {platforms.map(([key, name, arch, Icon]) => {
+            const file = manifest?.ready && manifest.files?.[key];
+            return (
+              <div key={key} className="platform-card" onPointerMove={trackSpotlight}>
+                <span className="platform-icon">
+                  <Icon size={20} />
+                </span>
+                <div className="platform-meta">
+                  <strong>{name}</strong>
+                  <span>{arch}</span>
+                </div>
+                {file ? (
+                  <a className="download-btn" download={file.name} href={base + file.path}>
+                    <small>{(file.size / 1048576).toFixed(1)} MB</small>
+                    <span>
+                      下载 <Download size={14} />
+                    </span>
+                  </a>
+                ) : (
+                  <a className="download-btn" href={repo + "/releases/latest"}>
+                    <span>
+                      发布页 <ArrowUpRight size={14} />
+                    </span>
+                  </a>
+                )}
+              </div>
+            );
+          })}
 
-        <details>
-          <summary>
-            Windows 提示下载不常见，如何核对 SHA-256？ <ChevronDown size={16} />
-          </summary>
-          <p>
-            请先核对发布来源、文件属性中的数字签名和下方校验值。若浏览器报告恶意文件或校验值不符，请停止安装。
-          </p>
-          {manifest?.files.winExe?.sha256 && (
+          <details className="guide-details">
+            <summary>
+              macOS 安装与升级后录屏权限指引 <ChevronDown size={15} />
+            </summary>
             <p>
-              在 PowerShell 中运行{" "}
-              <code>Get-FileHash "安装包完整路径" -Algorithm SHA256</code>，对照下方本页 EXE 的
-              SHA-256：
-              <code className="sha-box">{manifest.files.winExe.sha256}</code>
+              Apple M 系列芯片选 Apple Silicon，Intel 处理器选 Intel。打开 APFS DMG 后把「手边 At
+              Hand」拖入 Applications，推出安装盘后从「应用程序」打开。
             </p>
-          )}
-        </details>
+            <p>
+              若当前版本未经过 Apple 公证，首次打开请参阅{" "}
+              <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noreferrer">
+                Apple 首次打开说明
+              </a>
+              。覆盖更新临时签名版后，若「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边 At
+              Hand」点左下角 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重开手边。
+            </p>
+          </details>
+
+          <details className="guide-details">
+            <summary>
+              Windows 安装包 SHA-256 校验 <ChevronDown size={15} />
+            </summary>
+            <p>
+              在 PowerShell 中运行 <code>Get-FileHash "安装包路径" -Algorithm SHA256</code>
+              ，与下方哈希比对一致即可确认文件完整。
+            </p>
+            {sha && (
+              <div className="sha-row">
+                <code>{sha}</code>
+                <button
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(sha);
+                    setCopiedSha(true);
+                    setTimeout(() => setCopiedSha(false), 1800);
+                  }}
+                >
+                  {copiedSha ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedSha ? "已复制" : "复制"}
+                </button>
+              </div>
+            )}
+          </details>
+        </div>
       </div>
     </section>
   );
@@ -200,6 +203,19 @@ export default function App() {
   const [shape, choose] = useState<keyof typeof dockShapes>("peek");
   const [manifest, setManifest] = useState<Manifest>();
   const [failed, setFailed] = useState(false);
+  const [moodIdx, setMoodIdx] = useState(0);
+
+  const moodWhispers = [
+    "叼住 +2 个微信文件",
+    "喝口水呀 · 歇歇眼",
+    "本周已少敲 2,340 字",
+    "已递给你 · 18 ms",
+  ];
+
+  useEffect(() => {
+    const t = window.setInterval(() => setMoodIdx((n) => (n + 1) % moodWhispers.length), 2600);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -215,133 +231,275 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  // Scroll-reveal animation for sections without heavy JS libraries.
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>(".reveal"));
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) {
+      nodes.forEach((n) => n.classList.add("in"));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("in");
+            io.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12 },
+    );
+    nodes.forEach((n) => io.observe(n));
+    return () => io.disconnect();
+  }, []);
+
+  // Press `/` or Cmd/Ctrl+K anywhere on the site to jump straight into the live HUD demo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.getElementById("demo")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusDemo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const selectedBuddy = dockShapes[shape];
   const stoneKeys = Object.keys(stoneFriends) as (keyof typeof stoneFriends)[];
   const mechKeys = Object.keys(companions) as (keyof typeof companions)[];
 
   return (
-    <>
-      <div id="top" className="sky">
-        <header className="wrap">
+    <div
+      id="top"
+      className="site-shell"
+      data-companion={shape}
+      style={{ "--buddy-glow": selectedBuddy.light } as CSSProperties}
+    >
+      <Ambient />
+
+      <header className="site-header">
+        <div className="wrap header-inner">
           <Brand />
           <nav>
             <a href="#demo" onClick={focusDemo}>
-              在线体验
+              交互体验
             </a>
             <a href="#features">核心能力</a>
             <a href="#companions">19 位伙伴</a>
-            <a href="#privacy">隐私与轻量</a>
-            <a href={repo} className="github" aria-label="GitHub">
-              <Github size={17} /> <span>GitHub</span>
+            <a href="#privacy">隐私架构</a>
+            <a href={repo} className="nav-gh" aria-label="GitHub">
+              <Github size={16} /> <span>GitHub</span>
             </a>
-            <a href="#downloads" className="nav-download">
-              下载 {manifest?.ready ? manifest.version : ""} <ArrowDown size={14} />
+            <a href="#downloads" className="nav-cta">
+              下载 {manifest?.ready ? manifest.version : "v0.2.2"} <ArrowDown size={14} />
             </a>
           </nav>
-        </header>
+        </div>
+      </header>
 
-        <main>
-          <div className="headline">
-            <div className="eyebrow-row">
-              <a href="#downloads" className="eyebrow-ver">
-                <Sparkles size={13} />
-                {manifest?.ready ? `${manifest.version} 现已发布` : "v0.2.0 现已发布"} · 随手口袋 /
-                钉图 Diff / 30 秒回看
-              </a>
-              <p className="keys">
-                按下 <kbd>{mac ? "⌥ Option" : "Alt"}</kbd> <span>+</span> <kbd>Space</kbd> 随叫随到
-              </p>
-            </div>
-            <h1>
-              趴在桌边，<em>顺手搞定一切。</em>
-            </h1>
-            <p className="intro">
-              不只是搜文件和剪贴板——按当前软件自动切换速查，截图吸色 / 钉图 Diff 对比 / 30
-              秒报错回看，
-              <br className="desktop-break" />
-              把散落图片和文件扔进灵宠「随手口袋」一键拼图、打包或投递 VDI。
-            </p>
-            <div className="cta">
-              <a href="#downloads" className="primary-glass">
-                <Download size={18} /> 免费下载桌面版
-              </a>
-              <a href="#demo" onClick={focusDemo}>
-                在线试玩核心功能 <ArrowDown size={16} />
-              </a>
-            </div>
-            <ul className="trust-strip" aria-label="产品特性">
-              <li>Rust 原生 · 约 7 MB</li>
-              <li>100% 本地离线 · 零遥测</li>
-              <li>19 位石犀与机械伙伴</li>
-              <li>macOS &amp; Windows 双端</li>
-            </ul>
+      <main className="hero">
+        <div className="wrap hero-inner">
+          <div className="hero-eyebrow">
+            <a href="#downloads" className="hero-pill">
+              <span className="pulse-dot" />
+              <span>
+                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.2 已发布"} · 灵宠随手口袋 ·
+                钉图 Diff · 30s 回看
+              </span>
+              <ArrowUpRight size={13} />
+            </a>
+            <span className="hero-kbd">
+              <kbd>{mac ? "⌥ Option" : "Alt"}</kbd> + <kbd>Space</kbd> 随叫随到
+            </span>
           </div>
-          <Waves />
-          <Demo shape={shape} />
-        </main>
-      </div>
 
-      <section id="features" className="wrap section-block">
-        <div className="section-head">
-          <p className="kicker">为什么是「手边」</p>
-          <h2>从「找得到」进化到「顺手做完」</h2>
-          <p>
-            把原本要在截图工具、取色器、拼图软件、压缩工具和云桌面之间来回切窗的高频动作，收进一只趴在屏幕边上的离线搭子。
+          <h1>
+            趴在桌边的
+            <br />
+            <em>离线全能工作搭子。</em>
+          </h1>
+
+          <p className="hero-sub">
+            把文件拖给灵宠静默叼住、一键复制路径或拼图；按当前软件自动切换速查；
+            <br className="desktop-br" />
+            截图顺手吸色、两张钉图卷帘/像素 Diff、30 秒纯内存报错回看——Rust 原生驱动，数据永不出本机。
           </p>
+
+          <div className="hero-actions">
+            <a href="#downloads" className="btn-glow">
+              <Download size={17} /> 免费下载桌面版
+            </a>
+            <a href="#demo" className="btn-glass" onClick={focusDemo}>
+              直接在线试玩 <ArrowDown size={15} />
+            </a>
+          </div>
+
+          <div className="hero-buddy-bar" aria-label="快捷切换演示伙伴光效">
+            <span>点选伙伴即时切换全站光效：</span>
+            {(["peek", "nap", "dash", "wish", "dino", "jelly", "bot"] as const).map((key) => (
+              <button
+                key={key}
+                aria-pressed={shape === key}
+                onClick={() => choose(key)}
+                title={`切换为 ${dockShapes[key].name}`}
+              >
+                <i style={{ background: dockShapes[key].light }} />
+                {dockShapes[key].name}
+              </button>
+            ))}
+          </div>
+
+          <Demo shape={shape} />
+        </div>
+      </main>
+
+      <section className="wrap telemetry-bar reveal" aria-label="核心规格">
+        {telemetry.map(([num, label]) => (
+          <div key={label} className="telemetry-cell">
+            <strong>{num}</strong>
+            <span>{label}</span>
+          </div>
+        ))}
+      </section>
+
+      <section id="features" className="wrap section-block reveal">
+        <div className="section-head">
+          <span className="section-tag">CAPABILITIES · 01 — 04</span>
+          <h2>不止是工具箱，更是顺手的肌肉记忆</h2>
+          <p>把高频、琐碎、跨窗口的动作压成一次拖放或一个按键，用完即走，不抢焦点。</p>
         </div>
 
         <div className="bento-grid">
-          {pillars.map(({ icon: Icon, kicker, title, desc, tags, accent }) => (
-            <article key={title} className={`bento-card accent-${accent}`}>
-              <div className="bento-top">
-                <span className="bento-icon">
-                  <Icon size={21} />
-                </span>
-                <span className="bento-kicker">{kicker}</span>
+          {/* Card 1: Featured Capture Pipeline */}
+          <article className="bento-card span-2" onPointerMove={trackSpotlight}>
+            <div className="bento-copy">
+              <div className="bento-label">
+                <Scissors size={16} /> 截屏全链路 · 吸色 / Diff / 30 秒时光机
               </div>
-              <h3>{title}</h3>
-              <p>{desc}</p>
-              <div className="bento-tags">
-                {tags.map((tag) => (
-                  <span key={tag}>{tag}</span>
-                ))}
+              <h3>一闪而过的报错、改版前后像素差异，全都在手边</h3>
+              <p>
+                截图放大镜悬停按 <code>C</code> 直接复制 HEX / RGB；钉住两张图可一键切换卷帘拖动、半透明叠图与像素差异高亮；开启纯内存 30 秒回看后，错过报错弹窗也能用时间轴切回框选识字或合成 8 图工单报告。
+              </p>
+              <div className="bento-chips">
+                <span>按 C 吸色</span>
+                <span>两张钉图 Diff</span>
+                <span>30s 纯内存回看</span>
+                <span>离线 Vision / WinOCR</span>
               </div>
-            </article>
-          ))}
+            </div>
+            <div className="bento-visual visual-diff" aria-hidden="true">
+              <div className="mini-diff-box">
+                <div className="mini-diff-a">BEFORE · v0.1</div>
+                <div className="mini-diff-b">AFTER · v0.2</div>
+                <div className="mini-scan-beam" />
+              </div>
+              <div className="mini-timeline">
+                <span>-9s</span>
+                <span className="alert-dot">-6s 捕获报错</span>
+                <span>-3s</span>
+                <span>刚刚</span>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 2: Companion Pocket */}
+          <article className="bento-card" onPointerMove={trackSpotlight}>
+            <div className="bento-label">
+              <Briefcase size={16} /> 灵宠随手口袋 · 叼住即挂起
+            </div>
+            <h3>微信文件拖给灵宠，随时抄路径或加工</h3>
+            <p>
+              拖到悬浮灵宠上的文件会静默挂在它身上（不抢焦点、不强弹 VDI，上限默认 10 个可配置 1–50）。点开一键复制单个或全部路径、复制文件、纵/横拼图、转 PNG/JPG、打包带日期 ZIP 或投递 VDI。
+            </p>
+            <div className="visual-pocket" aria-hidden="true">
+              <span className="vp-chip">
+                <Paperclip size={12} /> 叼住 3/10
+              </span>
+              <code>/WeChat/需求终稿.pdf</code>
+              <span className="vp-copy">复制路径</span>
+            </div>
+          </article>
+
+          {/* Card 3: Context Awareness */}
+          <article className="bento-card" onPointerMove={trackSpotlight}>
+            <div className="bento-label">
+              <Sparkles size={16} /> 上下文自动变身 · 纯本地识别
+            </div>
+            <h3>懂你此刻在写代码、聊微信还是连远程</h3>
+            <p>
+              呼出前纯本地读取前台应用（不录标题、不联网），自动把最匹配的速查类型顶到第一屏：编程优先命令/IP，聊天优先话术/开票，远程自动高亮 VDI 投递。
+            </p>
+            <div className="visual-modes" aria-hidden="true">
+              <span className="active">
+                <Terminal size={12} /> VS Code · 命令优先
+              </span>
+              <span>微信 · 话术开票</span>
+              <span>Chrome · 网址表单</span>
+              <span>ToDesk · VDI 高亮</span>
+            </div>
+          </article>
+
+          {/* Card 4: Companion Care & Micro-Emotions */}
+          <article className="bento-card span-2 care-bento" onPointerMove={trackSpotlight}>
+            <div className="bento-copy">
+              <div className="bento-label">
+                <Heart size={16} /> 陪伴感与微情绪 · 柔和护眼
+              </div>
+              <h3>有温度的桌边搭子，而不是冷冰冰的弹窗</h3>
+              <p>
+                叼住文件、复制成功时灵宠会做出轻盈的微动作反馈；可开启每 45 分钟柔和护眼/喝水轻提醒，只在桌边探头吐出一句小气泡，绝不打断你的全屏专注；同时纯本地记录本周帮你少敲了多少字。
+              </p>
+            </div>
+            <div className="visual-care" aria-hidden="true">
+              <div className="care-avatar">
+                <Greeter shape={shape} />
+              </div>
+              <div className="care-bubble" key={moodIdx}>
+                {moodWhispers[moodIdx]}
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
-      <section id="companions" className="companions-band">
-        <div className="wrap companions-grid">
-          <div className="companion-spotlight" data-companion={shape}>
-            <p className="kicker light-kicker">19 位悬浮伙伴 · 全局换色</p>
-            <h2>今天，让哪位搭子趴在桌边？</h2>
-            <p className="spotlight-desc">
-              点选任意一位伙伴，不仅更换桌边探头、漂浮或打盹的待机动画，整套搜索、截图与口袋面板都会同步切换专属配色。拖入文件时，送货无人机会立刻飞来接应。
+      <section id="companions" className="wrap section-block reveal">
+        <div className="companion-console" onPointerMove={trackSpotlight}>
+          <div className="console-left">
+            <span className="section-tag">19 COMPANIONS · GLOBAL THEME ENGINE</span>
+            <h2>选一位伙伴，整套界面随之变色</h2>
+            <p>
+              4 位石犀 + 15 位机械伙伴共用同一套高精度精灵图集与主题引擎。拖入文件时，送货无人机会即时飞来接应。
             </p>
 
-            <div className="spotlight-stage">
-              <div className="spotlight-avatar companion-stage">
-                <Greeter key={shape} shape={shape} />
+            <div className="holo-stage">
+              <div className="holo-pedestal">
+                <span className="radar r1" />
+                <span className="radar r2" />
+                <div className="holo-avatar companion-stage">
+                  <Greeter key={shape} shape={shape} />
+                </div>
               </div>
-              <div className="spotlight-info">
-                <span className="spotlight-badge">
+              <div className="holo-meta">
+                <span className="holo-series">
                   <i style={{ background: selectedBuddy.light }} />
-                  {shape in stoneFriends ? "石犀系列" : "机械伙伴"}
+                  {shape in stoneFriends ? "石犀系列 · 01–04" : "机械伙伴 · 05–19"}
                 </span>
                 <h3>{selectedBuddy.name}</h3>
                 <p>「{selectedBuddy.note}」</p>
-                <a href="#demo" className="spotlight-try" onClick={focusDemo}>
-                  在顶部预览「{selectedBuddy.name}」主题 <ArrowUpRight size={15} />
+                <a href="#demo" className="text-link" onClick={focusDemo}>
+                  回到顶部看「{selectedBuddy.name}」HUD <ArrowUpRight size={14} />
                 </a>
               </div>
             </div>
           </div>
 
-          <div className="friends-wall friends">
-            <div className="wall-group">
-              <span className="wall-label">石犀四款</span>
-              <div className="wall-grid four" role="group" aria-label="石犀伙伴">
+          <div className="console-right friends">
+            <div className="buddy-group">
+              <span className="buddy-label">石犀四款</span>
+              <div className="buddy-grid four" role="group" aria-label="石犀伙伴">
                 {stoneKeys.map((key) => (
                   <button
                     key={key}
@@ -356,9 +514,9 @@ export default function App() {
               </div>
             </div>
 
-            <div className="wall-group">
-              <span className="wall-label">机械伙伴十五款</span>
-              <div className="wall-grid five" role="group" aria-label="机械伙伴">
+            <div className="buddy-group">
+              <span className="buddy-label">机械伙伴十五款</span>
+              <div className="buddy-grid five" role="group" aria-label="机械伙伴">
                 {mechKeys.map((key) => (
                   <button
                     key={key}
@@ -376,16 +534,16 @@ export default function App() {
         </div>
       </section>
 
-      <section id="privacy" className="wrap section-block privacy-section">
+      <section id="privacy" className="wrap section-block reveal">
         <div className="section-head center">
-          <p className="kicker">本地优先与隐私边界</p>
-          <h2>顺手，更要让你放心常驻</h2>
+          <span className="section-tag">LOCAL-FIRST ARCHITECTURE</span>
+          <h2>越顺手的工具，越要守住隐私边界</h2>
         </div>
         <div className="commit-grid">
           {commitments.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="commit-card">
+            <div key={title} className="commit-card" onPointerMove={trackSpotlight}>
               <span className="commit-icon">
-                <Icon size={20} />
+                <Icon size={19} />
               </span>
               <h3>{title}</h3>
               <p>{text}</p>
@@ -396,19 +554,21 @@ export default function App() {
 
       <Downloads manifest={manifest} failed={failed} />
 
-      <footer className="wrap">
-        <Brand />
-        <a href={repo + "/releases/latest"}>
-          更新日志 <ArrowUpRight size={14} />
-        </a>
-        <a href={repo + "#readme"}>
-          使用说明 <ArrowUpRight size={14} />
-        </a>
-        <a href={repo}>
-          GitHub <ArrowUpRight size={14} />
-        </a>
-        <a href="#top">回到顶部 ↑</a>
+      <footer className="site-footer">
+        <div className="wrap footer-inner">
+          <Brand />
+          <a href={repo + "/releases/latest"}>
+            更新日志 <ArrowUpRight size={14} />
+          </a>
+          <a href={repo + "#readme"}>
+            完整文档 <ArrowUpRight size={14} />
+          </a>
+          <a href={repo}>
+            GitHub <ArrowUpRight size={14} />
+          </a>
+          <a href="#top">回到顶部 ↑</a>
+        </div>
       </footer>
-    </>
+    </div>
   );
 }

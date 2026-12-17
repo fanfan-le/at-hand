@@ -6,6 +6,7 @@ export const DEFAULT_CARE_MINUTES = 45;
 
 const POCKET_LIMIT_KEY = "at-hand-pocket-limit";
 const CARE_MINUTES_KEY = "at-hand-care-minutes";
+const HOVER_OPEN_KEY = "at-hand-hover-open";
 const STATS_KEY = "at-hand-companion-week";
 
 export interface CompanionWeekStats {
@@ -83,6 +84,23 @@ export function saveCareMinutes(minutes: number): number {
     /* Ignore storage errors. */
   }
   return safe;
+}
+
+export function readHoverOpen(): boolean {
+  try {
+    return localStorage.getItem(HOVER_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function saveHoverOpen(enabled: boolean): boolean {
+  try {
+    localStorage.setItem(HOVER_OPEN_KEY, enabled ? "1" : "0");
+  } catch {
+    /* Ignore storage errors. */
+  }
+  return enabled;
 }
 
 export function isoWeekKey(date = new Date()): string {

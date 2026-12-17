@@ -25,6 +25,24 @@ char *desk_frontmost_app(void) {
     }
 }
 
+// Keep the launcher and floating companion above active browsers and full-screen Spaces.
+void desk_raise_window(void *ns_window, bool focus_app, bool all_spaces) {
+    if (!ns_window) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSWindow *win = (__bridge NSWindow *)ns_window;
+        [win setLevel:NSStatusWindowLevel];
+        NSWindowCollectionBehavior behavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
+            (all_spaces ? NSWindowCollectionBehaviorCanJoinAllSpaces : NSWindowCollectionBehaviorMoveToActiveSpace);
+        [win setCollectionBehavior:behavior];
+        if (focus_app) {
+            [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
+            [win makeKeyAndOrderFront:nil];
+        } else {
+            [win orderFrontRegardless];
+        }
+    });
+}
+
 // Only the frontmost selection is requested. Do not read an entire field or prompt for access.
 char *desk_selected_text(void) {
     @autoreleasepool {

@@ -35,10 +35,12 @@ import {
   CARE_WHISPERS,
   mergePocketPaths,
   readCareMinutes,
+  readHoverOpen,
   readPocketLimit,
   readWeekStats,
   recordCompanionActivity,
   saveCareMinutes,
+  saveHoverOpen,
   savePocketLimit,
   type CompanionWeekStats,
 } from "./companionCare";
@@ -141,6 +143,7 @@ export function App() {
   const [basket,setBasket]=useState<string[]>([]);
   const [pocketLimit, setPocketLimitState] = useState(readPocketLimit);
   const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
+  const [hoverOpen, setHoverOpenState] = useState(readHoverOpen);
   const [weekStats, setWeekStats] = useState<CompanionWeekStats>(() => readWeekStats());
   const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
     try { return JSON.parse(localStorage.getItem("hidden-recent") || "[]"); } catch {return [];}
@@ -158,6 +161,11 @@ export function App() {
   }, []);
   const updateCareMinutes = useCallback((next: number) => {
     setCareMinutesState(saveCareMinutes(next));
+  }, []);
+  const updateHoverOpen = useCallback((next: boolean) => {
+    const saved = saveHoverOpen(next);
+    setHoverOpenState(saved);
+    if (isTauriEnv()) void invoke("desk_hover_open", { enabled: saved }).catch(() => {});
   }, []);
   const stash = useCallback(
     (paths: string[]) => {
@@ -317,6 +325,11 @@ export function App() {
     if (!isTauriEnv()) return;
     void invoke("desk_pocket_count", { count: basket.length }).catch(() => {});
   }, [basket.length]);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    void invoke("desk_hover_open", { enabled: hoverOpen }).catch(() => {});
+  }, [hoverOpen]);
 
   // Gentle break / eye-care whisper on the floating companion while main launcher is collapsed.
   useEffect(() => {
@@ -512,13 +525,11 @@ export function App() {
     };
   }, [pocketLimit, bumpStats, emitMood, notify]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
-  // Explorer can cover the target as soon as a file is picked up. Release topmost on tab change.
+  // Keep the visible launcher strictly topmost so browsers never cover it.
   useEffect(() => {
-    if (!active || !vdiOpen || modal || capturing || !isTauriEnv()) return;
-    const main = getCurrentWindow();
-    void main.setAlwaysOnTop(true).catch(() => {});
-    return () => { void main.setAlwaysOnTop(false).catch(() => {}); };
-  }, [active, vdiOpen, modal, capturing]);
+    if (!active || capturing || !isTauriEnv()) return;
+    void getCurrentWindow().setAlwaysOnTop(true).catch(() => {});
+  }, [active, capturing]);
   useEffect(() => {
     if (vdiOpen && vdi?.length && modal)
       notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
@@ -1643,6 +1654,8 @@ export function App() {
             onChangePocketLimit={updatePocketLimit}
             careMinutes={careMinutes}
             onChangeCareMinutes={updateCareMinutes}
+            hoverOpen={hoverOpen}
+            onChangeHoverOpen={updateHoverOpen}
             weekStats={weekStats}
             onSaveKeys={async next => {
               await saveKeys(next);

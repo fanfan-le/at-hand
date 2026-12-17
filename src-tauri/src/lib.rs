@@ -102,6 +102,21 @@ fn get_active_context(state: tauri::State<'_, ActiveApp>) -> Option<(String, Str
     state.0.lock().ok().and_then(|g| g.clone())
 }
 
+#[cfg(target_os = "macos")]
+fn raise_topmost(win: &tauri::WebviewWindow, focus_app: bool, all_spaces: bool) {
+    use std::ffi::c_void;
+    extern "C" {
+        fn desk_raise_window(ns_window: *mut c_void, focus_app: bool, all_spaces: bool);
+    }
+    if let Ok(ptr) = win.ns_window() {
+        // SAFETY: ptr is a live NSWindow* owned by Tauri; desk_raise_window dispatches onto main queue.
+        unsafe { desk_raise_window(ptr, focus_app, all_spaces) };
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn raise_topmost(_win: &tauri::WebviewWindow, _focus_app: bool, _all_spaces: bool) {}
+
 // Only the explicit tray toggle on non-Windows platforms may disable the companion.
 fn reveal_island(app: &tauri::AppHandle) {
     if !app.state::<IslandEnabled>().0.load(Ordering::Relaxed) {
@@ -111,6 +126,7 @@ fn reveal_island(app: &tauri::AppHandle) {
         let _ = layout::place_island(&pill);
         let _ = pill.set_always_on_top(true);
         if pill.show().is_ok() {
+            raise_topmost(&pill, false, true);
             let _ = pill.emit("greet", ());
             return;
         }
@@ -160,6 +176,7 @@ fn open_launcher(app: tauri::AppHandle) {
             }
             let _ = layout::place(&win, None);
         }
+        let _ = win.set_always_on_top(true);
         if win.show().is_err() {
             return;
         }
@@ -168,6 +185,7 @@ fn open_launcher(app: tauri::AppHandle) {
         }
         let _ = win.unminimize();
         let _ = win.set_focus();
+        raise_topmost(&win, true, false);
         let _ = win.emit("flashfind:focus", ());
     }
 }
@@ -489,6 +507,7 @@ pub fn run() {
             desk::paste_queue,
             desk::desk_files,
             desk::desk_pocket_count,
+            desk::desk_hover_open,
             desk::companion_mood,
             desk::desk_read_image,
             desk::desk_save_image,

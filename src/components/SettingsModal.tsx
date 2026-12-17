@@ -34,6 +34,9 @@ interface Props {
   /** Gentle break reminder interval in minutes (0 disables). */
   careMinutes: number;
   onChangeCareMinutes: (minutes: number) => void;
+  /** Open the launcher automatically when hovering over the floating companion. */
+  hoverOpen: boolean;
+  onChangeHoverOpen: (enabled: boolean) => void;
   /** Local-only weekly companion activity summary. */
   weekStats: CompanionWeekStats;
   /** Verify OS availability and persist the complete key map. */
@@ -59,6 +62,8 @@ export const SettingsModal: React.FC<Props> = ({
   onChangePocketLimit,
   careMinutes,
   onChangeCareMinutes,
+  hoverOpen,
+  onChangeHoverOpen,
   weekStats,
   onSaveKeys,
   settings,
@@ -223,6 +228,15 @@ export const SettingsModal: React.FC<Props> = ({
                 </span>
               </div>
               <div className="companion-care-controls">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hoverOpen}
+                    style={{ width: "auto" }}
+                    onChange={(e) => onChangeHoverOpen(e.target.checked)}
+                  />
+                  悬停灵宠自动展开
+                </label>
                 <label>
                   随手口袋上限（1–50）
                   <input
