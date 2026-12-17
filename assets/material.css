@@ -137,6 +137,40 @@
 .island[data-side="free"] .island-face { transform: none; }
 .island[data-shape="pill"] { --iw: 84px; --ih: 82px; }
 .island[data-shape="tab"] { --iw: 80px; --ih: 78px; }
+/* The transparent atlas has uneven gutters. Crop within each sticker, clear of adjacent artwork. */
+.stone-crop { position: absolute; inset: 1%; overflow: hidden; }
+.stone-friend .stone-crop img {
+  max-width: none;
+  width: 207%;
+  height: 207%;
+  object-fit: fill;
+  inset: auto;
+  top: 0;
+  left: 0;
+}
+.stone-friend[data-pose="nap"] img { left: auto; right: 0; width: 196%; }
+.stone-friend[data-pose="dash"] img { top: auto; bottom: 0; height: 197%; width: 202%; }
+.stone-friend[data-pose="wish"] img { top: auto; left: auto; bottom: 0; right: 0; height: 194%; width: 202%; }
+.island:is([data-shape="peek"],[data-shape="nap"],[data-shape="dash"],[data-shape="wish"]) { --slide: 41%; }
+.island[data-side="top"] .stone-friend { transform: rotate(-90deg); }
+.island[data-side="bottom"] .stone-friend { transform: rotate(90deg); }
+.stone-fx { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .island .stone-fx { animation: stone-arrive 1.4s .15s ease-out; }
+  :is(.island, .dock-options button):is(:hover,:focus-visible) .stone-fx { animation: stone-hello 1.25s ease-out; }
+  :is(.island, .dock-options button):is(:hover,:focus-visible) .rise-fx { animation: bubbles 1.25s ease-in-out; }
+  :is(.island, .dock-options button):is(:hover,:focus-visible) :is(.spark-fx,.sprout-fx,.snack-fx) {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: offer 1s ease-in-out;
+  }
+  :is(.island, .dock-options button):is(:hover,:focus-visible) .signal-fx { animation: plane 1.25s ease-in-out; }
+  @keyframes stone-arrive { 20%, 65% { opacity: 1; } 100% { transform: translateY(-5%); } }
+  @keyframes stone-hello { 0% { transform: translateY(9%); } 25%, 68% { opacity: 1; } 100% { transform: translateY(-4%); } }
+  @keyframes bubbles { 60% { opacity: 0; transform: translateY(-35%); } 61% { opacity: 0; transform: translateY(10%); } }
+  @keyframes offer { 32% { transform: rotate(-14deg) translateY(-9%); } 68% { transform: rotate(8deg); } }
+  @keyframes plane { 42% { transform: translate(28%,-28%); opacity: 0; } 43% { transform: translate(-12%,12%); opacity: 0; } }
+}
 .hello-paw { transform-origin: 29px 73px; }
 .hello-lines { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {

@@ -17,7 +17,7 @@ export const basename = (path: string) => path.split(/[\\/]/).pop() || path;
 type Entry = { path: string; folder: boolean };
 
 // Ignore a late directory response when the user changes folder or closes the pane.
-function useListing(root: string, path: string, target: boolean) {
+function useListing(root: string, path: string, target: boolean, filter = "") {
   const [limit, setLimit] = useState(100);
   const [rows, setRows] = useState<Entry[]>([]);
   const [message, setMessage] = useState("正在读取…");
@@ -45,12 +45,20 @@ function useListing(root: string, path: string, target: boolean) {
     };
   }, [root, path, target]);
   // Large download folders should not mount thousands of interactive rows on the first paint.
-  const more = limit < rows.length && (
+  const keyword = filter.trim().toLowerCase();
+  const matches = keyword
+    ? rows.filter((row) => basename(row.path).toLowerCase().includes(keyword))
+    : rows;
+  const more = limit < matches.length && (
     <button className="vdi-add w-full" onClick={() => setLimit((count) => count + 100)}>
-      加载更多 · 还有 {rows.length - limit} 项
+      加载更多 · 还有 {matches.length - limit} 项
     </button>
   );
-  return { rows: rows.slice(0, limit), message, more };
+  return {
+    rows: matches.slice(0, limit),
+    message: message || (!matches.length ? "没有匹配的文件或文件夹" : ""),
+    more,
+  };
 }
 
 // File colors remain stable across companion themes.
@@ -83,6 +91,10 @@ export function Inbox({
 }
 
 interface Props {
+  /** Match names within this directory only. */
+  filter: string;
+  /** Changing folders starts with an unfiltered list. */
+  clearFilter: () => void;
   /** Current queue, including successful transfers. */
   files: string[];
   /** Destination hit area for internal pointer drags. */
@@ -97,12 +109,23 @@ interface Props {
   report: (error: string) => void;
 }
 
-export function VdiBrowser({ files, target, add, highlight, pickFiles, report }: Props) {
+export function VdiBrowser({
+  files,
+  filter,
+  clearFilter,
+  target,
+  add,
+  highlight,
+  pickFiles,
+  report,
+}: Props) {
   const [stack, setStack] = useState<string[]>([]);
   const root = stack[0] || "";
   const path = stack[stack.length - 1] || "";
-  const { rows, message, more } = useListing(root, path, false);
+  const { rows, message, more } = useListing(root, path, false, filter);
   const [selected, setSelected] = useState<string[]>([]);
+  // Never transfer a selection that the current filter has hidden.
+  useEffect(() => setSelected([]), [filter]);
   const queued = new Set(files);
   const chosen = selected.filter((item) => !queued.has(item));
   const grip = useRef<{ id: number; x: number; y: number; paths: string[]; moved: boolean } | null>(
@@ -113,6 +136,7 @@ export function VdiBrowser({ files, target, add, highlight, pickFiles, report }:
 
   // Never carry an invisible selection into another source directory.
   function navigate(next: string[]) {
+    clearFilter();
     setStack(next);
     setSelected([]);
     report("");
@@ -190,7 +214,7 @@ export function VdiBrowser({ files, target, add, highlight, pickFiles, report }:
           <small>{path ? "更换" : "选文件夹"}</small>
         </button>
       </div>
-      <div key={path} className="vdi-scroll">
+      <div id="vdi-source-list" key={path} className="vdi-scroll">
         {message && <p>{message}</p>}
         {rows.map((row) => {
           const active = chosen.includes(row.path);

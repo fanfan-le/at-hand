@@ -14,7 +14,7 @@ import { version } from "../../package.json";
 import { api, isTauriEnv } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
-import { Greeter } from "../../assets/Greeter";
+import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
@@ -161,8 +161,19 @@ export const SettingsModal: React.FC<Props> = ({
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
           <section className="dock-options">
             <div><strong>悬浮入口 · {dockShapes[floating.shape].name}</strong><button onClick={() => setFloating(defaultDock)}>恢复默认</button></div>
+            <div role="group" aria-label="石犀伙伴" className="stone-options">
+              {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map(shape => (
+                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
+                  aria-label={stoneFriends[shape].name} title={stoneFriends[shape].note}
+                  onClick={() => setFloating({ ...floating, shape })}>
+                  <Greeter shape={shape} />
+                  <strong>{stoneFriends[shape].name}</strong>
+                  <small>{stoneFriends[shape].note}</small>
+                </button>
+              ))}
+            </div>
             <div role="group" aria-label="悬浮形状">
-              {(Object.keys(dockShapes) as Dock["shape"][]).map(shape => (
+              {(Object.keys(companions) as (keyof typeof companions)[]).map(shape => (
                 <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
                   onClick={() => setFloating({ ...floating, shape })}>
                   <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
@@ -177,7 +188,7 @@ export const SettingsModal: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。鼠标靠近时会挥手。"}</p>
+            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。鼠标靠近时，伙伴会用自己的方式回应。"}</p>
           </section>
           <KeySettings value={keys} change={next => { changeKeys(next); setSaveError(""); }} />
           {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条常用内容　{stats.totalClipboard} 条剪贴板记录</div>}

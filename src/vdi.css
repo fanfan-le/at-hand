@@ -1,37 +1,51 @@
 .vdi-workspace {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
+  flex: 1;
+  min-height: 0;
   font-size: 13px;
   color: var(--ink);
   user-select: none;
 }
-.frame .vdi-workspace[role="dialog"] > .vdi-panel {
+.vdi-workspace[hidden] { display: none; }
+.vdi-panel {
   display: flex;
   flex-direction: column;
   height: 100%;
   background: white;
-  border: 1px solid var(--line);
-  border-radius: 17px;
   overflow: hidden;
 }
-.vdi-panel :is(header, footer, .vdi-heading, .vdi-location, button, .vdi-row) {
+.vdi-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.vdi-entry { position: relative; }
+.vdi-entry[data-pending="true"][aria-pressed="false"]::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  top: 1px;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+@container frame (width < 475px) {
+  .vdi-hint { display: none; }
+}
+.vdi-panel :is(.vdi-footer, .vdi-heading, .vdi-location, button, .vdi-row) {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
 }
-.vdi-panel :is(header, footer) {
+.vdi-panel .vdi-footer {
   flex: none;
   padding: 8px 14px;
   background: var(--paper);
+  border-top: 1px solid var(--line);
 }
-.vdi-panel header { border-bottom: 1px solid var(--line); }
-.vdi-panel header > svg { color: var(--accent); }
-.vdi-panel h2 { font-size: 15px; font-weight: 700; }
-.vdi-panel header span { margin-right: auto; }
-.vdi-panel footer { border-top: 1px solid var(--line); }
-.vdi-panel :is(header, footer) span, .vdi-empty span, .vdi-scroll p {
+.vdi-panel .vdi-footer span, .vdi-empty span, .vdi-scroll p {
   color: var(--muted);
   font-size: 12px;
 }
@@ -133,11 +147,12 @@
 .vdi-error { max-height: 40px; overflow-y: auto; padding: 2px 12px; overflow-wrap: anywhere; }
 @container frame (width < 600px) {
   .vdi-panes section { padding: 6px 8px; gap: 4px; }
-  .vdi-panel :is(header,footer) { padding: 5px 10px; }
+  .vdi-panel .vdi-footer { padding: 5px 10px; }
   .vdi-panel .vdi-heading, .vdi-panel .vdi-heading button { gap: 3px; }
   .vdi-panel .vdi-row { min-height: 30px; }
   .vdi-panel .vdi-empty { gap: 3px; }
-  .vdi-panel footer .primary-glass { padding: 6px 12px; }
+  .vdi-panel .vdi-empty svg { flex-shrink: 1; }
+  .vdi-panel .vdi-footer .primary-glass { padding: 6px 12px; }
 }
 @container frame (width < 470px) {
   .vdi-heading, .vdi-panel .vdi-heading button { font-size: 12px; }

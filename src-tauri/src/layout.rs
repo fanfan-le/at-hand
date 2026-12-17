@@ -8,6 +8,10 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
     #[default]
+    Peek,
+    Nap,
+    Dash,
+    Wish,
     Ball,
     Pill,
     Tab,
@@ -29,7 +33,11 @@ impl Shape {
     // Match the visible control rather than leaving a large invisible hit area.
     fn size(self, scale: f64) -> PhysicalSize<u32> {
         let (w, h): (f64, f64) = match self {
-            Self::Ball
+            Self::Peek
+            | Self::Nap
+            | Self::Dash
+            | Self::Wish
+            | Self::Ball
             | Self::Panda
             | Self::Fox
             | Self::Dino
@@ -69,7 +77,7 @@ impl Default for Layout {
             dock_y: 0.5,
             dock_x: 1.,
             free: false,
-            shape: Shape::Ball,
+            shape: Shape::default(),
         }
     }
 }
@@ -339,8 +347,8 @@ mod tests {
     #[test]
     fn every_companion_round_trips() {
         for name in [
-            "ball", "pill", "tab", "panda", "fox", "dino", "bot", "duck", "astro", "whale",
-            "jelly", "ghost", "frog", "mushroom", "shiba",
+            "peek", "nap", "dash", "wish", "ball", "pill", "tab", "panda", "fox", "dino", "bot",
+            "duck", "astro", "whale", "jelly", "ghost", "frog", "mushroom", "shiba",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);
@@ -351,6 +359,9 @@ mod tests {
     fn upgrade_preserves_size_without_restoring_the_top_capsule() {
         let old = r#"{"width":864,"height":540,"x":0.5,"y":0}"#;
         let layout: Layout = serde_json::from_str(old).unwrap();
+        assert!(matches!(layout.shape, Shape::Peek));
+        let saved: Layout = serde_json::from_str(r#"{"shape":"ball"}"#).unwrap();
+        assert!(matches!(saved.shape, Shape::Ball));
         assert_eq!(
             (layout.width, layout.height, layout.dock_y),
             (864., 540., 0.5)

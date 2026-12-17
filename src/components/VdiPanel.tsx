@@ -1,15 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import {
   FolderOpen,
-  Send,
   X,
   CheckCircle2,
   History,
   AlertCircle,
   FolderInput,
   ArrowRight,
-  Maximize2,
-  Minimize2,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauriEnv } from "../api";
@@ -17,34 +14,49 @@ import { api, isTauriEnv } from "../api";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
 
 interface Props {
-  /** Reuse the launcher sizing preference without resetting the draft. */
-  resize?: () => void;
-  /** Current launcher breakpoint. */
-  narrow: boolean;
+  /** Hide inactive content without discarding directory or delivery state. */
+  visible: boolean;
+  /** Ignore keyboard shortcuts behind Settings or in a collapsed window. */
+  interactive: boolean;
+  /** Current filename filter from the launcher search field. */
+  filter: string;
+  /** Reset the filter on folder navigation. */
+  clearFilter: () => void;
+  /** Signal a pending batch in the tab strip. */
+  pendingChanged: (count: number) => void;
   /** Unique source paths in the transfer queue. */
   files: string[];
+  /** Stage new source paths. */
   addFiles: (paths: string[]) => void;
+  /** Remove a pending item, never the file on disk. */
   removeFile: (path: string) => void;
+  /** Reset the completed batch. */
   clearFiles: () => void;
+  /** Last confirmed inbox. */
   directory: string;
   /** Previously confirmed destinations. Selecting one only changes this draft. */
   recent: string[];
+  /** Persist the destination before the first copy. */
   saveDirectory: (path: string) => Promise<void>;
-  onClose: () => void;
+  /** Restore the previous search scope. */
+  onBack: () => void;
 }
 
 type Outcome = { dest: string } | { error: string };
-export function VdiModal({
+export function VdiPanel({
   files,
-  resize,
-  narrow,
+  visible,
+  interactive,
+  filter,
+  clearFilter,
+  pendingChanged,
   addFiles,
   removeFile,
   clearFiles,
   directory,
   recent,
   saveDirectory,
-  onClose,
+  onBack,
 }: Props) {
   const [chosen, setFolder] = useState<string>();
   const target = useRef<HTMLElement>(null);
@@ -68,25 +80,36 @@ export function VdiModal({
   const failed = pending.filter((path) => results.has(path)).length;
   const complete = files.length > 0 && !pending.length && !busy;
 
+  // A destination explicitly saved in Settings supersedes an earlier draft on this tab.
+  useEffect(() => {
+    setFolder(undefined);
+    showHistory(false);
+    showInbox(false);
+  }, [directory]);
+
+  useEffect(() => pendingChanged(pending.length), [pending.length, pendingChanged]);
+
   // Native file drops and internal drags always bring the pending list back into view.
   useEffect(() => {
     showHistory(false);
     showInbox(false);
   }, [files]);
   useEffect(() => {
-    if (!busy && failed)
+    if (interactive && !busy && failed)
       document.querySelector(".delivery-list [role=alert]")?.scrollIntoView({ block: "nearest" });
-  }, [busy, failed]);
+  }, [interactive, busy, failed]);
   useEffect(() => {
+    if (!interactive) return;
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || busy) return;
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       if (history) showHistory(false);
       else if (inbox) showInbox(false);
-      else onClose();
+      else if (filter) clearFilter();
+      else onBack();
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [busy, onClose, history, inbox]);
+  }, [interactive, filter, clearFilter, onBack, history, inbox]);
 
   function changeFolder(path: string) {
     setFolder(path);
@@ -144,8 +167,8 @@ export function VdiModal({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      hidden={!visible}
+      role="region"
       aria-label="VDI 投递"
       className="vdi-workspace"
       onDragOver={(e) => {
@@ -157,26 +180,11 @@ export function VdiModal({
       }}
     >
       <div className="vdi-panel">
-        <header data-tauri-drag-region>
-          <Send size={16} />
-          <h2>VDI 投递</h2>
-          <span>{preview ? "演示模式 · 仅模拟文件名" : "单向复制 · 保留本机原件"}</span>
-          {resize && (
-            <button
-              title={narrow ? "展开双栏" : "切换到紧凑窗口"}
-              aria-label="调整投递窗口"
-              onClick={resize}
-            >
-              {narrow ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
-            </button>
-          )}
-          <button autoFocus disabled={busy} aria-label="关闭投递" onClick={onClose}>
-            <X size={17} />
-          </button>
-        </header>
         <div className="vdi-panes">
           <VdiBrowser
             files={files}
+            filter={filter}
+            clearFilter={clearFilter}
             target={target}
             highlight={highlight}
             add={addFiles}
@@ -314,7 +322,7 @@ export function VdiModal({
             {error}
           </p>
         )}
-        <footer>
+        <div className="vdi-footer">
           {reviewing ? (
             <>
               <span role="status">
@@ -345,7 +353,14 @@ export function VdiModal({
               >
                 继续投递
               </button>
-              <button autoFocus className="primary-glass px-4 py-2" onClick={onClose}>
+              <button
+                className="primary-glass px-4 py-2"
+                onClick={() => {
+                  clearFiles();
+                  setResults(new Map());
+                  onBack();
+                }}
+              >
                 完成
               </button>
             </>
@@ -379,7 +394,7 @@ export function VdiModal({
               </button>
             </>
           )}
-        </footer>
+        </div>
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ export interface Dock {
   dock_y: number;
   free: boolean;
 }
-export const defaultDock: Dock = { shape: "ball", dock_x: 1, dock_y: 0.5, free: false };
+export const defaultDock: Dock = { shape: "peek", dock_x: 1, dock_y: 0.5, free: false };
 export const sides = { left: "左侧", right: "右侧", top: "顶部", bottom: "底部", free: "自由摆放" };
 export type Side = keyof typeof sides;
 
