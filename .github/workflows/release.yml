@@ -2,6 +2,8 @@ name: Release At Hand (macOS & Windows + Auto-Update)
 
 on:
   push:
+    branches: ["main"]
+    paths: ["src-tauri/tauri.conf.json"]
     tags:
       - "v*"
   workflow_dispatch:
@@ -11,6 +13,10 @@ permissions:
 
 jobs:
   create-release:
+    # A normal push must never release an installer. Only a version commit or an explicit tag/dispatch can.
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' ||
+      startsWith(github.event.head_commit.message, 'release: v')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -26,8 +32,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
+          test "$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$VERSION"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            test "$GITHUB_REF_NAME" = "$TAG"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$(git log -1 --format=%s)" = "release: $TAG"
+          fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
           EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
@@ -44,13 +57,12 @@ jobs:
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
-          - 截图新增箭头、画笔、文字、高亮、遮挡等标注工具，可钉在桌面、复制或保存 PNG。
-          - 在手边面板按 Ctrl / ⌘ + Shift + 2 框选文字，松开即可离线识别并复制。普通截图按 O 可先校对结果。
-          - 在偏好设置中自定义截图快捷键，也可开启全局截图和框选识字。
-          - 新增 9 款悬浮伙伴，默认停靠右侧，支持四边吸附和自由拖动。点击面板外即可收起。
-          - VDI 投递记住当前目录和最近 5 个其他目录，可切换并移除记录。
+          - 在主窗口打开「VDI 投递」，从左栏多选文件拖到右栏，核对导入目录后再确认。切换标签不会清空清单。
+          - 新增探头、瞌睡、飞递和星愿四款石犀，现有 19 款悬浮伙伴。更换伙伴时，搜索和投递面板会一起换色。
+          - 截图、框选识字和标注支持直接使用 F1–F24。若把 F1 分给截图，仍可用 Ctrl / ⌘ + Enter 查看详情。
+          - 启动及此后约每 6 小时检查更新。发现新版本后，悬浮伙伴、主面板和系统通知都会提醒，确认后才下载并安装。
 
-          macOS 首次截图需允许屏幕录制。请只在允许截图和复制的环境中使用识字功能。
+          macOS 版尚未经过 Apple 公证。VDI 投递请使用 IT 授权的导入目录。
 
           [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
@@ -125,13 +137,14 @@ jobs:
     needs: [create-release, publish-tauri]
     permissions:
       contents: write
-      actions: write
     runs-on: ubuntu-latest
     steps:
-      - name: Publish draft release and sync website downloads
+      - name: Validate installers and publish the signed release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          TAG="${{ needs.create-release.outputs.tag_name }}"
           # 发布页显示完整产品名，保留签名更新清单中的下载地址。
           REPO="${{ github.repository }}"
           RELEASE_ID="${{ needs.create-release.outputs.release_id }}"
@@ -142,12 +155,17 @@ jobs:
           # 三个平台共用更新清单，避免并行上传遗漏某个平台后仍发布。
           gh api -H 'Accept: application/octet-stream' \
             "repos/$REPO/releases/assets/$(jq -r '.[] | select(.name == "latest.json") | .id' assets.json)" |
-            jq -e '.platforms | .["darwin-aarch64"] and .["darwin-x86_64"] and .["windows-x86_64"]'
+            jq -e --arg tag "$TAG" '
+              ((.version | ltrimstr("v")) == ($tag | ltrimstr("v"))) and
+              ([.platforms["darwin-aarch64"], .platforms["darwin-x86_64"], .platforms["windows-x86_64"]] |
+                all(.[]; (.signature | length) > 0 and (.url | contains("/download/" + $tag + "/"))))'
           jq -r '.[] | select(.name | startswith("At-Hand_")) | [.id, .name] | @tsv' assets.json |
           while read -r id name; do
             gh api --silent --method PATCH "repos/$REPO/releases/assets/$id" \
               -f name="$name" -f label="手边 At Hand_${name#At-Hand_}"
           done
+          # Publish with the exact build SHA. Pages follows this run via workflow_run.
           gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \
-            -f tag_name="${{ needs.create-release.outputs.tag_name }}" -F draft=false
-          gh workflow run pages.yml --repo "${{ github.repository }}" --ref main
+            -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -F draft=false -f make_latest=true |
+            jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false'
+          test "$(gh api "repos/$REPO/commits/$TAG" --jq '.sha')" = "$GITHUB_SHA"
