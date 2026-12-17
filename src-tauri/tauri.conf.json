@@ -73,7 +73,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/fanfan-le/flashfind/releases/latest/download/latest.json"
+        "https://github.com/fanfan-le/at-hand/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQxOUI3MEU4QzEzMzUwM0QKUldROVVEUEI2SENiMFpOU015RUlkL0FDWEpIckFrWmVKOVVBQnhMKzZ2MEphdmNheFV3VWRzL1IK"
     }

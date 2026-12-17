@@ -18,7 +18,7 @@ import { Demo } from "./Demo";
 import { Waves } from "./Waves";
 
 const base = import.meta.env.BASE_URL;
-const repo = "https://github.com/fanfan-le/flashfind";
+const repo = "https://github.com/fanfan-le/at-hand";
 const platforms = [
   ["macArm", "macOS", "Apple Silicon", Laptop],
   ["macIntel", "macOS", "Intel", Laptop],

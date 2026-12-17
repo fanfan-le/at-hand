@@ -42,7 +42,7 @@ jobs:
 
           - 支持 macOS（Apple Silicon & Intel）与 Windows（64位）双端下载
           - 客户端内置自动推送更新（Minisign 签名校验 \`latest.json\`）
-          - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/flashfind/
+          - 配套官网支持本站直链下载（无需跳转 GitHub）：https://fanfan-le.github.io/at-hand/
           EOF
           )
 
