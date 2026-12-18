@@ -386,11 +386,18 @@ test("lookup treats punctuation and URLs as data, never as a destination", () =>
 });
 
 test("app context classifies active apps and reorders quick items without hiding any", () => {
-  const { classifyAppContext, prioritizeQuickItems } = helpers("context");
+  const {
+    classifyAppContext,
+    describeContextHint,
+    prioritizeQuickItems,
+    recordContextUsage,
+  } = helpers("context");
   const dev = classifyAppContext("Visual Studio Code", "com.microsoft.VSCode");
   assert.equal(dev.mode, "dev");
   const chat = classifyAppContext("微信", "com.tencent.xinWeChat");
   assert.equal(chat.mode, "chat");
+  const browser = classifyAppContext("Google Chrome", "com.google.Chrome");
+  assert.equal(browser.mode, "browser");
   const vdi = classifyAppContext("ToDesk", "com.youqu.todesk");
   assert.equal(vdi.mode, "vdi");
   assert.equal(vdi.highlightVdi, true);
@@ -409,6 +416,26 @@ test("app context classifies active apps and reorders quick items without hiding
     prioritizeQuickItems(items, chat).map((x) => x.id),
     ["1", "2", "3"],
   );
+  // Hint only mentions categories the user actually has; never fabricates invoice.
+  assert.equal(describeContextHint(browser, [{ id: "u1", kind: "url" }, { id: "i1", kind: "ip" }]), "网址与地址优先");
+  assert.equal(describeContextHint(browser, [{ id: "u1", kind: "url" }]), "网址优先");
+  assert.equal(describeContextHint(browser, []), "按使用习惯排序");
+  assert.equal(describeContextHint(vdi, []), "投递优先");
+
+  // Learned per-mode habits override cold-start priors in both sorting and hint text.
+  let habits = {};
+  habits = recordContextUsage("browser", "command", habits);
+  habits = recordContextUsage("browser", "command", habits);
+  const mixed = [
+    { id: "u1", kind: "url", useCount: 1 },
+    { id: "c1", kind: "command", useCount: 1 },
+    { id: "i1", kind: "ip", useCount: 1 },
+  ];
+  assert.deepEqual(
+    prioritizeQuickItems(mixed, browser, habits).map((x) => x.id),
+    ["c1", "u1", "i1"],
+  );
+  assert.equal(describeContextHint(browser, mixed, habits), "命令与网址优先");
 });
 
 test("website addresses keep the full link, default to HTTPS and reject credentials", () => {

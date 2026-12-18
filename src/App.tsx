@@ -32,7 +32,15 @@ import {
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
-import { classifyAppContext, prioritizeQuickItems, prioritizeUnified, type AppContext } from "./context";
+import {
+  classifyAppContext,
+  describeContextHint,
+  prioritizeQuickItems,
+  prioritizeUnified,
+  readContextHabits,
+  recordContextUsage,
+  type AppContext,
+} from "./context";
 import { overPocket, pocketZones, previewDrop } from "./pocket";
 import { usePocket } from "./usePocket";
 import {
@@ -250,6 +258,7 @@ export function App() {
     if (!active && showSettings) closeSettings();
   }, [active, showSettings, closeSettings]);
   const [appContext, setAppContext] = useState<AppContext | null>(null);
+  const [contextHabits, setContextHabits] = useState(readContextHabits);
   const [contextEnabled, setContextEnabled] = useState(() => {
     try {
       return localStorage.getItem("at-hand-context-sort") !== "0";
@@ -706,14 +715,18 @@ export function App() {
       const activeCtx = contextEnabled && !query.trim() ? appContext : null;
       const source =
         activeCtx && scope === "quick"
-          ? { ...results, quickItems: prioritizeQuickItems(results.quickItems, activeCtx) }
+          ? { ...results, quickItems: prioritizeQuickItems(results.quickItems, activeCtx, contextHabits) }
           : results;
       const rows = arrangeResults(source, scope, query, settings.enableClipboard);
       // Hiding is local to the recent list. Explicit searches still include the indexed file.
       const filtered = scope==="all" && !query.trim() ? rows.filter(row=>row.type!=="file"||!hiddenFiles.includes(row.item.path)) : rows;
-      return activeCtx && scope === "all" ? prioritizeUnified(filtered, activeCtx) : filtered;
+      return activeCtx && scope === "all" ? prioritizeUnified(filtered, activeCtx, contextHabits) : filtered;
     },
-    [results, scope, query, settings.enableClipboard, error, hiddenFiles, contextEnabled, appContext],
+    [results, scope, query, settings.enableClipboard, error, hiddenFiles, contextEnabled, appContext, contextHabits],
+  );
+  const contextHint = useMemo(
+    () => (appContext ? describeContextHint(appContext, results.quickItems, contextHabits) : ""),
+    [appContext, results.quickItems, contextHabits],
   );
   const lastIndex = useRef<IndexStats | null>(null);
   useEffect(() => {
@@ -820,6 +833,9 @@ export function App() {
             }
           }
           setDraft(null);
+          if (appContext && contextEnabled) {
+            setContextHabits((prev) => recordContextUsage(appContext.mode, entry.item.kind, prev));
+          }
           // Usage accounting must not block copying or opening a link.
           await api.recordQuickUse(entry.item.id).catch(() => {});
           if (!settings.hideAfterCopy || entry.item.kind === "url") refreshSearch();
@@ -1306,7 +1322,7 @@ export function App() {
               <Sparkles size={13} />
               <span>
                 当前：{appContext.appName} · <strong>{appContext.label}</strong>
-                {contextEnabled ? `（${appContext.hint}）` : "（已暂停排序）"}
+                {contextEnabled ? `（${contextHint}）` : "（已暂停排序）"}
               </span>
               <button onClick={toggleContextSort}>{contextEnabled ? "暂停" : "开启"}</button>
             </div>
