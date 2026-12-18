@@ -200,8 +200,8 @@ export function Demo({
           <div className="rest-hint">
             <span className="rest-tag">桌边静默态 · 零打扰</span>
             <p>
-              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。悬停黄色数字展开文件圆环，
-              点击文件复制演示路径，点圆心查看全部。
+              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。把鼠标移到黄色数字上，文件就会在灵宠身边展开。
+              点击文件复制演示路径，点黄色数字查看全部。
             </p>
             <div className="rest-quick-drops">
               {pocketSamples.slice(0, 3).map((f) => (

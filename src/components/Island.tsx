@@ -41,6 +41,8 @@ export function Island({
   previewFolders?: ReadonlySet<string>;
 }) {
   const dock = useDock();
+  const anchorSide = dockSide(dock);
+  const side = anchorSide === "free" ? (dock.dock_x < 0.5 ? "left" : "right") : anchorSide;
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
   const { snapshot: { count, paths, folders }, remove } = usePocket(true);
@@ -75,11 +77,11 @@ export function Island({
   }
 
   // Reserve desktop space only while the ring is open. The pet keeps its screen coordinates.
-  const expand = useCallback((expanded: boolean) => {
+  const expand = useCallback((expanded: boolean, pocketArc = false) => {
     clearHover();
     browsing.current = expanded;
     if (!isTauriEnv()) return;
-    void invoke<[number, number]>("pocket_frame", { expanded }).then((next) => {
+    void invoke<[number, number]>("pocket_frame", { expanded, pocketArc }).then((next) => {
       if (browsing.current === expanded) setOffset(next);
     }).catch(() => {
       if (expanded) resetOrbit((n) => n + 1);
@@ -89,14 +91,14 @@ export function Island({
   // Only one popover may own the extra native window space at a time.
   const expandPocket = useCallback((open: boolean) => {
     setTray(open ? "pocket" : null);
-    expand(open);
+    expand(open, true);
   }, [expand]);
   const expandUpdate = useCallback((open: boolean) => {
     setTray(open ? "update" : null);
     expand(open);
   }, [expand]);
 
-  // Both the secondary click and the ring centre open the full pocket.
+  // Both a secondary click on the pet and a click on the count open the full pocket.
   function openPocket() {
     clearHover();
     resetOrbit((n) => n + 1);
@@ -223,7 +225,7 @@ export function Island({
         data-caught={caught}
         data-mood={mood?.mood || ""}
         data-shape={dock.shape}
-        data-side={dock.free ? (dock.dock_x < 0.5 ? "left" : "right") : dockSide(dock)}
+        data-side={side}
         onPointerEnter={(event) => {
           if (performance.now() < resumeHover.current) return;
           if (browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
@@ -309,7 +311,7 @@ export function Island({
       )}
       {/* Keep an expanded ring mounted during drag so the native target stays under the pointer. */}
       {pocket > 0 && tray !== "update" && !moving && !timing && !mood?.text && (
-        <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} reverse={dock.dock_x < 0.5}
+        <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
           remove={(path) => (onRemove ?? remove)([path])}
           dragFile={isTauriEnv() ? (path) => invoke<void>("drag_pocket_file", { path }) : undefined}
           expand={expandPocket} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>

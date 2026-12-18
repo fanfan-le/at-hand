@@ -1,4 +1,4 @@
-/* The dial only occupies space while the file count is being explored. */
+/* The arc only occupies space while the file count is being explored. */
 .pocket-orbit {
   position: absolute;
   inset: 0;
@@ -24,129 +24,115 @@
   box-shadow: 0 2px 8px #0c1b3b44;
   pointer-events: auto;
 }
-.pocket-orbit[data-reverse=true] .orbit-count { left: auto; right: 4px; }
+.pocket-orbit[data-edge=left] .orbit-count { left: auto; right: 4px; }
+.pocket-orbit[data-edge=bottom] .orbit-count { top: 7px; bottom: auto; }
 .pocket-orbit .orbit-count[aria-expanded=true] { box-shadow: 0 0 0 3px #ffc34544; }
 .orbit-tray {
   position: absolute;
-  right: calc(100% - 9px);
-  width: 234px;
-  height: 240px;
-  display: grid;
-  justify-items: center;
-  grid-template-rows: 202px 28px;
-  gap: 4px;
-  padding: 4px 9px 0 0;
-  pointer-events: auto;
-  background: rgba(0, 0, 0, .004);
+  width: 0;
+  height: 0;
   color: white;
   font: 600 12px/1.25 system-ui, sans-serif;
 }
-.pocket-orbit[data-reverse=true] .orbit-tray { right: auto; left: calc(100% - 9px); padding: 4px 0 0 9px; }
-.orbit-dial {
-  width: 200px;
-  height: 200px;
-  border-radius: 50%;
-  position: relative;
-  background: radial-gradient(circle, #263853 0, #152137f7 56%, #101a2deb);
-  box-shadow: inset 0 0 0 1px #c4e8ff55, inset 0 0 20px #72dfff20, 0 4px 12px #04143138;
-}
-.orbit-dial::before {
-  content: "";
+/* A single translucent surface, with highlights that remain visible on a transparent WebView. */
+.orbit-track {
   position: absolute;
-  inset: 30px;
-  border: 1px dashed #9dd9ff60;
-  border-radius: inherit;
+  margin: -140px;
+  width: 280px;
+  height: 280px;
+  filter: drop-shadow(0 8px 13px #1d396733) drop-shadow(0 2px 3px #28549325);
 }
-.orbit-dial button {
+.orbit-glass, .orbit-track svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.orbit-glass {
+  background:
+    linear-gradient(138deg, #ffffffed 1%, #fff2 27%, transparent 42%, #fff6 43%, transparent 57%),
+    radial-gradient(ellipse at 18% 18%, #95ecff77, transparent 52%),
+    radial-gradient(ellipse at 75% 84%, #b7a1ff78, transparent 62%),
+    linear-gradient(166deg, #ffffff9e, #dcefff6b 48%, #f1f5ff91);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+}
+.orbit-glow {
   position: absolute;
-  margin: 0;
-  padding: 0;
+  margin: -46px;
+  width: 92px;
+  height: 92px;
+  background: radial-gradient(closest-side, #fff 0%, #ffffffb8 34%, #7cf7ff47 68%, transparent);
+}
+/* Preserve hover on the bridge to the badge without blocking the whole rectangular window. */
+.orbit-bridge { fill: #08162b02; stroke: #08162b02; stroke-width: 18; pointer-events: all; }
+.orbit-item {
+  position: absolute;
+  margin: -21px;
+  width: 42px;
+  height: 42px;
+  pointer-events: auto;
+}
+.orbit-item button {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 2px;
-  border: 1px solid #c4e8ff38;
-  border-radius: 50%;
-  color: #e2f7ff;
-  background: #253950;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #f6fbff;
   cursor: pointer;
-  box-shadow: 0 4px 10px #020c1f45;
-  transition: transform .16s, background .16s;
 }
-.orbit-dial .orbit-hub { inset: 65px; width: 70px; height: 70px; font-size: 12px; gap: 4px; }
-.orbit-item {
-  position: absolute;
-  margin: -24px;
-  width: 48px;
-  height: 48px;
-}
-.orbit-dial .orbit-file {
-  inset: 0;
+.orbit-item .orbit-file {
   width: 100%;
   height: 100%;
-  font: 800 10px/1.1 system-ui, sans-serif;
-  background: #1e304c;
-  color: #90c6ff;
+  flex-direction: column;
+  gap: 3px;
+  color: #162d51;
+  font: 700 10px/1.1 system-ui, sans-serif;
 }
-/* When two screenshots have the same extension, keep their distinguishing filenames visible. */
-.orbit-dial[data-pair=true] .orbit-item {
-  width: 162px;
-  margin-left: -81px;
-  height: 38px;
-  margin-top: -19px;
+.orbit-paper {
+  width: 32px;
+  height: 36px;
+  overflow: visible;
+  --paper-light: #56baff;
+  --paper-dark: #1759cf;
+  filter: drop-shadow(0 2px 2px #18376038);
 }
-.orbit-dial[data-pair=true] .orbit-file {
-  width: calc(100% - 26px);
-  flex-direction: row;
-  gap: 5px;
-  padding: 0 9px;
-  border-radius: 20px;
-}
-.orbit-dial[data-pair=true] .orbit-file span { display: none; }
-.orbit-dial .orbit-remove {
-  z-index: 1;
-  right: -6px;
-  top: -4px;
+.orbit-paper[data-tone=image] { --paper-light: #ce92ff; --paper-dark: #783bd9; }
+.orbit-paper[data-tone=green] { --paper-light: #3fe0aa; --paper-dark: #028562; }
+.orbit-paper[data-tone=red] { --paper-light: #ff9782; --paper-dark: #d8354c; }
+.orbit-paper[data-tone=gold] { --paper-light: #ffdf75; --paper-dark: #d77b06; }
+.orbit-item .orbit-remove {
+  position: absolute;
+  transform: translate(-50%, -50%);
   width: 20px;
   height: 20px;
-  background: #304661;
-  color: #f0f7ff;
-  border: 1px solid #9abbde99;
+  border-radius: 50%;
+  background: #3a5173;
+  border: 1px solid #e4fdff94;
+  box-shadow: 0 3px 6px #0817314d;
 }
-.orbit-dial[data-pair=true] .orbit-remove {
-  width: 24px;
-  height: 24px;
-  top: 7px;
-  right: -2px;
+.orbit-remove::before { content: ""; position: absolute; inset: -4px; }
+.orbit-item .orbit-remove:is(:hover,:focus-visible) { background: #b62342; }
+@media (hover: hover) {
+  .orbit-item:not(:hover):not(:focus-within) .orbit-remove { opacity: 0; pointer-events: none; }
 }
-.orbit-dial button.orbit-remove:is(:hover,:focus-visible) {
-  background: #b62342;
-  color: white;
-}
-.orbit-file[data-transfer=true] { cursor: grab; touch-action: none; user-select: none; }
-.orbit-file[data-transfer=true]:active { cursor: grabbing; }
+.orbit-tray[data-single=true] .orbit-item { width: 72px; height: 56px; margin: -28px -36px; }
 .orbit-file small {
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 600 12px/1.4 system-ui, sans-serif;
 }
-.orbit-file[data-tone=image] { color: #d7b8ff; }
-.orbit-file[data-tone=green] { color: #84efca; }
-.orbit-file[data-tone=red] { color: #ffa89b; }
-.orbit-file[data-tone=gold] { color: #ffd478; }
-.orbit-dial button:is(:hover,:focus-visible) {
-  background: #324d70;
-  transform: scale(1.1);
-  border-color: currentColor;
-}
+.orbit-file[data-transfer=true] { cursor: grab; touch-action: none; user-select: none; }
+.orbit-file[data-transfer=true]:active { cursor: grabbing; }
 .orbit-caption {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 212px;
-  padding: 0 10px;
+  width: max-content;
+  max-width: 126px;
+  padding: 5px 9px;
   border-radius: 20px;
   background: #142138f5;
   border: 1px solid #c4e8ff38;
@@ -154,5 +140,8 @@
 .orbit-caption span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .orbit-item { animation: arrive-in-orbit .19s cubic-bezier(.2,.8,.3,1.2) backwards; }
+  .orbit-glow { transition: left .18s ease-out, top .18s ease-out; }
+  .orbit-paper { transition: transform .18s cubic-bezier(.2,.8,.3,1.3); }
+  .orbit-item:is(:hover,:focus-within) .orbit-paper { transform: translateY(-2px) scale(1.08); }
   @keyframes arrive-in-orbit { from { opacity: 0; transform: scale(.55); } }
 }

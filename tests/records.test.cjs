@@ -627,3 +627,40 @@ test("companion care enforces configurable pocket limits and rolls weekly local 
   assert.equal(s2.actions, 3);
   assert.equal(s2.savedChars, 200);
 });
+
+// Mirror the smallest available native work area for each orientation, including corner docking.
+test("pocket fans inward on every edge without clipping file, remove or feedback controls", () => {
+  const { pocketArc } = helpers("../assets/pocketArc");
+  for (const side of ["left", "right", "top", "bottom"]) {
+    const acrossX = side === "top" || side === "bottom";
+    const stage = { left: 0, top: 0, width: acrossX ? 264 : 248, height: acrossX ? 228 : 264 };
+    for (const position of [0, 0.25, 0.5, 0.75, 1]) {
+      const left = (stage.width - 88) * (acrossX ? position : Number(side === "right"));
+      const top = (stage.height - 86) * (acrossX ? Number(side === "bottom") : position);
+      for (let n = 1; n <= 6; n++) {
+        const arc = pocketArc(side, n, { left, top, width: 88, height: 86 }, stage);
+        assert.equal(arc.items.length, n);
+        assert.equal(arc.bridge.split(" ").length, n + 1);
+        assert.doesNotMatch(arc.contour + arc.bridge, /NaN|undefined/);
+        arc.items.forEach(({ x, y }, i) => {
+          const dx = x - arc.cx, dy = y - arc.cy;
+          assert.ok(Math.abs(Math.hypot(dx, dy) - arc.radius) < 0.01);
+          assert.ok(({ left: dx, right: -dx, top: dy, bottom: -dy })[side] > 0);
+          const prev = arc.items[i - 1];
+          if (prev) assert.ok(Math.hypot(x - prev.x, y - prev.y) >= 44);
+          const width = n === 1 ? 72 : 42;
+          const height = n === 1 ? 56 : 42;
+          assert.ok(left + x >= width / 2 && left + x + width / 2 <= stage.width);
+          assert.ok(top + y >= height / 2 && top + y + height / 2 <= stage.height);
+          const removeX = left + x + arc.items[i].remove.x;
+          const removeY = top + y + arc.items[i].remove.y;
+          assert.ok(removeX >= 10 && removeX <= stage.width - 10);
+          assert.ok(removeY >= 10 && removeY <= stage.height - 10);
+          const caption = arc.caption(i);
+          const cx = left + arc.cx + caption.left, cy = top + arc.cy + caption.top;
+          assert.ok(cx >= 63 && cx <= stage.width - 63 && cy >= 15 && cy <= stage.height - 15);
+        });
+      }
+    }
+  }
+});

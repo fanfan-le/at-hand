@@ -1221,9 +1221,6 @@ summary {
 .rest-desktop:has(.orbit-tray) .rest-hint {
   opacity: .25;
 }
-.rest-desktop .orbit-dial {
-  background-color: #101a2d;
-}
 @media (min-width: 761px) {
   .rest-hint { max-width: calc(100% - 320px); }
   .rest-desktop:has(.orbit-tray) .rest-hint { opacity: 1; }
@@ -1991,10 +1988,6 @@ h2 {
 }
 
 @media (max-width: 360px) {
-  .rest-island .orbit-tray {
-    transform: scale(.84);
-    transform-origin: right bottom;
-  }
   .site-header .brand em {
     display: none;
   }

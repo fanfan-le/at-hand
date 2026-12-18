@@ -229,7 +229,11 @@ fn ring_axis(origin: i32, extent: u32, pet: u32, frame: u32, position: i32, inwa
 
 // Resizing is temporary. Never overwrite the saved anchor or relocate to the cursor on close.
 #[tauri::command]
-pub fn pocket_frame(window: WebviewWindow, expanded: bool) -> Result<(f64, f64), String> {
+pub fn pocket_frame(
+    window: WebviewWindow,
+    expanded: bool,
+    pocket_arc: bool,
+) -> Result<(f64, f64), String> {
     if window.label() != "island" {
         return Err("不是悬浮窗口".into());
     }
@@ -243,10 +247,19 @@ pub fn pocket_frame(window: WebviewWindow, expanded: bool) -> Result<(f64, f64),
     let pet = layout.shape.size(scale);
     let x = dock(area.position.x, area.size.width, pet.width, layout.dock_x);
     let y = dock(area.position.y, area.size.height, pet.height, layout.dock_y);
+    // Keep the updater speech bubble unchanged. For the file arc, reserve its long axis along the edge.
+    let horizontal = pocket_arc && !layout.free && layout.dock_x > 0. && layout.dock_x < 1.;
+    let (width, height) = if !pocket_arc {
+        (316., 240.)
+    } else if horizontal {
+        (264., 228.)
+    } else {
+        (248., 264.)
+    };
     let size = if expanded {
         PhysicalSize::new(
-            ((316. * scale).round() as u32).min(area.size.width),
-            ((240. * scale).round() as u32).min(area.size.height),
+            ((width * scale).round() as u32).min(area.size.width),
+            ((height * scale).round() as u32).min(area.size.height),
         )
     } else {
         pet
@@ -257,7 +270,7 @@ pub fn pocket_frame(window: WebviewWindow, expanded: bool) -> Result<(f64, f64),
         pet.width,
         size.width,
         x,
-        true,
+        !horizontal,
     );
     let top = ring_axis(
         area.position.y,
@@ -265,7 +278,7 @@ pub fn pocket_frame(window: WebviewWindow, expanded: bool) -> Result<(f64, f64),
         pet.height,
         size.height,
         y,
-        false,
+        horizontal,
     );
     window
         .set_position(PhysicalPosition::new(left, top))
