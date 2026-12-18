@@ -1,0 +1,35 @@
+/* Colour is always paired with a readable label. These colours identify categories, not selection. */
+.quick-tags { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.quick-tag {
+  --tag-ink: #1955ad; --tag-fill: #eaf2ff;
+  display: inline-flex; align-items: center;
+  max-width: 84px; flex: none; padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--tag-ink) 20%, transparent);
+  border-radius: 5px; color: var(--tag-ink); background: var(--tag-fill);
+  font-size: 11px; font-weight: 600; line-height: 16px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.quick-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-tag[data-tone=rose] { --tag-ink: #ad284b; --tag-fill: #ffedf1; }
+.quick-tag[data-tone=amber] { --tag-ink: #85550b; --tag-fill: #fff3d7; }
+.quick-tag[data-tone=teal] { --tag-ink: #076d64; --tag-fill: #e4f7f3; }
+.quick-tag[data-tone=purple] { --tag-ink: #7040b2; --tag-fill: #f3edff; }
+button.quick-tag { cursor: pointer; }
+button.quick-tag:is(:hover,:focus-visible) { outline: 2px solid var(--tag-ink); outline-offset: 1px; }
+.quick-tag-more { flex: none; color: var(--muted); font-size: 11px; }
+.row-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.row-title strong { min-width: 0; }
+.result .quick-tags { flex: none; }
+.result .quick-tag { max-width: 64px; }
+.quick-tag-bar {
+  display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 14px;
+  overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--paper);
+}
+.quick-tag-bar > span:first-child { flex: none; color: var(--muted); font-size: 12px; }
+.quick-tag-bar .quick-tags { flex: none; gap: 6px; }
+.tag-suggestions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.tag-suggestions button.quick-tag { opacity: .7; }
+.tag-suggestions button.quick-tag[aria-pressed=true] { opacity: 1; border-color: var(--tag-ink); }
+@media (max-width: 600px) {
+  .result .quick-tags > :not(:first-child) { display: none; }
+}

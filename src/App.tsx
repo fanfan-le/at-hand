@@ -63,6 +63,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useDeskIntake } from "./useDeskIntake";
 import { useUpdates } from "./useUpdates";
 import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
+import { QuickTags } from "./components/QuickTags";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
 import type {
@@ -218,7 +219,7 @@ export function App() {
   // A previous confirmation must not remain armed when reopening the preview.
   useEffect(() => {
     if (!active || (narrow && !detail)) setConfirmId("");
-    if (!active) {setPocketOpen(false);setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
+    if (!active) {setDraft(null);setPocketOpen(false);setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
   }, [active, narrow, detail]);
   useEffect(() => {
     const resize = () => {
@@ -253,10 +254,13 @@ export function App() {
     setShowSettings(false);
     setFocusUpdate(false);
   }, []);
-  // Only a confirmed collapse dismisses settings. Native dialogs may veto a blur request.
+  // A confirmed collapse dismisses editors. Native pickers can temporarily take focus.
   useEffect(() => {
-    if (!active && showSettings) closeSettings();
-  }, [active, showSettings, closeSettings]);
+    if (!active) {
+      if (showSettings) closeSettings();
+      if (editingQuick !== undefined) setEditingQuick(undefined);
+    }
+  }, [active, showSettings, editingQuick, closeSettings]);
   const [appContext, setAppContext] = useState<AppContext | null>(null);
   const [contextHabits, setContextHabits] = useState(readContextHabits);
   const [contextEnabled, setContextEnabled] = useState(() => {
@@ -631,17 +635,17 @@ export function App() {
     // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
     // Settings accepts outside clicks but never expires just because the user stopped typing.
     if (!active || preview || capturing || updateState.downloading) return;
-    if (!showSettings && ((modal && !popup) || draft !== null)) return;
+    if (!showSettings && editingQuick === undefined && modal && !popup) return;
     let composing = false;
     let idle: number;
     const reset = () => {
       clearTimeout(idle);
-      if (!composing && !vdiOpen && !pocketOpen && !showSettings) idle = window.setTimeout(collapse, 45000);
+      if (!composing && !modal && draft === null && !vdiOpen && !pocketOpen) idle = window.setTimeout(collapse, 45000);
     };
     // The preview desktop shares the panel's browser window, so clicking it won't trigger blur.
     const onOutsidePress = (event: PointerEvent) => {
-      // The settings backdrop is a sibling of the launcher. It handles its own clicks.
-      const surface = showSettings ? launcher.current?.parentElement : launcher.current;
+      // Dialogs are siblings of the launcher and dismiss their own backdrops.
+      const surface = showSettings || editingQuick !== undefined ? launcher.current?.parentElement : launcher.current;
       if (surface && !pickerActive() && !event.composedPath().includes(surface)) collapse();
     };
     // Native focus changes also fire when Windows switches away from a WebView2 child.
@@ -707,7 +711,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, preview, capturing, modal, popup, showSettings, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
+  }, [active, preview, capturing, modal, popup, showSettings, editingQuick, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {
@@ -724,6 +728,15 @@ export function App() {
     },
     [results, scope, query, settings.enableClipboard, error, hiddenFiles, contextEnabled, appContext, contextHabits],
   );
+  const visibleTags = useMemo(() => [...new Set(results.quickItems.flatMap(item => item.tags))], [results.quickItems]);
+
+  // Reuse the existing title, content and tag search so keyboard navigation follows the same results.
+  function searchTag(tag: string) {
+    changeScope("quick");
+    setQuery(tag);
+    inputRef.current?.focus();
+  }
+
   const contextHint = useMemo(
     () => (appContext ? describeContextHint(appContext, results.quickItems, contextHabits) : ""),
     [appContext, results.quickItems, contextHabits],
@@ -1327,6 +1340,11 @@ export function App() {
               <button onClick={toggleContextSort}>{contextEnabled ? "暂停" : "开启"}</button>
             </div>
           )}
+          {scope === "quick" && !pocketOpen && !vdiOpen && !query.trim() && visibleTags.length > 0 && (
+            <div className="quick-tag-bar" aria-label="按标签查找">
+              <span>标签</span><QuickTags tags={visibleTags} onSelect={searchTag}/>
+            </div>
+          )}
           {vdi !== null && (
             <VdiPanel
               files={vdi}
@@ -1366,6 +1384,7 @@ export function App() {
           <main aria-busy={pending} className={selected ? "" : "no-result"}>
             <ResultList
               entries={unified}
+              searchTag={searchTag}
               context={(entry,i,x,y)=>{
                 if(pending || changingClip || draft!==null) return;
                 setSelectedIdx(i);
@@ -1529,18 +1548,7 @@ export function App() {
                       <p className="text-xs text-slate-600 leading-relaxed">{selected.item.note}</p>
                     )}
 
-                    {selected.item.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {selected.item.tags.map((t) => (
-                          <span
-                            key={t}
-                            className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/65 text-slate-700"
-                          >
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {selected.item.tags.length > 0 && <QuickTags tags={selected.item.tags} onSelect={searchTag}/>}
 
                     {selected.item.kind === "url" && (
                       <button className="field" onClick={() => copyPart(selected.item.value, "链接")}>

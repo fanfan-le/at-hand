@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Globe, X, Pin } from "lucide-react";
 import { sitePage, websiteAddress } from "../siteIcons";
+import { tagTone } from "./QuickTags";
 import type { QuickItem, QuickKind } from "../types";
 
 interface Props {
@@ -28,6 +29,13 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const tags = tagsText.split(/[,，\s]+/).filter(Boolean);
+
+  // Suggestions are explicit choices. Keep every custom label and never guess the environment.
+  function toggleTag(tag: string) {
+    setTagsText((tags.includes(tag) ? tags.filter(value => value !== tag) : [...tags, tag]).join(", "));
+  }
+
   const currentKindMeta = KIND_OPTIONS.find((k) => k.value === kind) ?? KIND_OPTIONS[0];
 
   const website = kind === "url";
@@ -35,6 +43,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
   const page = sitePage(address);
   const host = page ? new URL(page).host : "";
   const form = useRef<HTMLFormElement>(null);
+  const backdropPress = useRef(false);
 
   // Keep user-entered names authoritative. If left blank on a URL, fall back to its host.
   const handleSubmit = async (e: React.FormEvent) => {
@@ -63,7 +72,8 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
         useCount: initial?.useCount ?? 0,
         updatedAt: initial?.updatedAt ?? 0,
       });
-      onClose();
+      // Saving can finish after an outside click. Never close a newer editor session.
+      if (form.current) onClose();
     } catch (err) {
       setError("保存失败 · " + String(err));
     } finally {
@@ -76,6 +86,13 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
       role="dialog"
       aria-modal="true"
       aria-label="常用速查项"
+      // Close only on a deliberate backdrop click, never on a selection dragged out of the form.
+      onPointerDown={event => { backdropPress.current = event.button === 0 && event.target === event.currentTarget; }}
+      onPointerCancel={() => { backdropPress.current = false; }}
+      onClick={event => {
+        if (backdropPress.current && event.target === event.currentTarget) onClose();
+        backdropPress.current = false;
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4"
     >
       <div className="quick-modal w-full max-w-lg rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
@@ -160,14 +177,20 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-600 mb-1">标签（逗号或空格分隔）</label>
+              <label htmlFor="quick-tags" className="block text-slate-600 mb-1">标签（逗号或空格分隔）</label>
               <input
                 type="text"
+                id="quick-tags"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
-                placeholder="内网, 测试, 开票"
+                placeholder="例如 开发, 测试, AI"
                 className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
               />
+              <div className="tag-suggestions" aria-label="常用标签">
+                {["开发", "测试", "生产", "AI", "工作", "常用"].map(tag =>
+                  <button key={tag} type="button" disabled={saving} className="quick-tag" data-tone={tagTone(tag)}
+                    aria-pressed={tags.includes(tag)} onClick={() => toggleTag(tag)}>{tag}</button>)}
+              </div>
             </div>
             <div>
               <label className="block text-slate-600 mb-1">备注说明</label>

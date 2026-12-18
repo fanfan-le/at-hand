@@ -18,6 +18,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { cachedIcon, sitePage, subscribeIcons } from "../siteIcons";
 import type { UnifiedResult } from "../types";
+import { QuickTags } from "./QuickTags";
 import { isMac, primaryLabel, relativeTime } from "../launcher";
 
 const kinds = {
@@ -62,6 +63,8 @@ export function describe(entry: UnifiedResult, searching: boolean) {
 
 interface Props {
   entries: UnifiedResult[];
+  /** Search existing labels from the row without launching the record. */
+  searchTag?: (tag: string) => void;
   index: number;
   select: (index: number) => void;
   /** Right-click should act on this row, even when a different result is selected. */
@@ -97,6 +100,7 @@ function WebsiteGlyph({ value }: { /** Saved URL, never the display title or cli
 
 export function ResultList({
   entries,
+  searchTag,
   index,
   select,
   execute,
@@ -157,8 +161,9 @@ export function ResultList({
               ? <WebsiteGlyph value={entry.item.value} />
               : <Glyph kind={kind} icon={icon} />}
             <div className="row-copy min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
+              <div className="row-title">
                 <strong className="truncate">{title.slice(0, 210)}</strong>
+                {entry.type === "quick" && <QuickTags tags={entry.item.tags} onSelect={searchTag} limit={2}/>}
                 {pinned && (
                   <Bookmark
                     size={12}
