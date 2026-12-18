@@ -32,20 +32,17 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
 import { classifyAppContext, prioritizeQuickItems, prioritizeUnified, type AppContext } from "./context";
-import { overPocket, pocketImagePaths, pocketZones, previewDrop, type DropBatch } from "./pocket";
-import { EntryIcon } from "./components/VdiBrowser";
+import { overPocket, pocketZones, previewDrop } from "./pocket";
+import { usePocket } from "./usePocket";
 import {
   CARE_WHISPERS,
-  mergePocketPaths,
   readCareMinutes,
   readOpenMode,
   type OpenMode,
-  readPocketLimit,
   readWeekStats,
   recordCompanionActivity,
   saveCareMinutes,
   saveOpenMode,
-  savePocketLimit,
   type CompanionWeekStats,
 } from "./companionCare";
 import { dockSide, useDock } from "./dock";
@@ -75,6 +72,7 @@ import { Greeter } from "../assets/Greeter";
 import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
 import { RecordMenu, type Target } from "./components/RecordMenu";
+import { PocketPanel } from "./components/PocketPanel";
 import { Workbench, type DeskTab } from "./components/Workbench";
 import { ResultList } from "./components/ResultList";
 import {
@@ -131,7 +129,11 @@ export function App() {
     setActive(true);
   }, []);
   // Keep the queue mounted independently of the selected tab, even while the launcher is collapsed.
-  const [vdiOpen, setVdiOpen] = useState(false);
+  const [vdiSelected, setVdiOpen] = useState(false);
+  // Pocket temporarily replaces the current page. Escape restores the previous search or VDI draft.
+  const [pocketOpen, setPocketOpen] = useState(false);
+  const [pocketFilter, setPocketFilter] = useState("");
+  const vdiOpen = vdiSelected && !pocketOpen;
   const [incoming, setIncoming] = useState(false);
   const [fileFilter, setFileFilter] = useState("");
   const [vdiPending, setVdiPending] = useState(0);
@@ -143,26 +145,20 @@ export function App() {
   const showTool = useCallback((tab: DeskTab) => {
     setActive(true);
     setPopup(undefined);
-    setDesk(tab);
+    if (tab === "文件") {
+      setDesk(undefined);
+      setPocketFilter("");
+      setPocketOpen(true);
+    } else setDesk(tab);
   }, []);
   const intake = useDeskIntake(showTool);
   useEffect(() => {
     if (!desk) intake.clearSelection();
   }, [desk]);
   const [template,setTemplate]=useState("");
-  // Native drops can arrive before React renders the previous one. Merge against the latest queue.
-  const [basket, renderBasket] = useState<string[]>([]);
-  const [folders, setFolders] = useState<ReadonlySet<string>>(() => new Set());
-  const pocketImages = pocketImagePaths(basket, folders);
-  const basketRef = useRef<string[]>([]);
-  // Keep folder metadata only for accepted paths, including after removal, overflow or clearing.
-  const setBasket = useCallback((next: React.SetStateAction<string[]>, incoming: string[] = []) => {
-    const paths = typeof next === "function" ? next(basketRef.current) : next;
-    basketRef.current = paths;
-    setFolders((previous) => new Set(paths.filter((path) => previous.has(path) || incoming.includes(path))));
-    renderBasket(paths);
-  }, []);
-  const [pocketLimit, setPocketLimitState] = useState(readPocketLimit);
+  const { snapshot, add, remove, limit } = usePocket();
+  const { paths: basket, limit: pocketLimit } = snapshot;
+  const folders = useMemo(() => new Set(snapshot.folders), [snapshot]);
   const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
   const [openMode, setOpenMode] = useState(readOpenMode);
   const [weekStats, setWeekStats] = useState<CompanionWeekStats>(() => readWeekStats());
@@ -175,36 +171,13 @@ export function App() {
   const bumpStats = useCallback((delta: { actions?: number; savedChars?: number; pocketCatches?: number }) => {
     setWeekStats(recordCompanionActivity(delta));
   }, []);
-  const updatePocketLimit = useCallback((next: number) => {
-    const saved = savePocketLimit(next);
-    setPocketLimitState(saved);
-    setBasket((old) => (old.length > saved ? old.slice(0, saved) : old));
-  }, []);
   const updateCareMinutes = useCallback((next: number) => {
     setCareMinutesState(saveCareMinutes(next));
   }, []);
   const updateOpenMode = useCallback((next: OpenMode) => setOpenMode(saveOpenMode(next)), []);
-  const stash = useCallback(
-    (paths: string[], directories: string[] = []) => {
-      const { next, added, overflow } = mergePocketPaths(basketRef.current, paths, pocketLimit);
-      if (added > 0) {
-        setBasket(next, directories);
-        bumpStats({ actions: 1, pocketCatches: added });
-      }
-      return { added, overflow };
-    },
-    [pocketLimit, bumpStats, setBasket],
-  );
-  // Reveal the pocket on the next open without sending files to a previously selected VDI tab.
-  const catchFiles = useCallback((paths: string[], skipped = 0, directories: string[] = []) => {
-    const { added, overflow } = stash(paths, directories);
-    if (added) setVdiOpen(false);
-    const text = overflow ? "口袋已满" : skipped ? (added ? "部分未收取" : "请先下载再拖入")
-      : added ? "叼住 +" + added : "已在口袋";
-    emitMood("catch", text);
-  }, [stash, emitMood]);
   const addFiles = useCallback((paths: string[]) => {
     if (!paths.length) return;
+    setPocketOpen(false);
     setVdiOpen(true);
     setVdi((prev) => Array.from(new Set([...(prev ?? []), ...paths])));
     setActive(true);
@@ -236,7 +209,7 @@ export function App() {
   // A previous confirmation must not remain armed when reopening the preview.
   useEffect(() => {
     if (!active || (narrow && !detail)) setConfirmId("");
-    if (!active) {setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
+    if (!active) {setPocketOpen(false);setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
   }, [active, narrow, detail]);
   useEffect(() => {
     const resize = () => {
@@ -284,10 +257,29 @@ export function App() {
     }, msg.length > 36 ? 6000 : 2400);
   }, []);
 
-  // A drop on the panel pet must not switch tabs or discard an existing delivery draft.
-  const stashInPanel = useCallback((paths: string[], directories: string[], skipped = 0) => {
-    const { added, overflow } = stash(paths, directories);
-    notify(overflow ? "口袋已满" : skipped ? "有项目未能收取" : added ? "已加入随手口袋" : "已在随手口袋中");
+  // Native drops are committed before either window hears about them.
+  const stash = useCallback(async (paths: string[], directories: string[] = []) => {
+    const result = await add(paths, directories);
+    if (!isTauriEnv() && result.added) {
+      setPocketFilter("");
+      bumpStats({ actions: 1, pocketCatches: result.added });
+    }
+    return result;
+  }, [add, bumpStats]);
+  const updatePocketLimit = useCallback((value: number) => {
+    void limit(value).catch((err) => notify(String(err)));
+  }, [limit, notify]);
+  const removePaths = useCallback((paths: string[]) => {
+    void remove(paths).catch(() => notify("移出失败，请重试"));
+  }, [remove, notify]);
+  const stashInPanel = useCallback(async (paths: string[], directories: string[], skipped = 0) => {
+    try {
+      const { added, overflow } = await stash(paths, directories);
+      // The badge acknowledges successful drops without obscuring the current result.
+      if (overflow || skipped || !added) {
+        notify(overflow ? "口袋已满" : skipped ? "有项目未能收取" : "已在随手口袋中");
+      }
+    } catch { notify("收取失败，请重新拖入"); }
   }, [stash, notify]);
 
   const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);
@@ -306,6 +298,12 @@ export function App() {
 
   // Search scopes retain the launcher query and leave the transfer draft untouched.
   function changeScope(next: SearchScope) {
+    // Returning to the same search keeps its filters and any temporary text edit.
+    if (pocketOpen && !vdiSelected && next === scope) {
+      setPocketOpen(false);
+      return;
+    }
+    setPocketOpen(false);
     setVdiOpen(false);
     setDraft(null);
     setScope(next);
@@ -355,11 +353,17 @@ export function App() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
-    // Same-size replacements also change the shortcuts shown by the companion.
-    const recent = basket.slice(-6).reverse();
-    void invoke("desk_pocket_snapshot", { count: basket.length, recent,
-      folders: recent.filter((path) => folders.has(path)) }).catch(() => {});
-  }, [basket, folders]);
+    // A catch on the companion must not switch away from a pending delivery.
+    const added = listen<number>("pocket-added", ({ payload: count }) => {
+      // A newly added file must not disappear behind the previous filter.
+      setPocketFilter("");
+      bumpStats({ actions: 1, pocketCatches: count });
+    });
+    const feedback = listen<string>("pocket-feedback", ({ payload }) => notify(payload));
+    return () => {
+      for (const event of [added, feedback]) void event.then((stop) => stop());
+    };
+  }, [bumpStats, notify]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -516,7 +520,7 @@ export function App() {
         // Wry uses WebView2 client pixels on Windows and AppKit points on macOS.
         const scale = /Win/i.test(navigator.platform) ? window.devicePixelRatio : 1;
         const { zones, courier } = pocketZones(scale);
-        if (desk === "文件") zones.push([0, 0, innerWidth * scale, innerHeight * scale]);
+        if (pocketOpen) zones.push([0, 0, innerWidth * scale, innerHeight * scale]);
         for (const batch of await api.takeDroppedFiles(zones, courier)) {
           if (batch.pocket) stashInPanel(batch.paths, batch.folders, batch.skipped);
           else {
@@ -534,42 +538,20 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [addFiles, notify, desk, stashInPanel]);
+  }, [addFiles, notify, pocketOpen, stashInPanel]);
 
+  const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Enable the native Windows drop target only while the pocket owns the main panel.
   useEffect(() => {
-    if (!isTauriEnv() || !/Win/i.test(navigator.platform) || desk !== "文件") return;
+    if (!isTauriEnv() || !/Win/i.test(navigator.platform) || !pocketOpen || modal || !active) return;
     const error = listen<string>("pocket-error", ({ payload }) => notify(payload));
     void invoke("pocket_drop_mode", { enabled: true }).catch(() => notify("请选取或粘贴文件"));
     return () => {
       void invoke("pocket_drop_mode", { enabled: false }).catch(() => {});
       void error.then((off) => off());
     };
-  }, [desk, notify]);
+  }, [pocketOpen, modal, active, notify]);
 
-  // Files dropped directly onto the floating companion stay hanging in the pocket without popping VDI.
-  useEffect(() => {
-    if (!isTauriEnv()) return;
-    let disposed = false;
-    const receivePocket = async () => {
-      if (disposed) return;
-      try {
-        const { paths, skipped, folders } = await invoke<DropBatch>("take_pocket_drops");
-        if (!paths.length && !skipped) return;
-        if (desk === "文件") stashInPanel(paths, folders, skipped);
-        else catchFiles(paths, skipped, folders);
-      } catch {
-        emitMood("catch", "收取失败，请重试");
-      }
-    };
-    const listener = listen("flashfind:pocket-ready", receivePocket);
-    listener.then(receivePocket);
-    return () => {
-      disposed = true;
-      listener.then((off) => off());
-    };
-  }, [catchFiles, emitMood, desk, stashInPanel]);
-  const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Hover previews do not own focus, so blur alone cannot tell when the user has left.
   useEffect(() => {
     if (!active || !preview || capturing) return;
@@ -624,7 +606,7 @@ export function App() {
     let idle: number;
     const reset = () => {
       clearTimeout(idle);
-      if (!composing && !vdiOpen) idle = window.setTimeout(collapse, 45000);
+      if (!composing && !vdiOpen && !pocketOpen) idle = window.setTimeout(collapse, 45000);
     };
     // The preview desktop shares the panel's browser window, so clicking it won't trigger blur.
     const onOutsidePress = (event: PointerEvent) => {
@@ -637,7 +619,7 @@ export function App() {
       inspect: async () => {
         if (pickerActive() || hovering) return "focused";
         if (!isTauriEnv()) return document.hasFocus() ? "focused" : "outside";
-        if (vdiOpen && await api.vdiPointerHeld().catch(() => false)) return "held";
+        if ((vdiOpen || pocketOpen) && await api.vdiPointerHeld().catch(() => false)) return "held";
         return await getCurrentWindow().isFocused().catch(() => document.hasFocus()) ? "focused" : "outside";
       },
       collapse: () => { if (!pickerActive()) collapse(); },
@@ -647,13 +629,13 @@ export function App() {
       if (!disposed && !pickerActive() && !hovering) outside.start();
     };
     // Native Tauri drop events carry the visual state only. Rust checks and queues the full paths once.
-    const dropListener = isTauriEnv() && vdiOpen && !popup
+    const dropListener = isTauriEnv() && (vdiOpen || pocketOpen) && !popup
       ? getCurrentWindow().onDragDropEvent(({ payload }) => {
           if (disposed) return;
           const inside = payload.type === "enter" || payload.type === "over";
           if (inside === hovering && payload.type === "over") return;
           hovering = inside;
-          setIncoming(inside);
+          if (vdiOpen) setIncoming(inside);
           if (payload.type === "leave") onBlur();
           else outside.cancel();
         })
@@ -693,7 +675,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, preview, capturing, modal, popup, vdiOpen, draft, collapse, updateState.downloading]);
+  }, [active, preview, capturing, modal, popup, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {
@@ -750,14 +732,18 @@ export function App() {
 
   useEffect(() => {
     if (launcher.current) launcher.current.inert = modal;
-    if (active && !preview && !modal && draft === null) {
+    // Start on the list so Ctrl+V pastes files. Ctrl+K explicitly focuses the filter.
+    if (active && !preview && !modal && pocketOpen) {
+      document.getElementById("pocket-list")?.focus();
+    } else if (active && !preview && !modal && draft === null) {
       inputRef.current?.focus();
       inputRef.current?.select();
     }
-  }, [active, preview, modal, vdiOpen]);
+  }, [active, preview, modal, vdiOpen, pocketOpen]);
 
   // Tab navigation never queues the first (automatically highlighted) result.
   function openVdi() {
+    setPocketOpen(false);
     setVdi((prev) => prev ?? []);
     setVdiOpen(true);
     setDetail(false);
@@ -765,7 +751,7 @@ export function App() {
 
   // The file detail action and Ctrl/Command+5 explicitly stage the selected file.
   function sendSelected() {
-    if (!vdiOpen && selected?.type === "file" && !pending) addFiles([selected.item.path]);
+    if (!vdiOpen && !pocketOpen && selected?.type === "file" && !pending) addFiles([selected.item.path]);
     else openVdi();
   }
 
@@ -909,7 +895,11 @@ export function App() {
       }
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
-      if (vdiOpen && key === "escape") {
+      if (pocketOpen && key === "escape") {
+        if (e.defaultPrevented) return;
+        if (pocketFilter) setPocketFilter("");
+        else setPocketOpen(false);
+      } else if (vdiOpen && key === "escape") {
         // Let the panel close its history or folder preview before returning to search.
         return;
       } else if (e.key === "Escape") {
@@ -931,7 +921,7 @@ export function App() {
       } else if (mod && key === "5") sendSelected();
       else if (mod && key === "6") showTool("文件");
       else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
-      else if (vdiOpen) return;
+      else if (vdiOpen || pocketOpen) return;
       else if (mod && key === "d") {
         if (!e.repeat) void secondary();
       } else if (
@@ -964,9 +954,11 @@ export function App() {
     active,
     preview,
     vdiOpen,
+    pocketOpen, pocketFilter,
     collapse,
     vdiQuery,
     format,
+    scope, vdiSelected,
     selectedIdx,
     pending,
     editingQuick,
@@ -1031,12 +1023,13 @@ export function App() {
   }
 
   if (!active && !modal && draft === null && vdi === null)
-    return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />;
+    return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />;
 
-  const searchText = vdiOpen ? fileFilter : query;
+  const searchText = pocketOpen ? pocketFilter : vdiOpen ? fileFilter : query;
   // Filtering local names must not trigger a global search or change the previous tab's query.
   function changeSearch(text: string) {
-    if (vdiOpen) setFileFilter(text);
+    if (pocketOpen) setPocketFilter(text);
+    else if (vdiOpen) setFileFilter(text);
     else {
       setDraft(null);
       setQuery(text);
@@ -1045,9 +1038,9 @@ export function App() {
 
   return (
     <>
-      {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />}
+      {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />}
       <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
-        <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}
+        <div ref={launcher} className="launcher" data-detail={!pocketOpen && !vdiOpen && detail && narrow}
           // The desktop receives paths through Tauri. Only the browser preview handles DOM files.
           onDragOver={(e) => {
             if (!isTauriEnv() && e.dataTransfer.types.includes("Files") && overPocket(e.clientX, e.clientY, false)) {
@@ -1073,13 +1066,13 @@ export function App() {
                 autoFocus={active && !preview}
                 value={searchText}
                 onChange={(e) => changeSearch(e.target.value)}
-                role={vdiOpen ? "searchbox" : "combobox"}
-                aria-label={vdiOpen ? "筛选本机文件" : "搜索"}
-                aria-controls={vdiOpen ? "vdi-source-list" : "results"}
-                aria-expanded={vdiOpen ? undefined : !!selected}
-                aria-activedescendant={!vdiOpen && selected ? "result-" + selectedIdx : undefined}
+                role={pocketOpen || vdiOpen ? "searchbox" : "combobox"}
+                aria-label={pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选本机文件" : "搜索"}
+                aria-controls={pocketOpen ? "pocket-list" : vdiOpen ? "vdi-source-list" : "results"}
+                aria-expanded={pocketOpen || vdiOpen ? undefined : !!selected}
+                aria-activedescendant={!pocketOpen && !vdiOpen && selected ? "result-" + selectedIdx : undefined}
                 placeholder={
-                  vdiOpen ? "筛选左侧文件和文件夹" :
+                  pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选左侧文件和文件夹" :
                   scope === "all"
                     ? "搜索文件、常用和剪贴板"
                     : scope === "quick"
@@ -1174,7 +1167,7 @@ export function App() {
             {scopes.map(([key, label], i) => (
               <button
                 key={key}
-                aria-pressed={!vdiOpen && scope === key}
+                aria-pressed={!pocketOpen && !vdiOpen && scope === key}
                 title={modifier + (i + 1)}
                 onClick={() => changeScope(key)}
               >
@@ -1198,12 +1191,12 @@ export function App() {
               VDI 投递
             </button>
             <button className="pocket-entry" data-pocket-drop title={"灵宠随手口袋 · " + modifier + "6"}
-              aria-label="灵宠随手口袋" onClick={() => showTool("文件")}>
+              aria-label="灵宠随手口袋" aria-pressed={pocketOpen} onClick={openPocket}>
               <Briefcase size={14} />
               <span><span className="pocket-prefix">随手</span>口袋</span>
               {basket.length > 0 && <b>{basket.length}</b>}
             </button>
-            {!vdiOpen && (scope === "all" || scope === "files") && (
+            {!pocketOpen && !vdiOpen && (scope === "all" || scope === "files") && (
               <select
                 aria-label="文件格式"
                 title="按文件格式筛选"
@@ -1242,7 +1235,9 @@ export function App() {
                 </optgroup>
               </select>
             )}
-            {vdiOpen ? (
+            {pocketOpen ? (
+              <span className="vdi-hint">仅暂存 · 保留原件</span>
+            ) : vdiOpen ? (
               <span className="vdi-hint">{isTauriEnv() ? "单向复制 · 保留原件" : "演示模式 · 仅模拟文件名"}</span>
             ) : scope === "quick" ? (
               <select
@@ -1282,7 +1277,7 @@ export function App() {
               </button>
             )}
           </nav>
-          {appContext && !vdiOpen && !desk && !query.trim() && (scope === "all" || scope === "quick") && (
+          {appContext && !pocketOpen && !vdiOpen && !desk && !query.trim() && (scope === "all" || scope === "quick") && (
             <div className="context-strip">
               <Sparkles size={13} />
               <span>
@@ -1290,71 +1285,6 @@ export function App() {
                 {contextEnabled ? `（${appContext.hint}）` : "（已暂停排序）"}
               </span>
               <button onClick={toggleContextSort}>{contextEnabled ? "暂停" : "开启"}</button>
-            </div>
-          )}
-          {basket.length > 0 && !vdiOpen && !desk && (
-            <div className="pocket-card">
-              <div className="pocket-card-head">
-                <Briefcase size={13} />
-                <span>
-                  随手口袋 · 灵宠叼住 <strong>{basket.length}/{pocketLimit}</strong> 项
-                  {pocketImages.length > 0 ? `（含 ${pocketImages.length} 张图）` : ""}
-                </span>
-                <button onClick={() => void copyPart(basket.join("\n"), `全部 ${basket.length} 条路径`)}>
-                  复制全部路径
-                </button>
-                {isTauriEnv() && (
-                  <button
-                    onClick={() =>
-                      void invoke<string | null>("desk_files", { paths: basket, zip: false })
-                        .then((msg) => {
-                          if (msg) {
-                            emitMood("happy", "已复制");
-                            notify(msg);
-                          }
-                        })
-                        .catch((e) => notify(String(e)))
-                    }
-                  >
-                    复制文件
-                  </button>
-                )}
-                <button onClick={() => setDesk("文件")}>加工</button>
-                <button disabled={folders.size > 0} title={folders.size ? "VDI 仅接收文件，请先移出口袋中的文件夹" : undefined}
-                  onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
-                <button onClick={() => setBasket([])}>清空</button>
-              </div>
-              <div className="pocket-card-list">
-                {basket.map((path) => {
-                  const name = path.split(/[\\/]/).pop() || path;
-                  return (
-                    <div className="pocket-row" key={path}>
-                      {folders.has(path) && <EntryIcon path={path} folder />}
-                      <span title={path}>{name}</span>
-                      <button
-                        title={`复制路径：${path}`}
-                        onClick={() => void copyPart(path, "文件路径")}
-                      >
-                        复制路径
-                      </button>
-                      {isTauriEnv() && (
-                        <button
-                          title="在访达/资源管理器中定位"
-                          onClick={() => void api.revealInFolder(path).catch((e) => notify(String(e)))}
-                        >
-                          定位
-                        </button>
-                      )}
-                      <button
-                        aria-label={`移出 ${name}`}
-                        onClick={() => setBasket((old) => old.filter((p) => p !== path))}
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
           )}
           {vdi !== null && (
@@ -1381,7 +1311,12 @@ export function App() {
               }}
             />
           )}
-          {!vdiOpen && <>
+          {pocketOpen && (
+            <PocketPanel paths={basket} folders={folders} filter={pocketFilter} clearFilter={() => setPocketFilter("")}
+              stash={stash} removePaths={removePaths} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit}
+              send={addFiles} restore={() => { localStorage.removeItem("hidden-recent"); setHiddenFiles([]); }} />
+          )}
+          {!pocketOpen && !vdiOpen && <>
           {vdiQuery && selected && (
             <button className="vdi-shortcut" onClick={openVdi}>
               <Send size={14} />
@@ -1742,8 +1677,7 @@ export function App() {
           }
           if(entry.type==="file"){
             if (action === "basket") {
-              const { added, overflow } = stash([entry.item.path]);
-              notify(added ? "已加入随手口袋" : overflow ? "口袋已满" : "文件已在口袋中");
+              void stashInPanel([entry.item.path], []);
             }
             else {
               const list=Array.from(new Set([entry.item.path,...hiddenFiles])).slice(0,500);
@@ -1754,9 +1688,8 @@ export function App() {
           } else {notify("已删除记录");void refreshSearch();void refreshStats();}
           setPopup(undefined);setSelectedIdx(0);closeDetail();
         }}/>}
-        {desk && <Workbench intake={intake} stash={stash} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} folders={folders} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
-          restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
-          send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
+        {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={showTool} template={template}
+          send={paths => { setDesk(undefined); setTemplate(""); addFiles(paths); }}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}
         {batch && (
           <BatchDelete
@@ -1788,7 +1721,8 @@ export function App() {
             shotKeys={shotKeys}
             shortcutError={shortcutError}
             pocketLimit={pocketLimit}
-            onChangePocketLimit={updatePocketLimit}
+            pocketCount={basket.length}
+            onChangePocketLimit={limit}
             careMinutes={careMinutes}
             onChangeCareMinutes={updateCareMinutes}
             openMode={openMode}

@@ -29,6 +29,14 @@ export function imageMime(path: string): string {
   }
 }
 
+// Folder references stay available to copy, but ZIP and VDI accept only visible regular files.
+export function pocketSelection(paths: string[], folders: ReadonlySet<string>, filter: string) {
+  const query = filter.trim().toLowerCase();
+  const visible = query ? paths.filter(path => path.toLowerCase().includes(query)) : paths;
+  const files = visible.filter(path => !folders.has(path));
+  return { visible, files, query };
+}
+
 export function pocketImagePaths(paths: string[], folders?: ReadonlySet<string>): string[] {
   return paths.filter((path) => !folders?.has(path) && isImagePath(path));
 }

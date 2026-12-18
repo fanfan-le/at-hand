@@ -1,5 +1,6 @@
 mod archive;
 mod clipboard;
+mod clipboard_write;
 mod commands;
 mod db;
 mod desk;
@@ -11,6 +12,8 @@ mod favicon;
 mod indexer;
 mod layout;
 mod models;
+mod pocket;
+mod pocket_drag;
 mod replay;
 mod screenshot;
 mod shot_ocr;
@@ -133,10 +136,6 @@ fn reveal_island(app: &tauri::AppHandle) {
         let _ = layout::place_island(&pill);
         let _ = pill.set_always_on_top(true);
         if pill.show().is_ok() {
-            #[cfg(windows)]
-            if let Ok(hwnd) = pill.hwnd() {
-                chat_drop::align(hwnd);
-            }
             raise_topmost(&pill, false, true);
             let _ = pill.emit("greet", ());
             return;
@@ -180,6 +179,16 @@ fn collapse(app: &tauri::AppHandle) {
 #[tauri::command]
 fn open_launcher(app: tauri::AppHandle) {
     show_launcher(&app, false);
+}
+
+// The companion can request the current status or confirm the version it displayed.
+// Only the main window holds an updater resource and can download a signed package.
+#[tauri::command]
+fn companion_update(window: tauri::WebviewWindow, version: Option<String>) -> Result<(), String> {
+    if window.label() != "island" || version.as_ref().is_some_and(|v| v.is_empty() || v.len() > 48) {
+        return Err("无效的更新请求".into());
+    }
+    window.emit_to("main", "companion-update", version).map_err(|e| e.to_string())
 }
 
 // A delayed hover must not hide the drop target or reopen the panel during capture.
@@ -385,7 +394,7 @@ pub fn run() {
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(drops::Pending::default())
-        .manage(drops::PendingPocket::default())
+        .manage(pocket::Pocket::default())
         .manage(vdi::Picks::default())
         .manage(ActiveApp::default())
         .manage(Previewing::default())
@@ -546,7 +555,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             #[cfg(windows)]
-            if matches!(window.label(), "island" | "main") && matches!(event, tauri::WindowEvent::Resized(_)) {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
                 if let Ok(hwnd) = window.hwnd() {
                     chat_drop::align(hwnd);
                 }
@@ -578,14 +587,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             drops::take_dropped_files,
-            drops::take_pocket_drops,
+            pocket::pocket_read,
+            pocket::pocket_change,
+            pocket_drag::drag_pocket_file,
             drops::paste_pocket_files,
             drops::vdi_pointer_held,
             selection::bind_selection,
             screenshot::take_report_frame,
             desk::paste_queue,
             desk::desk_files,
-            desk::desk_pocket_snapshot,
             desk::desk_hover_open,
             desk::companion_mood,
             desk::desk_read_image,
@@ -622,6 +632,7 @@ pub fn run() {
             commands::get_default_watch_dirs,
             commands::copy_text,
             notify_update,
+            companion_update,
             screenshot::bind_capture,
             screenshot::capture_region,
             screenshot::take_frame,

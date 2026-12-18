@@ -1,0 +1,262 @@
+//! Session-only path references. Neither webview needs to be awake to accept a native drop.
+use crate::drops::{collect_pocket, DropBatch};
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::Mutex};
+use tauri::{AppHandle, Emitter, Manager, Window};
+
+#[derive(Default)]
+pub struct Pocket(Mutex<Snapshot>);
+
+impl Pocket {
+    // Only allow paths exposed to the six visible ring slots.
+    pub fn in_ring(&self, path: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .paths
+            .iter()
+            .rev()
+            .take(6)
+            .any(|p| p == path)
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct Snapshot {
+    revision: u64,
+    paths: Vec<String>,
+    folders: Vec<String>,
+    limit: usize,
+    count: usize,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            paths: Vec::new(),
+            folders: Vec::new(),
+            limit: 10,
+            count: 0,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Change {
+    Add {
+        paths: Vec<String>,
+        folders: Vec<String>,
+    },
+    Remove {
+        paths: Vec<String>,
+    },
+    Limit {
+        limit: usize,
+    },
+}
+
+#[derive(Serialize)]
+pub struct Receipt {
+    snapshot: Snapshot,
+    added: usize,
+    overflow: usize,
+}
+
+impl Snapshot {
+    // Only the most recent six references belong in the floating webview.
+    fn for_window(&self, label: &str) -> Self {
+        let mut view = self.clone();
+        if label == "island" {
+            view.paths = self.paths.iter().rev().take(6).cloned().collect();
+            view.folders.retain(|path| view.paths.contains(path));
+        }
+        view
+    }
+
+    // Apply path deltas, never overwrite the entire list with a stale webview copy.
+    fn apply(&mut self, change: Change, label: &str) -> Receipt {
+        let (mut added, mut overflow) = (0, 0);
+        match change {
+            Change::Add { paths, folders } => {
+                for path in paths {
+                    if path.is_empty() || self.paths.contains(&path) {
+                        continue;
+                    }
+                    if self.paths.len() >= self.limit {
+                        overflow += 1;
+                        continue;
+                    }
+                    if folders.contains(&path) {
+                        self.folders.push(path.clone());
+                    }
+                    self.paths.push(path);
+                    added += 1;
+                }
+            }
+            Change::Remove { paths } => self.paths.retain(|path| !paths.contains(path)),
+            Change::Limit { limit } => {
+                // A concurrent drop may arrive while the user is editing the limit.
+                // Reject the change without evicting anything already in the pocket.
+                let next = limit.clamp(1, 50);
+                if next >= self.paths.len() {
+                    self.limit = next;
+                }
+            }
+        }
+        self.folders.retain(|path| self.paths.contains(path));
+        self.count = self.paths.len();
+        self.revision += 1;
+        Receipt {
+            snapshot: self.for_window(label),
+            added,
+            overflow,
+        }
+    }
+}
+
+// Release the lock before IPC. The revision lets a waking window reject older deliveries.
+fn commit(app: &AppHandle, change: Change, label: &str) -> Receipt {
+    let state = app.state::<Pocket>();
+    let (receipt, main, island) = {
+        let mut bag = state.0.lock().unwrap_or_else(|err| err.into_inner());
+        let receipt = bag.apply(change, label);
+        (receipt, bag.clone(), bag.for_window("island"))
+    };
+    let _ = app.emit_to("island", "pocket-snapshot", island);
+    let _ = app.emit_to("main", "pocket-snapshot", main);
+    if receipt.added > 0 {
+        let _ = app.emit_to("main", "pocket-added", receipt.added);
+    }
+    receipt
+}
+
+#[tauri::command]
+pub fn pocket_read(window: Window) -> Result<Snapshot, String> {
+    if !matches!(window.label(), "main" | "island") {
+        return Err("仅口袋窗口可读取暂存".into());
+    }
+    let state = window.state::<Pocket>();
+    let snapshot = state
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .for_window(window.label());
+    Ok(snapshot)
+}
+
+#[tauri::command]
+pub fn pocket_change(window: Window, change: Change) -> Result<Receipt, String> {
+    // The ring only removes one path. It never owns a file deletion capability.
+    if window.label() != "main"
+        && !(window.label() == "island"
+            && matches!(&change, Change::Remove { paths } if paths.len()==1))
+    {
+        return Err("无法修改口袋".into());
+    }
+    Ok(commit(window.app_handle(), change, window.label()))
+}
+
+// Explorer, Finder and the Windows chat attachment target all enter here after mouse-up.
+// Validate on a worker before publishing; do not require a response from the hidden launcher.
+pub fn receive(app: &AppHandle, label: &'static str, paths: Vec<PathBuf>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let DropBatch {
+            paths,
+            folders,
+            skipped,
+            ..
+        } = collect_pocket(paths);
+        let result = commit(&app, Change::Add { paths, folders }, label);
+        let text = if result.overflow > 0 {
+            "口袋已满"
+        } else if skipped > 0 && result.added == 0 {
+            "请先下载再拖入"
+        } else if skipped > 0 {
+            "部分未收取"
+        } else if result.added == 0 {
+            "已在口袋"
+        } else {
+            return;
+        };
+        let _ = app.emit_to(label, "pocket-feedback", text);
+    });
+}
+
+#[cfg(all(test, windows))]
+pub fn test_paths(app: &AppHandle) -> Vec<PathBuf> {
+    app.state::<Pocket>()
+        .0
+        .lock()
+        .unwrap()
+        .paths
+        .iter()
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn dormant_panel_cannot_overwrite_new_drops_or_resurrect_removed_paths() {
+        let mut bag = Snapshot::default();
+        let paths: Vec<_> = (0..8).map(|n| format!("item-{n}")).collect();
+        let add = Change::Add {
+            paths: paths.clone(),
+            folders: vec![paths[1].clone(), paths[7].clone()],
+        };
+        let receipt = bag.apply(add, "island");
+        let before = receipt.snapshot;
+        assert_eq!(before.count, 8);
+        let rejected = bag.apply(Change::Limit { limit: 2 }, "main").snapshot;
+        assert_eq!(rejected.limit, 10);
+        assert_eq!(rejected.paths, paths);
+        assert_eq!(rejected.folders, [paths[1].clone(), paths[7].clone()]);
+        assert_eq!(before.paths.len(), 6);
+        assert_eq!(before.folders, [paths[7].clone()]);
+        bag.apply(
+            Change::Add {
+                paths: vec!["new".into(), paths[7].clone()],
+                folders: vec![],
+            },
+            "main",
+        );
+        let after = bag
+            .apply(
+                Change::Remove {
+                    paths: vec![paths[7].clone()],
+                },
+                "island",
+            )
+            .snapshot;
+        assert_eq!(after.count, 8);
+        assert!(after.revision > before.revision);
+        assert_eq!(after.paths[0], "new");
+        assert!(!after.paths.contains(&paths[7]));
+        assert!(after.folders.is_empty());
+        bag.apply(Change::Remove { paths }, "main");
+        assert_eq!(bag.paths, ["new"]);
+        bag.apply(Change::Limit { limit: 1 }, "main");
+        assert_eq!(
+            bag.apply(
+                Change::Add {
+                    paths: vec!["other".into()],
+                    folders: vec![]
+                },
+                "main"
+            )
+            .overflow,
+            1
+        );
+        bag.apply(
+            Change::Remove {
+                paths: vec!["new".into()],
+            },
+            "island",
+        );
+        assert_eq!(bag.count, 0);
+    }
+}

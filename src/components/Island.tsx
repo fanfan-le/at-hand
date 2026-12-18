@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { PocketOrbit } from "../../assets/PocketOrbit";
+import { CompanionUpdate } from "./CompanionUpdate";
+import type { UpdateHint } from "../companionUpdate";
+import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 
+import { usePocket } from "../usePocket";
 import { previewDrop } from "../pocket";
 import { summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
@@ -19,6 +22,7 @@ export function Island({
   onOpen,
   onPocket,
   onFiles,
+  onRemove,
   previewPaths,
   previewFolders,
 }: {
@@ -27,7 +31,9 @@ export function Island({
   /** Open the empty pocket directly from the companion in browser previews. */
   onPocket?: () => void;
   /** The browser demo has no native file-drop queue. */
-  onFiles?: (paths: string[], skipped: number, folders: string[]) => void;
+  onFiles?: (paths: string[], folders: string[]) => void;
+  /** Browser preview removes the selected reference in the parent list. */
+  onRemove?: (paths: string[]) => Promise<void>;
   /** Browser demo shares its basket with the main panel. */
   previewPaths?: string[];
   /** Keep preview folder icons consistent with the native snapshot. */
@@ -36,15 +42,17 @@ export function Island({
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
-  const [[count, paths, folders], setPocket] = useState<[number, string[], string[]]>([0, [], []]);
+  const { snapshot: { count, paths, folders }, remove } = usePocket(true);
   const pocket = previewPaths?.length ?? count;
+  const caught = usePocketCatch(pocket);
   const recent = previewPaths ? previewPaths.slice(-6).reverse() : paths;
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
   const [orbitKey, resetOrbit] = useState(0);
   const browsing = useRef(false);
   const [openMode, setOpenMode] = useState(readOpenMode);
   const [mood, setMood] = useState<MoodNotice>();
-  const [available, setAvailable] = useState("");
+  const [hint, setHint] = useState<UpdateHint>();
+  const [tray, setTray] = useState<"pocket" | "update" | null>(null);
   const [greeting, setGreeting] = useState(0);
   const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -54,12 +62,21 @@ export function Island({
   const moved = useRef(false);
   const moveFrame = useRef(0);
   const hoverTimer = useRef<number>();
+  const resumeHover = useRef(0);
   const clearHover = () => {
     if (hoverTimer.current) {
       clearTimeout(hoverTimer.current);
       hoverTimer.current = undefined;
     }
   };
+
+  // WebView2 can synthesize a pointer enter immediately after an external drop.
+  // Do not turn that release into a request to open the panel.
+  function trackDrop(active: boolean) {
+    clearHover();
+    resumeHover.current = performance.now() + 600;
+    setDrag(active);
+  }
 
   // Reserve desktop space only while the ring is open. The pet keeps its screen coordinates.
   const expand = useCallback((expanded: boolean) => {
@@ -72,6 +89,16 @@ export function Island({
       if (expanded) resetOrbit((n) => n + 1);
     });
   }, []);
+
+  // Only one popover may own the extra native window space at a time.
+  const expandPocket = useCallback((open: boolean) => {
+    setTray(open ? "pocket" : null);
+    expand(open);
+  }, [expand]);
+  const expandUpdate = useCallback((open: boolean) => {
+    setTray(open ? "update" : null);
+    expand(open);
+  }, [expand]);
 
   // Both the secondary click and the ring centre open the full pocket.
   function openPocket() {
@@ -122,34 +149,38 @@ export function Island({
       setTiming(payload),
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
-    const bag = listen<[number, string[], string[]]>("pocket-snapshot", ({ payload }) => setPocket(payload));
+    const feedback = listen<string>("pocket-feedback", ({ payload }) => setMood({ mood: "catch", text: payload }));
     const close = listen("pocket-close", () => resetOrbit((n) => n + 1));
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
       setOpenMode(payload);
     });
     const pocketDrag = listen<boolean>("pocket-drag", ({ payload }) => {
-      clearHover();
-      setDrag(payload);
+      trackDrop(payload);
     });
     const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
-    const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
-    const greet = listen("greet", () => setGreeting((n) => n + 1));
+    // A late-mounted or restored companion can miss an earlier update announcement.
+    const sync = () => invoke("companion_update", { version: null }).catch(() => {});
+    const updates = listen<UpdateHint>("update-hint", ({ payload }) => setHint(payload));
+    void updates.then(sync);
+    const greet = listen("greet", () => {
+      setGreeting((n) => n + 1);
+      void sync();
+    });
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
-      if (payload.type !== "over") setDrag(payload.type === "enter");
-      if (payload.type === "enter" || payload.type === "over") clearHover();
+      if (payload.type !== "over") trackDrop(payload.type === "enter");
     });
     return () => {
       clearHover();
       cancelAnimationFrame(moveFrame.current);
       copied.then((off) => off());
       queue.then((off) => off());
-      bag.then((off) => off());
+      feedback.then((off) => off());
       close.then((off) => off());
       pocketDrag.then((off) => off());
       hoverPref.then((off) => off());
       react.then((off) => off());
-      hint.then((off) => off());
+      updates.then((off) => off());
       greet.then((off) => off());
       unlisten.then((off) => off());
     };
@@ -169,21 +200,19 @@ export function Island({
   }, [mood]);
 
   return (
-    <div className="island-dock" data-shape={dock.shape}
+    <div className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
       style={isTauriEnv() ? { left: offset[0], top: offset[1] } : undefined}
       onDragOver={(e) => {
         e.preventDefault();
-        clearHover();
-        if (e.dataTransfer.types.includes("Files")) setDrag(true);
+        if (e.dataTransfer.types.includes("Files")) trackDrop(true);
       }}
-      onDragLeave={() => setDrag(false)}
+      onDragLeave={() => trackDrop(false)}
       onDrop={(e) => {
         e.preventDefault();
-        clearHover();
-        setDrag(false);
+        trackDrop(false);
         if (!isTauriEnv() && onFiles && e.dataTransfer.files.length) {
           const drop = previewDrop(e.dataTransfer);
-          onFiles(drop.paths, 0, drop.folders);
+          onFiles(drop.paths, drop.folders);
         }
       }}
     >
@@ -194,11 +223,12 @@ export function Island({
           openPocket();
         }}
         data-drag={drag}
-        data-holding={pocket > 0 && !drag}
+        data-caught={caught}
         data-mood={mood?.mood || ""}
         data-shape={dock.shape}
-        data-side={moving ? "free" : dockSide(dock)}
+        data-side={dock.free ? (dock.dock_x < 0.5 ? "left" : "right") : dockSide(dock)}
         onPointerEnter={(event) => {
+          if (performance.now() < resumeHover.current) return;
           if (browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
           clearHover();
           hoverTimer.current = window.setTimeout(() => {
@@ -241,19 +271,14 @@ export function Island({
           }
         }}
         title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动灵宠调整位置`}
-        aria-label={
-          available
-            ? "打开手边，有新版本 v" + available
-            : pocket > 0
-              ? `打开手边，灵宠叼住 ${pocket} 项`
-              : "打开手边"
-        }
+        aria-label={pocket > 0 ? `打开手边，灵宠叼住 ${pocket} 项` : "打开手边"}
       >
-        {(available || remaining > 0) && !pocket && !drag && !timing && !mood?.text && (
-          <span className="island-update" aria-hidden="true">
-            {remaining || "新"}
-          </span>
+        {remaining > 0 && !pocket && !drag && !timing && !mood?.text && (
+          <span className="island-queue" aria-hidden="true">{remaining}</span>
         )}
+        <span className="island-face">
+          <Greeter key={greeting} shape={dock.shape} />
+        </span>
         {timing && !drag ? (
           <span
             className="copy-timing"
@@ -268,15 +293,19 @@ export function Island({
           <span className={`island-whisper mood-${mood.mood}`} role="status">
             {mood.text}
           </span>
-        ) : (
-          <span className="island-face">
-            <Greeter key={greeting} shape={drag ? "courier" : dock.shape} />
-          </span>
-        )}
+        ) : null}
       </button>
-      {pocket > 0 && !moving && !drag && !timing && !mood?.text && (
+      {hint?.version && tray !== "pocket" && !moving && !timing && !mood?.text
+        && (tray === "update" || (!drag && !remaining)) && (
+        <CompanionUpdate key={orbitKey + "-" + hint.version} hint={hint} expand={expandUpdate}
+          offsetY={offset[1]} reverse={dock.dock_x < 0.5} hasPocket={pocket > 0} />
+      )}
+      {/* Keep an expanded ring mounted during drag so the native target stays under the pointer. */}
+      {pocket > 0 && tray !== "update" && !moving && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} reverse={dock.dock_x < 0.5}
-          expand={expand} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
+          remove={(path) => (onRemove ?? remove)([path])}
+          dragFile={isTauriEnv() ? (path) => invoke<void>("drag_pocket_file", { path }) : undefined}
+          expand={expandPocket} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
       )}
     </div>
   );

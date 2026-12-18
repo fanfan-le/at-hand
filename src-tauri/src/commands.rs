@@ -188,9 +188,8 @@ pub fn get_default_watch_dirs() -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn copy_text(text: String) -> Result<(), String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    cb.set_text(text).map_err(|e| e.to_string())
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    crate::clipboard_write::text(&app, &text)
 }
 
 #[tauri::command]

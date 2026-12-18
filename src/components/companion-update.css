@@ -1,0 +1,114 @@
+.pet-update {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 3;
+}
+.pet-update-badge {
+  position: absolute;
+  top: 7px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 4px;
+  pointer-events: auto;
+  border-radius: 16px;
+  color: white;
+  border: 1.5px solid white;
+  background: linear-gradient(145deg, var(--accent), var(--alloy) 115%);
+  box-shadow: 0 2px 6px #07193250, 0 0 0 2px var(--glow);
+}
+.pet-update[data-reverse=true] .pet-update-badge { left: auto; right: 6px; }
+.pet-update-badge span {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 650 11px/1 system-ui;
+}
+.pet-update-badge[aria-expanded=false]:is(:hover,:focus-visible) span {
+  margin-inline: 3px 1px;
+  max-width: calc(var(--iw) - 44px);
+}
+.pet-update-note {
+  position: absolute;
+  right: calc(100% + 2px);
+  width: 218px;
+  box-sizing: border-box;
+  pointer-events: auto;
+  padding: 12px 14px;
+  border-radius: 17px;
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px white, 0 3px 9px #0d152433;
+  background: linear-gradient(140deg, var(--wash), white 68%);
+  color: var(--alloy);
+  font: 13px/1.4 system-ui, "Microsoft YaHei", sans-serif;
+}
+.pet-update[data-reverse=true] .pet-update-note { right: auto; left: calc(100% + 2px); }
+.pet-update-note::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  width: 11px;
+  height: 11px;
+  background: white;
+  border: solid var(--edge);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.pet-update[data-reverse=true] .pet-update-note::after {
+  left: -6px;
+  transform: rotate(-135deg);
+  background: color-mix(in srgb, var(--wash) 55%, white);
+}
+.pet-update-version, .pet-update-actions, .pet-update-actions button, .pet-update-progress {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+}
+.pet-update-version b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pet-update-note strong { display: block; margin: 4px 0 2px; font-size: 16px; }
+.pet-update-note p { margin: 0; color: #485466; }
+.pet-update-actions { justify-content: space-between; margin-top: 9px; }
+.pet-update-actions button { border-radius: 10px; padding: 6px 9px; font-weight: 600; }
+.pet-update-actions button:hover { background: var(--wash); }
+.pet-update-actions button + button { padding-inline: 12px; background: var(--accent); color: white; }
+.pet-update-actions button + button:hover { background: var(--alloy); }
+.pet-update-actions button:disabled { opacity: .7; }
+.pet-update-progress progress {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 7px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line);
+}
+.pet-update-progress progress::-webkit-progress-bar { background: var(--line); }
+.pet-update-progress progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--edge), var(--accent));
+}
+.pet-update-progress span { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .pet-update-badge span { transition: max-width .16s ease; }
+  .pet-update-badge svg { animation: pet-delivery .75s ease-in-out 2; }
+  .pet-update[data-busy=true] .pet-update-badge svg { animation: pet-spin 1.6s linear infinite; }
+  .pet-update-note { animation: pet-note .2s ease-out; }
+  .island-dock[data-tray=update] .island-face .greeter {
+    animation: pet-hop .54s ease-out;
+  }
+  @keyframes pet-hop {
+    30% { translate: 0 -4px; }
+    65% { translate: 0 1px; scale: 1.03 .97; }
+  }
+  @keyframes pet-delivery { 50% { transform: translateY(2px); } }
+  @keyframes pet-spin { to { transform: rotate(360deg); } }
+  @keyframes pet-note { from { opacity: 0; transform: translateY(4px); } }
+}

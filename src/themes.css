@@ -274,7 +274,7 @@
   .update-symbol { display: none; }
 }
 .island { position: relative; }
-.island-update {
+.island-queue {
   position: absolute;
   top: 3px;
   left: 50%;
@@ -289,8 +289,8 @@
   color: white;
   box-shadow: 0 2px 6px #41315233;
 }
-.island[data-side=top] .island-update { top: auto; bottom: 24px; }
-.island[data-side=bottom] .island-update { top: 26px; }
+.island[data-side=top] .island-queue { top: auto; bottom: 24px; }
+.island[data-side=bottom] .island-queue { top: 26px; }
 @media (prefers-contrast: more) {
   [data-companion] { --line: #6b7280; --paper: white; --accent: #003d90; }
   .frame .result[aria-selected=true] { outline: 2px solid var(--accent); outline-offset: -2px; }

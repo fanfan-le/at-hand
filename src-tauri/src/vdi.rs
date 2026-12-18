@@ -46,6 +46,8 @@ pub async fn pick_vdi_folder(
         let Some(folder) = window
             .dialog()
             .file()
+            // The topmost launcher must own the modal chooser so it cannot obscure it.
+            .set_parent(&window)
             .set_title(title)
             .blocking_pick_folder()
         else {

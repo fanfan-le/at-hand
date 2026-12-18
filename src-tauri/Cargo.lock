@@ -1207,6 +1207,7 @@ dependencies = [
  "calamine",
  "cc",
  "chrono",
+ "clipboard-win",
  "dirs 5.0.1",
  "html5ever",
  "image",

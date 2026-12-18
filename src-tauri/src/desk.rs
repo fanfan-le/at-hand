@@ -91,7 +91,7 @@ pub fn handle_paste(app: &tauri::AppHandle, shortcut: &Shortcut, state: Shortcut
     {
         return true;
     }
-    if crate::commands::copy_text(value.clone()).is_ok() && paste() {
+    if crate::clipboard_write::text(app, value).is_ok() && paste() {
         queue.pop_front();
     } else {
         let _ = app.emit("queue-error", ());
@@ -237,9 +237,7 @@ pub async fn desk_files(
             return Err("存在已移动的文件或链接，请重新选择".into());
         }
         if !zip {
-            arboard::Clipboard::new()
-                .and_then(|mut cb| cb.set().file_list(&paths))
-                .map_err(|e| e.to_string())?;
+            crate::clipboard_write::files(window.app_handle(), &paths)?;
             return Ok(Some(format!("已复制 {} 项", paths.len())));
         }
         let default_zip = chrono::Local::now()
@@ -271,21 +269,6 @@ pub async fn desk_files(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-// Send only recent paths to the local companion, never file data or other windows.
-#[tauri::command]
-pub fn desk_pocket_snapshot(
-    window: WebviewWindow,
-    count: usize,
-    recent: Vec<String>,
-    folders: Vec<String>,
-) {
-    if window.label() == "main" {
-        let _ = window
-            .app_handle()
-            .emit_to("island", "pocket-snapshot", (count, recent, folders));
-    }
 }
 
 // Relay the configurable hover-to-open preference to the floating companion window.

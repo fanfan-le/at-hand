@@ -186,7 +186,14 @@ test("successful manual and automatic checks share one hourly timer and offline 
   const deps = {
     react: hooks,
     "./api": { isTauriEnv: () => true },
-    "@tauri-apps/api/event": { emitTo: async () => {} },
+    "./companionUpdate": helpers("companionUpdate"),
+    "@tauri-apps/api/event": {
+      emitTo: async () => {},
+      listen: async (name, fn) => {
+        events.set(name, fn);
+        return () => events.delete(name);
+      },
+    },
     "@tauri-apps/plugin-updater": {
       check: async () => {
         checks++;
@@ -211,6 +218,8 @@ test("successful manual and automatic checks share one hourly timer and offline 
     return Array.from(clock.timers.values())[0].delay;
   };
   assert.equal(delay(), 3500);
+  events.get("companion-update")({ payload: null });
+  assert.equal(checks, 0);
   await clock.fire();
   assert.equal(delay(), 3600000);
   now += 3599999;
@@ -230,6 +239,30 @@ test("successful manual and automatic checks share one hourly timer and offline 
   assert.equal(delay(), 3600000);
   cleanup.forEach((off) => off());
   assert.equal(clock.timers.size, 0);
+});
+
+test("only explicit confirmation of the current companion version can start an upgrade", () => {
+  const { companionHint, canInstallHint } = helpers("companionUpdate");
+  const version = "0.2.6";
+  const state = { available: true, checking: false, version, body: "private release details" };
+  const hint = companionHint(state, version);
+  assert.equal(hint.phase, "ready");
+  assert.equal("body" in hint, false);
+  assert.equal(canInstallHint(hint, null, version), false);
+  assert.equal(canInstallHint(hint, "0.2.5", version), false);
+  assert.equal(canInstallHint(hint, version, "0.2.7"), false);
+  assert.equal(canInstallHint(hint, version, version), true);
+  assert.equal(canInstallHint(companionHint(state, ""), version, version), false);
+  for (const [change, phase] of [
+    [{ checking: true }, "checking"],
+    [{ downloading: true, progress: 30 }, "downloading"],
+    [{ downloading: true, progress: 100 }, "installing"],
+    [{ error: "network error", progress: 30 }, "failed"],
+  ]) {
+    const next = companionHint({ ...state, ...change }, version);
+    assert.equal(next.phase, phase);
+    assert.equal(canInstallHint(next, version, version), phase === "failed");
+  }
 });
 
 test("copy order, deduplication and individual addresses", () => {
@@ -422,6 +455,18 @@ test("dragging an image-named folder neither opens its children nor feeds the im
   });
   assert.deepEqual(Array.from(batch.folders), [folder.name]);
   assert.deepEqual(Array.from(pocketImagePaths(batch.paths, new Set(batch.folders))), [file.name]);
+});
+
+test("pocket filtering keeps directories copyable and excludes them from VDI and ZIP", () => {
+  const { pocketSelection } = helpers("pocket");
+  const paths = ["C:\\项目\\A.PDF", "C:\\项目\\目录.pdf", "C:\\其他\\B.txt"];
+  const folders = new Set([paths[1]]);
+  const matched = pocketSelection(paths, folders, "  .Pdf ");
+  assert.deepEqual(Array.from(matched.visible), paths.slice(0, 2));
+  assert.deepEqual(Array.from(matched.files), [paths[0]]);
+  assert.equal(pocketSelection(paths, folders, "目录").files.length, 0);
+  assert.equal(pocketSelection(paths, folders, "不存在").visible.length, 0);
+  assert.deepEqual(Array.from(pocketSelection(paths, folders, "").files), [paths[0], paths[2]]);
 });
 
 test("pocket helpers detect image formats and build stable dated filenames", () => {

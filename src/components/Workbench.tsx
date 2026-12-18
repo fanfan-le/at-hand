@@ -1,7 +1,6 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   X,
@@ -28,10 +27,6 @@ import { ProblemReport } from "./ProblemReport";
 import { SelectionActions } from "./SelectionActions";
 import type { Intake } from "../useDeskIntake";
 import { HistoryTools } from "./HistoryTools";
-import { EntryIcon } from "./VdiBrowser";
-import { imageMime, pocketImagePaths, previewDrop, stitchCanvases } from "../pocket";
-import { fromImage } from "../shot/source";
-
 const tabs = {
   便笺: NotebookPen,
   文件: Files,
@@ -52,22 +47,8 @@ interface Props {
   start: DeskTab;
   /** Change tool without opening another desktop window. */
   change: (tab: DeskTab) => void;
-  /** References to the originals. No file contents are persisted. */
-  basket: string[];
-  /** Directories can be copied but are never sent to a file-only tool. */
-  folders: ReadonlySet<string>;
-  /** Keep the same limits, deduplication and counters for picker, paste and drop. */
-  stash: (paths: string[], directories?: string[]) => { added: number; overflow: number };
-  /** Persist staging across panel collapses. */
-  setBasket: Dispatch<SetStateAction<string[]>>;
-  /** Configurable max number of staged files in the pocket (default 10). */
-  pocketLimit: number;
-  /** Update the pocket max capacity. */
-  onChangePocketLimit: (limit: number) => void;
   /** Optional snippet selected in the main list. */
   template: string;
-  /** Show hidden recent files again. */
-  restore: () => void;
   /** Stage only, the user confirms the destination in VDI. */
   send: (paths: string[]) => void;
   /** Return to the previous search. */
@@ -88,14 +69,7 @@ export function Workbench({
   intake,
   screenshot,
   change,
-  basket,
-  folders,
-  stash,
-  setBasket,
-  pocketLimit,
-  onChangePocketLimit,
   template,
-  restore,
   send,
   close,
 }: Props) {
@@ -119,76 +93,6 @@ export function Workbench({
   const source = template || space.template;
   const result = renderTemplate(source, fields);
   const native = isTauriEnv();
-  const pocketImages = pocketImagePaths(basket, folders);
-  const [dragging, setDragging] = useState(false);
-
-  // Tauri owns native drop data. Use drag events here only to highlight the active tool.
-  useEffect(() => {
-    if (!native || tab !== "文件") return;
-    const listener = getCurrentWindow().onDragDropEvent(({ payload }) => {
-      setDragging(payload.type === "enter" || payload.type === "over");
-      if (payload.type === "drop") say("");
-    });
-    // The Windows overlay handles promised attachments outside the WebView2 renderer.
-    const overlay = listen<boolean>("pocket-drag", ({ payload }) => setDragging(payload));
-    return () => {
-      void listener.then(off => off());
-      void overlay.then(off => off());
-    };
-  }, [native, tab]);
-
-  // Only fetch a file list after an explicit paste. Never read arbitrary clipboard text.
-  function pasteFiles() {
-    return run(async () => {
-      const { paths, skipped, folders } = await api.pastePocketFiles();
-      if (!paths.length) return "未找到可用文件，请先下载或另存后拖入";
-      const { added, overflow } = stash(paths, folders);
-      if (overflow) return "口袋已满，请先移出部分文件";
-      if (skipped) return "已跳过不可读取的项目";
-      return added ? "已加入口袋" : "文件已在口袋中";
-    });
-  }
-
-  async function loadPocketImage(path: string): Promise<HTMLCanvasElement> {
-    const bytes = await invoke<ArrayBuffer>("desk_read_image", { path });
-    return fromImage(new Blob([bytes], { type: imageMime(path) }));
-  }
-
-  async function canvasToBlob(canvas: HTMLCanvasElement, ext: "png" | "jpg"): Promise<Blob> {
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error("无法编码图片"))),
-        ext === "jpg" ? "image/jpeg" : "image/png",
-        ext === "jpg" ? 0.92 : undefined,
-      );
-    });
-  }
-
-  async function stitchPocket(horizontal: boolean) {
-    if (pocketImages.length < 2) return "请至少放入 2 张图片再拼图";
-    const canvases: HTMLCanvasElement[] = [];
-    for (const p of pocketImages.slice(0, 12)) {
-      canvases.push(await loadPocketImage(p));
-    }
-    const merged = stitchCanvases(canvases, horizontal);
-    const blob = await canvasToBlob(merged, "png");
-    const saved = await invoke<string | null>("desk_save_image", await blob.arrayBuffer(), {
-      headers: { "x-ext": "png" },
-    });
-    return saved || "已取消保存";
-  }
-
-  async function convertFirstPocketImage(ext: "png" | "jpg") {
-    const target = pocketImages[0];
-    if (!target) return "口袋里暂无图片文件";
-    const canvas = await loadPocketImage(target);
-    const blob = await canvasToBlob(canvas, ext);
-    const saved = await invoke<string | null>("desk_save_image", await blob.arrayBuffer(), {
-      headers: { "x-ext": ext },
-    });
-    return saved || "已取消保存";
-  }
-
   // Preserve visible edits when storage is full and tell the user to make a backup.
   function save(next: Workspace[]) {
     setSpaces(next);
@@ -259,27 +163,7 @@ export function Workbench({
       role="dialog"
       aria-label="工具箱"
       aria-modal="true"
-      onDragOver={(e) => {
-        if (native || tab !== "文件" || !e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        if (native || tab !== "文件") return;
-        e.preventDefault();
-        setDragging(false);
-        const { paths, folders } = previewDrop(e.dataTransfer);
-        stash(paths, folders);
-      }}
-      onKeyDown={(e) => {
-        if (native && tab === "文件" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v"
-            && !(e.target instanceof HTMLInputElement)) {
-          e.preventDefault();
-          if (!e.repeat) void pasteFiles();
-        }
-        if (e.key === "Escape" && busy) e.preventDefault();
-      }}
+      onKeyDown={(e) => { if (e.key === "Escape" && busy) e.preventDefault(); }}
     >
       <aside>
         {(Object.keys(tabs) as DeskTab[]).map((k) => {
@@ -451,129 +335,6 @@ export function Workbench({
                   复制结果
                 </button>
               </div>
-            </>
-          )}
-          {tab === "文件" && (
-            <>
-              <div className="pocket-target" data-drag={dragging}>
-                <Files size={20} />
-                <div>
-                  <strong>{dragging ? "松手加入口袋" : "拖文件或文件夹到这里，或拖给桌边灵宠"}</strong>
-                  <p>{folders.size ? "文件夹按一项暂存，可复制或定位。投递和打包前请先移出文件夹。" : "保留原件。拖不进来时，可先复制，再点「粘贴文件」。"}</p>
-                </div>
-                <b>{basket.length}/{pocketLimit}</b>
-              </div>
-              <div className="desk-actions">
-                <button
-                  disabled={!native || busy}
-                  onClick={() =>
-                    run(async () => {
-                      const paths = await open({ multiple: true, directory: false });
-                      if (paths) {
-                        const list = Array.isArray(paths) ? paths : [paths];
-                        const { overflow } = stash(list);
-                        if (overflow) {
-                          return `随手口袋上限 ${pocketLimit} 个，已跳过超出文件`;
-                        }
-                      }
-                    })
-                  }
-                >
-                  选取文件
-                </button>
-                <button disabled={!native || busy} onClick={() => void pasteFiles()}>
-                  粘贴文件
-                </button>
-                <button
-                  disabled={!basket.length || busy}
-                  onClick={() => copy(basket.join("\n"))}
-                >
-                  复制全部路径
-                </button>
-                <button disabled={!basket.length || !!folders.size || busy} onClick={() => send(basket)}>
-                  加入 VDI
-                </button>
-                {[false, true].map((zip) => (
-                  <button
-                    key={String(zip)}
-                    disabled={!native || busy || !basket.length || (zip && !!folders.size)}
-                    onClick={() => run(() => invoke("desk_files", { paths: basket, zip }))}
-                  >
-                    {zip ? "打包 ZIP" : "复制文件"}
-                  </button>
-                ))}
-                {pocketImages.length >= 2 && (
-                  <>
-                    <button disabled={!native || busy} onClick={() => run(() => stitchPocket(false))}>
-                      纵拼长图 ({pocketImages.length})
-                    </button>
-                    <button disabled={!native || busy} onClick={() => run(() => stitchPocket(true))}>
-                      横拼对比
-                    </button>
-                  </>
-                )}
-                {pocketImages.length >= 1 && (
-                  <>
-                    <button disabled={!native || busy} onClick={() => run(() => convertFirstPocketImage("png"))}>
-                      首图转 PNG
-                    </button>
-                    <button disabled={!native || busy} onClick={() => run(() => convertFirstPocketImage("jpg"))}>
-                      首图转 JPG
-                    </button>
-                  </>
-                )}
-                {basket.length > 0 && (
-                  <button disabled={busy} onClick={() => setBasket([])}>
-                    清空口袋
-                  </button>
-                )}
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    restore();
-                    say("已恢复最近列表中的文件");
-                  }}
-                >
-                  恢复最近列表
-                </button>
-              </div>
-              <div className="desk-actions">
-                <span>
-                  加入两张及以上图片即可拼图。
-                </span>
-                <label>
-                  上限
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={pocketLimit}
-                    style={{ width: 54, marginLeft: 4 }}
-                    onChange={(e) => onChangePocketLimit(Number(e.target.value) || 10)}
-                  />
-                </label>
-              </div>
-              {basket.map((path) => (
-                <div className="desk-row" key={path}>
-                  {folders.has(path) && <EntryIcon path={path} folder />}
-                  <span title={path}>{path}</span>
-                  <button disabled={busy} onClick={() => copy(path)}>
-                    复制路径
-                  </button>
-                  {native && (
-                    <button disabled={busy} onClick={() => run(() => api.revealInFolder(path))}>
-                      定位
-                    </button>
-                  )}
-                  <button
-                    aria-label="移除"
-                    disabled={busy}
-                    onClick={() => setBasket((old) => old.filter((p) => p !== path))}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              ))}
             </>
           )}
           {tab === "投递" && (

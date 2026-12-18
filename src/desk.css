@@ -316,20 +316,70 @@
   font-size: 11px;
   text-align: center;
 }
-.pocket-target {
+/* Pocket is a normal launcher tab. Only the list scrolls under the common navigation. */
+.desk.pocket-panel {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+.pocket-panel article { align-items: stretch; gap: 12px; }
+.pocket-tools strong { margin-right: auto; font-variant-numeric: tabular-nums; }
+.pocket-panel .pocket-tools .pocket-clear,
+.pocket-panel .desk-row button { background: transparent; color: var(--muted); }
+.pocket-panel .desk-row button:first-of-type { color: var(--accent); }
+.pocket-panel .desk-row button:enabled:hover,
+.pocket-panel .pocket-tools .pocket-clear:enabled:hover { color: var(--accent); background: var(--wash); }
+.pocket-panel .desk-row button:last-child:enabled:hover,
+.pocket-panel .pocket-tools .pocket-clear:enabled:hover { color: #b21a3c; background: #fff0f3; }
+.pocket-batch, .pocket-confirm {
+  padding: 8px;
+  background: var(--paper);
+  border-radius: 12px;
+  color: var(--muted);
+}
+.pocket-panel .desk-row { gap: 8px; }
+.pocket-panel .desk-row span { flex: 1; min-width: 0; direction: ltr; }
+.pocket-panel .desk-row :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pocket-panel .desk-row small { color: var(--muted); margin-top: 2px; direction: rtl; unicode-bidi: plaintext; }
+.pocket-options { color: var(--muted); margin-top: auto; }
+.pocket-options summary { cursor: pointer; width: fit-content; padding-block: 5px; }
+.pocket-empty, .pocket-drop {
   display: flex;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  width: 100%;
-  gap: 12px;
-  padding: 13px;
+  gap: 10px;
+  text-align: center;
   color: var(--accent);
   background: var(--paper);
-  border: 1px dashed var(--accent);
-  border-radius: 12px;
+  border-radius: 14px;
+  border: 1px dashed var(--line);
+  padding: 18px;
 }
-.pocket-target[data-drag="true"] { background: var(--wash); border-style: solid; }
-.pocket-target svg { flex-shrink: 0; }
-.pocket-target b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pocket-empty { flex: 1; min-height: 135px; }
+.pocket-drop {
+  position: absolute;
+  inset: 10px;
+  pointer-events: none;
+  border-color: var(--accent);
+  font-size: 16px;
+  font-weight: 600;
+}
+@container frame (width < 540px) {
+  .pocket-panel .desk-row { gap: 3px; }
+  .pocket-panel article button { padding-inline: 6px; }
+}
 @container frame (width < 740px) {
   .launcher nav .pocket-prefix, .launcher nav .pocket-entry svg { display: none; }
   .launcher nav button, .launcher nav .vdi-entry { padding-inline: 6px; margin-left: 0; }

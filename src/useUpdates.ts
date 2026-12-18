@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { isTauriEnv } from "./api";
 import type { UpdateState } from "./types";
+import { canInstallHint, companionHint, type UpdateHint } from "./companionUpdate";
+
+// The floating window may still be starting up. It requests another snapshot on wake.
+const sendHint = (hint: UpdateHint) => emitTo("island", "update-hint", hint).catch(() => {});
 
 const interval = 60 * 60 * 1000;
 const retry = 15 * 60 * 1000;
@@ -119,11 +123,8 @@ export function useUpdates(notify: (message: string) => void) {
   }, [handleCheckUpdate]);
 
   const banner = updateState.version && updateState.version !== dismissed ? updateState.version : "";
-  useEffect(() => {
-    if (isTauriEnv()) void emitTo("island", "update-hint", banner).catch(() => {});
-  }, [banner]);
 
-  // Only a click in Settings may download an installer and restart the app.
+  // Settings and the companion share a single installer and its busy lock.
   const handleInstallUpdate = useCallback(async () => {
     const update = pending.current;
     if (!update || busy.current) return;
@@ -152,6 +153,32 @@ export function useUpdates(notify: (message: string) => void) {
       if (mounted.current && Date.now() >= nextCheck.current) void handleCheckUpdate(true);
     }
   }, [handleCheckUpdate]);
+
+  // The companion needs only a version and progress, never release URLs or installer handles.
+  const hint = companionHint(updateState, banner);
+  const latest = useRef(hint);
+  useEffect(() => {
+    latest.current = hint;
+    if (isTauriEnv()) void sendHint(hint);
+  }, [hint.version, hint.phase, hint.progress]);
+
+  // A click on an old offer must never install a newly discovered version.
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let disposed = false;
+    const stop = listen<string | null>("companion-update", ({ payload }) => {
+      if (disposed) return;
+      if (canInstallHint(latest.current, payload, pending.current?.version) && !busy.current) {
+        void handleInstallUpdate();
+      } else {
+        void sendHint(latest.current);
+      }
+    });
+    return () => {
+      disposed = true;
+      void stop.then((off) => off());
+    };
+  }, [handleInstallUpdate]);
 
   return { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss };
 }

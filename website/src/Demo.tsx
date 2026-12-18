@@ -1,6 +1,6 @@
-import { PocketOrbit } from "../../assets/PocketOrbit";
+import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 import { Greeter, dockShapes } from "../../assets/Greeter";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -148,15 +148,9 @@ export function Demo({
     "/Users/demo/WeChat/微信截图-报错2.png",
   ]);
   const [pocketNote, setPocketNote] = useState("");
-  const [catchPulse, setCatchPulse] = useState("");
+  const caught = usePocketCatch(pocket.length);
   const [hoverDrop, setHoverDrop] = useState(false);
   const dragItem = useRef("");
-
-  useEffect(() => {
-    if (!catchPulse) return;
-    const t = setTimeout(() => setCatchPulse(""), 1900);
-    return () => clearTimeout(t);
-  }, [catchPulse]);
 
   const ctx = contexts[ctxId];
   const sortedItems = [...items]
@@ -194,7 +188,6 @@ export function Demo({
       setRest(false);
       setMode("pocket");
     }
-    setCatchPulse(added > 0 ? `叼住 +${added}` : "已在口袋");
     setPocketNote(
       added > 0 ? `灵宠已叼住 +${added} 个文件（${next.length}/10）` : "文件已在口袋中",
     );
@@ -244,21 +237,17 @@ export function Demo({
               data-side="right"
               data-shape={shape}
               data-drag={drag}
-              data-holding={pocket.length > 0 && !drag}
-              data-mood={catchPulse ? "catch" : ""}
+              data-caught={caught}
               onClick={() => setRest(false)}
               aria-label="打开手边"
             >
-              {catchPulse ? (
-                <span className="demo-catch-bubble">{catchPulse}</span>
-              ) : (
-                <span className="island-face">
-                  <Greeter shape={drag ? "courier" : shape} />
-                </span>
-              )}
+              <span className="island-face">
+                <Greeter shape={shape} />
+              </span>
             </button>
-            {pocket.length > 0 && !drag && !catchPulse && (
+            {pocket.length > 0 && (
               <PocketOrbit count={pocket.length} recent={pocket.slice(-6).reverse()}
+                remove={async (path) => setPocket((items) => items.filter((item) => item !== path))}
                 copy={(path) => navigator.clipboard.writeText(path)}
                 open={() => { setMode("pocket"); setRest(false); }}/>
             )}

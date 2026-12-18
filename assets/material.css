@@ -152,9 +152,10 @@
 .island[data-side="top"] .island-face { transform: translateY(calc(-1 * var(--slide))); }
 .island[data-side="top"] .greeter { transform: rotate(-90deg); }
 .island[data-side="bottom"] .greeter { transform: rotate(90deg); }
-.island[data-side="free"] .island-face,
-.island[data-drag="true"] .island-face,
-.island[data-drag="true"] .greeter { transform: none; }
+/* Keep the same crop and the same pet throughout the gesture. */
+.island[data-drag=true] .companion-sprite {
+  filter: drop-shadow(0 0 4px var(--glow, #8be7ff));
+}
 .island[data-shape="pill"] { --iw: 84px; --ih: 82px; }
 .island[data-shape="tab"] { --iw: 80px; --ih: 78px; }
 .island:focus-visible { outline: none; }
@@ -165,12 +166,21 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   /* Only the artwork moves, leaving the stationary click target and drag coordinates intact. */
-  .island-face { transition: transform 240ms cubic-bezier(.24,.83,.26,1); }
-  .island:is(:hover,:focus-visible) { --slide: 36%; }
-  .island[data-holding="true"] { --slide: 20%; }
-  .island[data-mood="care"],
-  .island[data-mood="catch"],
-  .island[data-mood="happy"] { --slide: 12%; }
+  /* Nod within the clipped cell, preserving each side's reflection and rotation. */
+  .island[data-caught=true] .greeter {
+    animation: pocket-nod 480ms ease-out;
+  }
+  .island[data-caught=true] ~ .pocket-orbit .orbit-count {
+    animation: pocket-pop 420ms 60ms ease-out;
+  }
+  @keyframes pocket-nod {
+    32% { translate: 0 3px; scale: 1.02 .94; }
+    64% { translate: 0 -2px; scale: .99 1.03; }
+  }
+  @keyframes pocket-pop {
+    35% { scale: 1.12; }
+    68% { scale: .97; }
+  }
   .island[data-mood="catch"] .companion-sprite {
     animation: companion-catch 520ms cubic-bezier(.22,1.28,.36,1) !important;
   }

@@ -616,13 +616,16 @@ pub async fn export_frame(window: WebviewWindow, request: Request<'_>) -> Result
         std::fs::write(path, bytes).map_err(err)?;
     } else {
         let image = tauri::image::Image::from_bytes(bytes).map_err(err)?;
-        let mut cb = arboard::Clipboard::new().map_err(err)?;
-        cb.set_image(arboard::ImageData {
-            width: image.width() as usize,
-            height: image.height() as usize,
-            bytes: std::borrow::Cow::Borrowed(image.rgba()),
-        })
-        .map_err(err)?;
+        // Retain the editor and its selection on failure so the user can retry or save.
+        crate::clipboard_write::image(
+            window.app_handle(),
+            arboard::ImageData {
+                width: image.width() as usize,
+                height: image.height() as usize,
+                bytes: std::borrow::Cow::Borrowed(image.rgba()),
+            },
+            Some(bytes),
+        )?;
     }
     Ok(true)
 }

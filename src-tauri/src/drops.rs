@@ -12,23 +12,9 @@ struct PanelDrop {
     position: [f64; 2],
 }
 
-// Separate queue for files dropped directly onto the floating companion ("随手口袋").
-#[derive(Default)]
-pub struct PendingPocket(Mutex<Vec<PathBuf>>);
-
-// Keep the companion collapsed and acknowledge only the files the pocket actually accepts.
-pub fn receive_pocket(app: &tauri::AppHandle, paths: &[PathBuf]) {
-    app.state::<PendingPocket>()
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .extend_from_slice(paths);
-    let _ = app.emit_to("main", "flashfind:pocket-ready", ());
-}
-
 pub fn receive(window: &Window, paths: &[PathBuf], position: [f64; 2]) {
     if window.label() == "island" {
-        receive_pocket(window.app_handle(), paths);
+        crate::pocket::receive(window.app_handle(), "island", paths.to_vec());
         return;
     }
     window
@@ -88,9 +74,9 @@ pub fn primary_held() -> bool {
 
 #[derive(Serialize)]
 pub struct DropBatch {
-    paths: Vec<String>,
-    folders: Vec<String>,
-    skipped: usize,
+    pub paths: Vec<String>,
+    pub folders: Vec<String>,
+    pub skipped: usize,
     pocket: bool,
 }
 
@@ -158,7 +144,7 @@ pub async fn take_dropped_files(
 }
 
 // Some senders finish writing after mouse-up. Share one retry budget across the whole drop.
-fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
+pub(crate) fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
     for _ in 0..6 {
         if paths
             .iter()
@@ -188,20 +174,6 @@ pub async fn paste_pocket_files(window: Window) -> Result<DropBatch, String> {
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn take_pocket_drops(
-    window: Window,
-    state: State<'_, PendingPocket>,
-) -> Result<DropBatch, String> {
-    if window.label() != "main" {
-        return Err("仅主窗口可读取口袋暂存".into());
-    }
-    let paths = std::mem::take(&mut *state.0.lock().map_err(|e| e.to_string())?);
-    tauri::async_runtime::spawn_blocking(move || collect_pocket(paths))
-        .await
-        .map_err(|e| e.to_string())
 }
 
 #[test]
@@ -300,7 +272,7 @@ fn pocket_keeps_mixed_folders_as_single_references_and_vdi_stays_file_only() {
 }
 
 // Manual Windows regression: open an isolated WebView2 island with no clipboard watcher or indexer.
-// Drag a test file onto the square. A successful OS drop must reach the real pocket queue.
+// Drag a test file onto the square. A successful OS drop must reach the shared pocket.
 #[cfg(all(test, windows))]
 #[test]
 #[ignore = "interactive desktop required: drop a sample file onto the test island"]
@@ -310,7 +282,7 @@ fn native_pocket_drop() {
     context.config_mut().app.windows.clear();
     let app = tauri::Builder::default()
         .any_thread()
-        .manage(PendingPocket::default())
+        .manage(crate::pocket::Pocket::default())
         .manage(crate::chat_drop::Attachments::default())
         .setup(|app| {
             let win = WebviewWindowBuilder::new(
@@ -335,7 +307,9 @@ fn native_pocket_drop() {
             // Match place_island, which corrects the initial Windows minimum tracking width.
             win.set_size(tauri::LogicalSize::new(88., 86.))?;
             win.show()?;
-            crate::chat_drop::align(win.hwnd()?);
+            // Reuse the same WebView after a launcher open/close cycle.
+            win.hide()?;
+            win.show()?;
             // Allow WebView2 to attach its renderer before painting a hit-testable surface.
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(450));
@@ -346,7 +320,7 @@ fn native_pocket_drop() {
             std::thread::spawn(move || {
                 for _ in 0..100 {
                     std::thread::sleep(std::time::Duration::from_millis(100));
-                    if !timer.state::<PendingPocket>().0.lock().unwrap().is_empty() {
+                    if !crate::pocket::test_paths(&timer).is_empty() {
                         break;
                     }
                 }
@@ -355,9 +329,6 @@ fn native_pocket_drop() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Resized(_)) {
-                crate::chat_drop::align(window.hwnd().unwrap());
-            }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 receive(window, paths, [0., 0.]);
             }
@@ -366,8 +337,7 @@ fn native_pocket_drop() {
         .unwrap();
     let handle = app.handle().clone();
     app.run_return(|_, _| {});
-    let paths = std::mem::take(&mut *handle.state::<PendingPocket>().0.lock().unwrap());
-    let batch = collect_pocket(paths);
+    let batch = collect_pocket(crate::pocket::test_paths(&handle));
     crate::chat_drop::cleanup(&handle);
     assert!(
         !batch.paths.is_empty() && batch.skipped == 0,

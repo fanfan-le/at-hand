@@ -30,7 +30,10 @@ interface Props {
   shortcutError: string;
   /** Configurable pocket max file limit (default 10). */
   pocketLimit: number;
-  onChangePocketLimit: (limit: number) => void;
+  /** A pending change must keep all staged references. */
+  pocketCount: number;
+  /** Await native confirmation before reporting a successful save. */
+  onChangePocketLimit: (limit: number) => Promise<void>;
   /** Gentle break reminder interval in minutes (0 disables). */
   careMinutes: number;
   onChangeCareMinutes: (minutes: number) => void;
@@ -60,6 +63,7 @@ export const SettingsModal: React.FC<Props> = ({
   shotKeys,
   shortcutError,
   pocketLimit,
+  pocketCount,
   onChangePocketLimit,
   careMinutes,
   onChangeCareMinutes,
@@ -84,6 +88,7 @@ export const SettingsModal: React.FC<Props> = ({
   }, [focusUpdate, updateState.version, updateState.checking]);
   const [keys, changeKeys] = useState(shotKeys);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [limitDraft, setLimitDraft] = useState(String(pocketLimit));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(shortcutError);
   const [floating, setFloating] = useState(dock);
@@ -143,6 +148,12 @@ export const SettingsModal: React.FC<Props> = ({
   // Check OS availability first. Restore the old bindings if remaining settings fail.
   const handleSave = async () => {
     if (saving) return;
+    // Validate the complete number on save. Typing "20" must not apply a temporary limit of 2.
+    const capacity = Number(limitDraft);
+    if (!Number.isInteger(capacity) || capacity < Math.max(1, pocketCount) || capacity > 50) {
+      setSaveError("暂存上限需为 " + Math.max(1, pocketCount) + " 至 50 的整数，不能低于已暂存数量");
+      return;
+    }
     setSaving(true);
     let rebound = false;
     try {
@@ -152,6 +163,7 @@ export const SettingsModal: React.FC<Props> = ({
       }
       if (draft !== settings) await onSaveSettings(draft);
       if (floating !== dock) await setDock(floating);
+      if (capacity !== pocketLimit) await onChangePocketLimit(capacity);
       onNotify("设置已保存");
       onClose();
     } catch (e) {
@@ -241,10 +253,10 @@ export const SettingsModal: React.FC<Props> = ({
                   随手口袋上限（1–50）
                   <input
                     type="number"
-                    min={1}
+                    min={Math.max(1, pocketCount)}
                     max={50}
-                    value={pocketLimit}
-                    onChange={(e) => onChangePocketLimit(Number(e.target.value) || 10)}
+                    value={limitDraft}
+                    onChange={(e) => setLimitDraft(e.target.value)}
                   />
                 </label>
                 <label>

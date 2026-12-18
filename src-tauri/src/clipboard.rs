@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 #[derive(Default)]
 struct History {
@@ -100,9 +100,7 @@ pub async fn history_image(
     };
     let mut bytes = Vec::new();
     if action == "copy" {
-        arboard::Clipboard::new()
-            .and_then(|mut c| c.set_image(image))
-            .map_err(|e| e.to_string())?;
+        crate::clipboard_write::image(window.app_handle(), image, None)?;
     } else {
         use image::ImageEncoder;
         image::codecs::png::PngEncoder::new(&mut bytes)
@@ -161,12 +159,15 @@ pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool
             if log.last == Some(seq) {
                 continue;
             }
+            // A copy takes priority. Recheck the sequence on the next poll if writing.
+            let Ok(access) = crate::clipboard_write::ACCESS.try_lock() else { continue };
             if let Ok(mut cb) = arboard::Clipboard::new() {
                 if sequence() != seq {
                     continue;
                 }
                 if let Ok(text) = cb.get_text() {
                     log.last = Some(seq);
+                    drop(access);
                     drop(log);
                     let trimmed = text.trim();
                     if trimmed.is_empty() || trimmed == last_seen || trimmed.len() > 16_000 {

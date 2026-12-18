@@ -71,6 +71,41 @@ bool desk_primary_pressed(void) {
     @autoreleasepool { return ([NSEvent pressedMouseButtons] & 1) != 0; }
 }
 
+// Share the original file URL with a drop target. Never request a move or a delete.
+@interface DeskPocketSource : NSObject <NSDraggingSource>
+@end
+@implementation DeskPocketSource
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    return NSDragOperationCopy;
+}
+@end
+
+// The WebView has already crossed the drag threshold. AppKit owns the rest of the gesture.
+bool desk_drag_file(void *ns_window, const char *path) {
+    @autoreleasepool {
+        NSWindow *window = (__bridge NSWindow *)ns_window;
+        NSView *view = window.contentView;
+        if (!view || !path || !desk_primary_pressed()) return false;
+        NSString *name = [NSString stringWithUTF8String:path];
+        if (!name.length) return false;
+        static DeskPocketSource *source;
+        if (!source) source = [DeskPocketSource new];
+        NSPoint point = window.mouseLocationOutsideOfEventStream;
+        NSPoint local = [view convertPoint:point fromView:nil];
+        // The IPC callback can arrive after NSApp.currentEvent has changed.
+        NSEvent *drag = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+            location:point modifierFlags:NSEvent.modifierFlags
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+            context:nil eventNumber:0 clickCount:1 pressure:1];
+        NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:name]];
+        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:name];
+        [item setDraggingFrame:NSMakeRect(local.x - 16, local.y - 16, 32, 32) contents:icon];
+        if (!drag || !desk_primary_pressed()) return false;
+        return [view beginDraggingSessionWithItems:@[item] event:drag source:source] != nil;
+    }
+}
+
 // Read only the change counter so paused clipboard contents are never fetched.
 long desk_change_count(void) {
     @autoreleasepool { return [NSPasteboard generalPasteboard].changeCount; }

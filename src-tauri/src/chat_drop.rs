@@ -307,7 +307,15 @@ impl IDropTarget_Impl for PocketTarget_Impl {
         _: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        IN_DRAG.set(true);
+        // Do not feed a drag begun on a ring item back to the same companion.
+        if self.label == "island" && crate::pocket_drag::in_progress() {
+            self.accepted.set(false);
+            self.effect(out);
+            return Ok(());
+        }
+        if self.label == "main" {
+            IN_DRAG.set(true);
+        }
         let copy = unsafe { out.as_ref() }.is_some_and(|v| v.0 & DROPEFFECT_COPY.0 != 0);
         self.accepted.set(copy && data.as_ref().is_some());
         self.effect(out);
@@ -329,7 +337,9 @@ impl IDropTarget_Impl for PocketTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        IN_DRAG.set(false);
+        if self.label == "main" {
+            IN_DRAG.set(false);
+        }
         self.accepted.set(false);
         let _ = self.app.emit_to(self.label, "pocket-drag", false);
         Ok(())
@@ -349,7 +359,7 @@ impl IDropTarget_Impl for PocketTarget_Impl {
                 .ok_or(UNAVAILABLE)
                 .and_then(|d| read_drop(d, &self.app.state::<Attachments>()))
             {
-                Ok(paths) => crate::drops::receive_pocket(&self.app, &paths),
+                Ok(paths) => crate::pocket::receive(&self.app, self.label, paths),
                 Err(message) => {
                     self.accepted.set(false);
                     self.feedback(message);
@@ -361,8 +371,8 @@ impl IDropTarget_Impl for PocketTarget_Impl {
     }
 }
 
-// WebView2 can recreate its render HWND in another process. Register an app-owned child
-// above it so OLE has a stable target, without revoking any WebView2 registrations.
+// Only the main window switches between pocket and VDI. Its temporary overlay must
+// leave the existing VDI target intact when the user closes the pocket.
 const DROP_ID: i32 = 0x4174;
 thread_local! { static IN_DRAG: Cell<bool> = const { Cell::new(false) }; }
 
@@ -416,7 +426,7 @@ unsafe extern "system" fn drop_proc(
     }
 }
 
-// Keep the hit area in physical pixels even after a DPI change or a companion resize.
+// Keep the panel overlay in physical pixels across resizes and DPI changes.
 pub fn align(parent: HWND) {
     unsafe {
         let Ok(child) = GetDlgItem(Some(parent), DROP_ID) else {
@@ -437,11 +447,48 @@ pub fn align(parent: HWND) {
     }
 }
 
+// Tao and Wry register their default handlers on the root and the WebView children.
+// Replace only the companion's registrations. Both frameworks revoke them at teardown.
+unsafe fn register_island(hwnd: HWND, target: &IDropTarget) {
+    unsafe {
+        if RevokeDragDrop(hwnd) == Err(windows::Win32::Foundation::DRAGDROP_E_INVALIDHWND.into()) {
+            return;
+        }
+        if let Err(error) = RegisterDragDrop(hwnd, target) {
+            eprintln!("Cannot attach companion drop target: {error}");
+        }
+    }
+}
+
+unsafe extern "system" fn register_child(hwnd: HWND, param: LPARAM) -> windows::core::BOOL {
+    // EnumChildWindows runs synchronously; the reference is valid for this call only.
+    unsafe {
+        register_island(hwnd, &*(param.0 as *const IDropTarget));
+    }
+    windows::core::BOOL(1)
+}
+
 pub fn install(app: &tauri::AppHandle) {
     let Some(Ok(hwnd)) = app.get_webview_window("island").map(|w| w.hwnd()) else {
         return;
     };
-    attach(app, hwnd, "island");
+    let target: IDropTarget = PocketTarget {
+        app: app.clone(),
+        label: "island",
+        accepted: Cell::new(false),
+    }
+    .into();
+    // SAFETY: setup runs on the UI thread. OLE keeps a reference per registration.
+    // Like Wry, include the WebView2 renderer children even when owned by another thread.
+    // The root alone misses drops on the visible artwork.
+    unsafe {
+        register_island(hwnd, &target);
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(register_child),
+            LPARAM(&target as *const _ as isize),
+        );
+    }
 }
 
 // The main panel must release the overlay when returning to VDI or the search tabs.
