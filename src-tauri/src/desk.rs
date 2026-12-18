@@ -229,7 +229,10 @@ pub async fn desk_files(
     }
     tauri::async_runtime::spawn_blocking(move || {
         if !paths.iter().all(|p| {
-            Path::new(p).is_absolute() && Path::new(p).symlink_metadata().is_ok_and(|m| m.is_file())
+            // The clipboard accepts a directory reference. ZIP packing remains file-only.
+            let path = Path::new(p);
+            path.is_absolute()
+                && path.symlink_metadata().is_ok_and(|m| m.is_file() || (!zip && m.is_dir()))
         }) {
             return Err("存在已移动的文件或链接，请重新选择".into());
         }
@@ -237,7 +240,7 @@ pub async fn desk_files(
             arboard::Clipboard::new()
                 .and_then(|mut cb| cb.set().file_list(&paths))
                 .map_err(|e| e.to_string())?;
-            return Ok(Some(format!("已复制 {} 个文件", paths.len())));
+            return Ok(Some(format!("已复制 {} 项", paths.len())));
         }
         let default_zip = chrono::Local::now()
             .format("手边口袋-%Y%m%d-%H%M.zip")
@@ -272,9 +275,16 @@ pub async fn desk_files(
 
 // Send only recent paths to the local companion, never file data or other windows.
 #[tauri::command]
-pub fn desk_pocket_snapshot(window: WebviewWindow, count: usize, recent: Vec<String>) {
+pub fn desk_pocket_snapshot(
+    window: WebviewWindow,
+    count: usize,
+    recent: Vec<String>,
+    folders: Vec<String>,
+) {
     if window.label() == "main" {
-        let _ = window.app_handle().emit_to("island", "pocket-snapshot", (count, recent));
+        let _ = window
+            .app_handle()
+            .emit_to("island", "pocket-snapshot", (count, recent, folders));
     }
 }
 

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PocketOrbit } from "../../assets/PocketOrbit";
 
+import { previewDrop } from "../pocket";
 import { summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
 
@@ -19,20 +20,23 @@ export function Island({
   onPocket,
   onFiles,
   previewPaths,
+  previewFolders,
 }: {
   /** Only a deliberate hover may open without activating the panel. */
   onOpen: (preview?: boolean) => void;
   /** Open the empty pocket directly from the companion in browser previews. */
   onPocket?: () => void;
   /** The browser demo has no native file-drop queue. */
-  onFiles?: (paths: string[]) => void;
+  onFiles?: (paths: string[], skipped: number, folders: string[]) => void;
   /** Browser demo shares its basket with the main panel. */
   previewPaths?: string[];
+  /** Keep preview folder icons consistent with the native snapshot. */
+  previewFolders?: ReadonlySet<string>;
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
-  const [[count, paths], setPocket] = useState<[number, string[]]>([0, []]);
+  const [[count, paths, folders], setPocket] = useState<[number, string[], string[]]>([0, [], []]);
   const pocket = previewPaths?.length ?? count;
   const recent = previewPaths ? previewPaths.slice(-6).reverse() : paths;
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
@@ -118,7 +122,7 @@ export function Island({
       setTiming(payload),
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
-    const bag = listen<[number, string[]]>("pocket-snapshot", ({ payload }) => setPocket(payload));
+    const bag = listen<[number, string[], string[]]>("pocket-snapshot", ({ payload }) => setPocket(payload));
     const close = listen("pocket-close", () => resetOrbit((n) => n + 1));
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
@@ -177,8 +181,10 @@ export function Island({
         e.preventDefault();
         clearHover();
         setDrag(false);
-        if (!isTauriEnv() && onFiles && e.dataTransfer.files.length)
-          onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
+        if (!isTauriEnv() && onFiles && e.dataTransfer.files.length) {
+          const drop = previewDrop(e.dataTransfer);
+          onFiles(drop.paths, 0, drop.folders);
+        }
       }}
     >
       <button
@@ -234,12 +240,12 @@ export function Island({
             onOpen();
           }
         }}
-        title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件暂存，拖动灵宠调整位置`}
+        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动灵宠调整位置`}
         aria-label={
           available
             ? "打开手边，有新版本 v" + available
             : pocket > 0
-              ? `打开手边，灵宠叼住 ${pocket} 个文件`
+              ? `打开手边，灵宠叼住 ${pocket} 项`
               : "打开手边"
         }
       >
@@ -269,7 +275,7 @@ export function Island({
         )}
       </button>
       {pocket > 0 && !moving && !drag && !timing && !mood?.text && (
-        <PocketOrbit key={orbitKey} count={pocket} recent={recent} reverse={dock.dock_x < 0.5}
+        <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} reverse={dock.dock_x < 0.5}
           expand={expand} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
       )}
     </div>

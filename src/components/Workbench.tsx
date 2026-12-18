@@ -28,7 +28,8 @@ import { ProblemReport } from "./ProblemReport";
 import { SelectionActions } from "./SelectionActions";
 import type { Intake } from "../useDeskIntake";
 import { HistoryTools } from "./HistoryTools";
-import { imageMime, pocketImagePaths, stitchCanvases } from "../pocket";
+import { EntryIcon } from "./VdiBrowser";
+import { imageMime, pocketImagePaths, previewDrop, stitchCanvases } from "../pocket";
 import { fromImage } from "../shot/source";
 
 const tabs = {
@@ -53,8 +54,10 @@ interface Props {
   change: (tab: DeskTab) => void;
   /** References to the originals. No file contents are persisted. */
   basket: string[];
+  /** Directories can be copied but are never sent to a file-only tool. */
+  folders: ReadonlySet<string>;
   /** Keep the same limits, deduplication and counters for picker, paste and drop. */
-  stash: (paths: string[]) => { added: number; overflow: number };
+  stash: (paths: string[], directories?: string[]) => { added: number; overflow: number };
   /** Persist staging across panel collapses. */
   setBasket: Dispatch<SetStateAction<string[]>>;
   /** Configurable max number of staged files in the pocket (default 10). */
@@ -86,6 +89,7 @@ export function Workbench({
   screenshot,
   change,
   basket,
+  folders,
   stash,
   setBasket,
   pocketLimit,
@@ -115,7 +119,7 @@ export function Workbench({
   const source = template || space.template;
   const result = renderTemplate(source, fields);
   const native = isTauriEnv();
-  const pocketImages = pocketImagePaths(basket);
+  const pocketImages = pocketImagePaths(basket, folders);
   const [dragging, setDragging] = useState(false);
 
   // Tauri owns native drop data. Use drag events here only to highlight the active tool.
@@ -136,11 +140,11 @@ export function Workbench({
   // Only fetch a file list after an explicit paste. Never read arbitrary clipboard text.
   function pasteFiles() {
     return run(async () => {
-      const { paths, skipped } = await api.pastePocketFiles();
+      const { paths, skipped, folders } = await api.pastePocketFiles();
       if (!paths.length) return "未找到可用文件，请先下载或另存后拖入";
-      const { added, overflow } = stash(paths);
+      const { added, overflow } = stash(paths, folders);
       if (overflow) return "口袋已满，请先移出部分文件";
-      if (skipped) return "已跳过文件夹或不可读取的文件";
+      if (skipped) return "已跳过不可读取的项目";
       return added ? "已加入口袋" : "文件已在口袋中";
     });
   }
@@ -265,7 +269,8 @@ export function Workbench({
         if (native || tab !== "文件") return;
         e.preventDefault();
         setDragging(false);
-        stash(Array.from(e.dataTransfer.files, file => file.name));
+        const { paths, folders } = previewDrop(e.dataTransfer);
+        stash(paths, folders);
       }}
       onKeyDown={(e) => {
         if (native && tab === "文件" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v"
@@ -453,8 +458,8 @@ export function Workbench({
               <div className="pocket-target" data-drag={dragging}>
                 <Files size={20} />
                 <div>
-                  <strong>{dragging ? "松手加入口袋" : "拖文件到这里，或拖给桌边灵宠"}</strong>
-                  <p>保留原件。微信文件拖不进来时，可先复制文件，再点「粘贴文件」。</p>
+                  <strong>{dragging ? "松手加入口袋" : "拖文件或文件夹到这里，或拖给桌边灵宠"}</strong>
+                  <p>{folders.size ? "文件夹按一项暂存，可复制或定位。投递和打包前请先移出文件夹。" : "保留原件。拖不进来时，可先复制，再点「粘贴文件」。"}</p>
                 </div>
                 <b>{basket.length}/{pocketLimit}</b>
               </div>
@@ -485,13 +490,13 @@ export function Workbench({
                 >
                   复制全部路径
                 </button>
-                <button disabled={!basket.length || busy} onClick={() => send(basket)}>
+                <button disabled={!basket.length || !!folders.size || busy} onClick={() => send(basket)}>
                   加入 VDI
                 </button>
                 {[false, true].map((zip) => (
                   <button
                     key={String(zip)}
-                    disabled={!native || busy || !basket.length}
+                    disabled={!native || busy || !basket.length || (zip && !!folders.size)}
                     onClick={() => run(() => invoke("desk_files", { paths: basket, zip }))}
                   >
                     {zip ? "打包 ZIP" : "复制文件"}
@@ -550,6 +555,7 @@ export function Workbench({
               </div>
               {basket.map((path) => (
                 <div className="desk-row" key={path}>
+                  {folders.has(path) && <EntryIcon path={path} folder />}
                   <span title={path}>{path}</span>
                   <button disabled={busy} onClick={() => copy(path)}>
                     复制路径

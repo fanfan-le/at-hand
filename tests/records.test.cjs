@@ -19,7 +19,7 @@ function loadApi(invoke, module = false) {
 
 test("pocket paste requests only the file list and leaves pending VDI drops untouched", async () => {
   const commands = [];
-  const batch = { paths: ["C:\\临时\\聊天附件.yaml"], skipped: 1 };
+  const batch = { paths: ["C:\\临时\\聊天附件.yaml", "C:\\目录"], folders: ["C:\\目录"], skipped: 1, pocket: true };
   const api = loadApi(async (command) => {
     commands.push(command);
     return batch;
@@ -331,6 +331,97 @@ test("app context classifies active apps and reorders quick items without hiding
     prioritizeQuickItems(items, chat).map((x) => x.id),
     ["1", "2", "3"],
   );
+});
+
+test("website addresses keep the full link, default to HTTPS and reject credentials", () => {
+  const { websiteAddress } = helpers("siteIcons", { require: () => ({ api: {} }) });
+  assert.equal(websiteAddress(" docs.example.test:8443/a?q=x#page "), "https://docs.example.test:8443/a?q=x#page");
+  assert.equal(websiteAddress("http://intranet/help"), "http://intranet/help");
+  assert.equal(websiteAddress("127.0.0.1:8080"), "https://127.0.0.1:8080");
+  for (const value of ["", "file:///local", "ftp://example.test", "https://user:pw@example.test", "some text"]) {
+    assert.equal(websiteAddress(value), "");
+  }
+});
+
+test("site names arrive before icons and an offline lookup settles both fields", async () => {
+  let finish;
+  const api = {
+    async previewWebsite(origin, send) {
+      if (origin !== "https://example.test") throw Error("offline");
+      send("测试 & 帮助");
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  };
+  const { previewWebsite } = helpers("siteIcons", { require: () => ({ api }) });
+  const preview = previewWebsite("https://example.test");
+  assert.equal(await preview.title, "测试 & 帮助");
+  finish(new ArrayBuffer(0));
+  assert.equal(await preview.icon, "");
+  const offline = previewWebsite("https://offline.example.test");
+  assert.equal(await offline.title, "");
+  assert.equal(await offline.icon, "");
+});
+
+test("site icons use only the saved URL origin, with scheme and port boundaries", () => {
+  const { siteOrigin } = helpers("siteIcons", { require: () => ({ api: {} }) });
+  assert.equal(siteOrigin("https://Docs.example.test:443/a?key=private#page"), "https://docs.example.test");
+  assert.equal(siteOrigin("http://127.0.0.1:8080/path"), "http://127.0.0.1:8080");
+  for (const value of ["file:///test", "https://user:pw@example.test", "data:text/plain,hello", "笔记"]) {
+    assert.equal(siteOrigin(value), "");
+  }
+});
+
+test("website icon lookup is explicit, coalesces same-site requests and backs off offline", async () => {
+  const calls = [];
+  const api = { websiteIcon: async (...args) => { calls.push(args); throw Error("offline"); } };
+  const storage = new Map();
+  const { loadSiteIcon, setAutoSiteIcons } = helpers("siteIcons", {
+    require: () => ({ api }),
+    localStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+  });
+  const item = { kind: "url", value: "https://docs.example.test/private?code=x", id: "saved" };
+  await loadSiteIcon({ ...item, kind: "snippet" });
+  await loadSiteIcon({ ...item, id: "" });
+  assert.equal(calls.length, 0);
+  const request = loadSiteIcon(item);
+  assert.equal(loadSiteIcon({ ...item, id: "another" }), request);
+  assert.equal(await request, false);
+  await loadSiteIcon(item);
+  assert.deepEqual(calls, [["saved", "https://docs.example.test"]]);
+  setAutoSiteIcons(false);
+  await loadSiteIcon({ ...item, value: "https://other.example.test/" });
+  assert.equal(calls.length, 1);
+  await loadSiteIcon(item, true);
+  assert.equal(calls.length, 2);
+});
+
+test("native and internal drops use the same pet, pocket and folder-only courier boundaries", () => {
+  const rect = (left, top) => ({ getBoundingClientRect: () => ({ left, top, right: left + 40, bottom: top + 40 }) });
+  const { overPocket, pocketZones } = helpers("pocket", {
+    document: {
+      querySelectorAll: () => [rect(10, 10), rect(280, 80)],
+      querySelector: () => rect(480, 140),
+    },
+  });
+  assert.deepEqual(Array.from(pocketZones(1.5).zones[0]), [15, 15, 75, 75]);
+  assert.deepEqual(Array.from(pocketZones().courier), [480, 140, 520, 180]);
+  assert.equal(overPocket(10, 10, true), true);
+  assert.equal(overPocket(50, 50, true), false);
+  assert.equal(overPocket(289, 98, false), true);
+  assert.equal(overPocket(500, 151, true), true);
+  assert.equal(overPocket(500, 151, false), false);
+});
+
+test("dragging an image-named folder neither opens its children nor feeds the image tools", () => {
+  const { previewDrop, pocketImagePaths } = helpers("pocket");
+  const folder = { name: "空目录.png", isDirectory: true };
+  const file = { name: "照片.png", isDirectory: false };
+  const batch = previewDrop({
+    files: [folder, file],
+    items: [folder, file].map((entry) => ({ webkitGetAsEntry: () => entry })),
+  });
+  assert.deepEqual(Array.from(batch.folders), [folder.name]);
+  assert.deepEqual(Array.from(pocketImagePaths(batch.paths, new Set(batch.folders))), [file.name]);
 });
 
 test("pocket helpers detect image formats and build stable dated filenames", () => {

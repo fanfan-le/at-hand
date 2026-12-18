@@ -87,12 +87,24 @@
   background: linear-gradient(105deg, var(--wash), var(--paper));
   box-shadow: inset 3px 0 var(--accent), inset 0 0 0 1px var(--line);
 }
-.frame .result[aria-selected=true] .type-icon, .frame .result .row-action:hover {
+.frame .result[aria-selected=true] .type-icon,
+.frame .result .row-action:is(:hover, :focus-visible) {
   background: var(--accent);
   color: white;
   box-shadow: inset 0 1px 0 #fff3, 0 3px 8px var(--line);
 }
-.frame .result[aria-selected=true] .row-action { color: var(--accent); }
+/* A neutral tile preserves the site's own colours even on the selected row. */
+.frame .result .type-icon.site-icon,
+.frame .result[aria-selected=true] .type-icon.site-icon {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.frame .type-icon.site-icon img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 4px;
+}
 .frame .clip-content, .frame .field {
   border-color: var(--line);
   box-shadow: 0 3px 12px #1c2d4506, inset 0 1px white;
@@ -194,18 +206,73 @@
   .companion-picker [role=group] .greeter { width: 40px; height: 40px; }
   .companion-picker :is(.stone-options,[aria-label="机械伙伴"])[role=group] button { height: 68px; }
 }
+/* Give the release its own surface between the toolbar and search scopes. */
 .update-banner {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 14px;
-  margin: 0 12px 6px;
-  border-radius: 9px;
-  color: var(--accent);
-  background: var(--wash);
+  gap: 10px;
+  margin: 16px 28px;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, white);
+  border-radius: 13px;
+  background: linear-gradient(105deg, var(--wash), white 72%);
+  box-shadow: 0 2px 5px #142f5308;
+  white-space: nowrap;
 }
-.update-banner button:first-of-type { margin-left: auto; text-decoration: underline; }
-.update-banner button { padding: 3px; }
+.update-banner strong { font-size: 15px; color: var(--ink); }
+.update-symbol, .update-banner button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: 9px;
+}
+.update-symbol {
+  width: 32px;
+  color: white;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 70%, white), var(--accent) 75%);
+  box-shadow: 0 2px 5px var(--line);
+}
+.update-version {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border-radius: 7px;
+  font-weight: 650;
+  color: var(--accent);
+  background: #fffc;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.update-details {
+  margin-left: auto;
+  padding-inline: 13px;
+  font-weight: 600;
+  color: white;
+  background: var(--accent);
+}
+.update-details svg { margin-left: 7px; }
+.update-details:hover { background: color-mix(in srgb, var(--accent) 82%, black); }
+.update-dismiss { width: 32px; color: var(--muted); }
+.update-dismiss:hover { background: var(--wash); color: var(--accent); }
+.update-banner button:focus-visible { outline-offset: 2px; }
+
+/* Keep the version and both actions on one line in the compact panel. */
+@container frame (width < 670px) {
+  .update-banner { margin: 12px 20px; padding: 8px 10px 8px 12px; gap: 7px; }
+  .update-banner strong { font-size: 14px; }
+  .update-symbol, .update-banner button { height: 28px; }
+  .update-symbol, .update-dismiss { width: 28px; }
+  .update-details { padding-inline: 10px; }
+}
+@container frame (width < 420px) {
+  .update-banner { margin-inline: 16px; }
+  .update-details :is(span, svg) { display: none; }
+}
+@container frame (width < 340px) {
+  .update-symbol { display: none; }
+}
 .island { position: relative; }
 .island-update {
   position: absolute;

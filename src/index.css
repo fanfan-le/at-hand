@@ -163,7 +163,7 @@ textarea:focus-visible {
   color: var(--accent);
 }
 .launcher kbd,
-.row-action small {
+.row-actions small {
   font-family: inherit;
   font-weight: 500;
   font-size: 11px;
@@ -334,7 +334,15 @@ textarea:focus-visible {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
 .row-action {
+  /* Swap foreground and background together, without a low-contrast transition frame. */
+  transition: none;
   width: 32px;
   height: 28px;
   display: grid;
@@ -343,10 +351,13 @@ textarea:focus-visible {
   border-radius: 8px;
   flex: none;
 }
-.row-action svg {
+/* Only the primary action shares its slot with a shortcut. Copy stays visible. */
+.row-action small + svg {
   display: none;
 }
-.row-action small {
+.row-actions small {
+  white-space: nowrap;
+  padding: 0;
   font-size: 11px;
   color: #61728a;
   background: none;
@@ -357,15 +368,11 @@ textarea:focus-visible {
   background: #ffffffdc;
   box-shadow: var(--rim);
 }
-.result:is(:hover, [aria-selected="true"]) .row-action small {
+.result:is(:hover, [aria-selected="true"], :focus-within) .row-action small {
   display: none;
 }
-.result:is(:hover, [aria-selected="true"]) .row-action svg {
+.result:is(:hover, [aria-selected="true"], :focus-within) .row-action svg {
   display: block;
-}
-.result .row-action:hover {
-  color: white;
-  background: #185dcc;
 }
 .detail {
   padding: 20px;
@@ -533,6 +540,31 @@ textarea:focus-visible {
 }
 .quick-modal > div {
   flex: none;
+}
+/* Keep the URL, detected name and network preference above the compact panel's sticky footer. */
+.quick-modal form[data-website="true"] {
+  padding-top: 10px;
+  font-size: 13px;
+}
+.quick-modal form[data-website="true"] .site-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.quick-modal form[data-website="true"] .site-field > label {
+  flex: none;
+  margin: 0;
+}
+.quick-modal form[data-website="true"] .site-field > :is(input, select, div) {
+  flex: 1;
+  min-width: 0;
+}
+.quick-modal #quick-address:focus {
+  outline: none;
+}
+.quick-modal .site-status {
+  color: var(--accent);
+  white-space: nowrap;
 }
 .quick-modal form > div:last-child {
   position: sticky;

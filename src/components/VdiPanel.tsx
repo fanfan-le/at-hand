@@ -10,6 +10,7 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauriEnv, withPicker } from "../api";
 
+import { overPocket, previewDrop } from "../pocket";
 import { Greeter } from "../../assets/Greeter";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
 
@@ -30,6 +31,8 @@ interface Props {
   files: string[];
   /** Stage new source paths. */
   addFiles: (paths: string[]) => void;
+  /** Drops on the pet or pocket stay local without changing the delivery queue. */
+  stash: (paths: string[], folders: string[]) => void;
   /** Remove a pending item, never the file on disk. */
   removeFile: (path: string) => void;
   /** Reset the completed batch. */
@@ -56,6 +59,7 @@ export function VdiPanel({
   clearFilter,
   pendingChanged,
   addFiles,
+  stash,
   removeFile,
   clearFiles,
   directory,
@@ -204,7 +208,13 @@ export function VdiPanel({
       onDrop={(e) => {
         e.preventDefault();
         highlight(false);
-        if (preview) addFiles(Array.from(e.dataTransfer.files, (file) => file.name));
+        if (!preview) return;
+        const { paths, folders } = previewDrop(e.dataTransfer);
+        if (folders.length && overPocket(e.clientX, e.clientY, true)) stash(paths, folders);
+        else {
+          addFiles(paths.filter((path) => !folders.includes(path)));
+          if (folders.length) setError("VDI 仅接收文件，文件夹请拖到灵宠或随手口袋");
+        }
       }}
     >
       <div className="vdi-panel">
@@ -216,11 +226,12 @@ export function VdiPanel({
             target={target}
             highlight={highlight}
             add={addFiles}
+            stash={stash}
             report={setError}
             pickFiles={() => void choose(false)}
           />
           <section ref={target} aria-label="VDI 导入目录" className="vdi-target" data-over={over || incoming}>
-            {incoming && <div className="vdi-drop-hint" role="status">松开加入清单，确认后投递</div>}
+            {incoming && <div className="vdi-drop-hint" role="status">文件松开加入清单，文件夹可拖到灵宠暂存</div>}
             <div className="vdi-heading">
               <strong>VDI 导入目录</strong>
               {!!alternatives.length && (
@@ -277,7 +288,7 @@ export function VdiPanel({
               <button className="vdi-empty" onClick={() => choose(false)}>
                 <Greeter shape="courier" />
                 <strong>拖到这里，加入清单</strong>
-                <span>可从桌面拖入，或点击选择文件</span>
+                <span>拖文件夹到灵宠可暂存</span>
               </button>
             ) : (
               <ul aria-label="投递文件" className="delivery-list vdi-scroll">

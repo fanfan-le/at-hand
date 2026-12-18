@@ -4,7 +4,13 @@ use tauri::{Emitter, Manager, State, Window};
 
 // Queue drops until the main webview has mounted its listener, including cold starts.
 #[derive(Default)]
-pub struct Pending(Mutex<Vec<PathBuf>>);
+pub struct Pending(Mutex<Vec<PanelDrop>>);
+
+// Preserve each mouse-up location so two quick drops cannot share the wrong destination.
+struct PanelDrop {
+    paths: Vec<PathBuf>,
+    position: [f64; 2],
+}
 
 // Separate queue for files dropped directly onto the floating companion ("随手口袋").
 #[derive(Default)]
@@ -20,7 +26,7 @@ pub fn receive_pocket(app: &tauri::AppHandle, paths: &[PathBuf]) {
     let _ = app.emit_to("main", "flashfind:pocket-ready", ());
 }
 
-pub fn receive(window: &Window, paths: &[PathBuf]) {
+pub fn receive(window: &Window, paths: &[PathBuf], position: [f64; 2]) {
     if window.label() == "island" {
         receive_pocket(window.app_handle(), paths);
         return;
@@ -30,7 +36,10 @@ pub fn receive(window: &Window, paths: &[PathBuf]) {
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .extend_from_slice(paths);
+        .push(PanelDrop {
+            paths: paths.to_vec(),
+            position,
+        });
     // Explorer retains focus after an OS drop. Re-focus the queue before the blur timeout.
     crate::open_launcher(window.app_handle().clone());
     let _ = window.emit_to("main", "flashfind:drop-ready", ());
@@ -80,12 +89,17 @@ pub fn primary_held() -> bool {
 #[derive(Serialize)]
 pub struct DropBatch {
     paths: Vec<String>,
+    folders: Vec<String>,
     skipped: usize,
+    pocket: bool,
 }
 
-fn collect(paths: Vec<PathBuf>) -> DropBatch {
+// A folder takes one pocket slot. Never enumerate its contents or pass it to VDI as a file.
+fn collect(paths: Vec<PathBuf>, pocket: bool) -> DropBatch {
     let mut batch = DropBatch {
         paths: Vec::new(),
+        folders: Vec::new(),
+        pocket,
         skipped: 0,
     };
     let mut seen = HashSet::new();
@@ -93,27 +107,54 @@ fn collect(paths: Vec<PathBuf>) -> DropBatch {
         if !seen.insert(path.clone()) {
             continue;
         }
-        if let Some(file) = path.to_str().filter(|_| path.is_file()) {
-            batch.paths.push(file.to_owned());
-        } else {
+        let Some(name) = path.to_str() else {
             batch.skipped += 1;
+            continue;
+        };
+        if pocket && path.is_dir() {
+            batch.folders.push(name.to_owned());
+        } else if !path.is_file() || (pocket && std::fs::File::open(&path).is_err()) {
+            batch.skipped += 1;
+            continue;
         }
+        batch.paths.push(name.to_owned());
     }
     batch
+}
+
+// The header and pocket accept both types. On the VDI courier keep file-only drops
+// in the delivery queue, and stage a folder or mixed batch locally without splitting it.
+fn route_drop(drop: PanelDrop, zones: &[[f64; 4]], courier: Option<[f64; 4]>) -> DropBatch {
+    let [x, y] = drop.position;
+    let inside = |&[l, t, r, b]: &[f64; 4]| x >= l && x < r && y >= t && y < b;
+    if zones.iter().any(inside)
+        || (courier.as_ref().is_some_and(inside) && drop.paths.iter().any(|p| p.is_dir()))
+    {
+        collect_pocket(drop.paths)
+    } else {
+        collect(drop.paths, false)
+    }
 }
 
 #[tauri::command]
 pub async fn take_dropped_files(
     window: Window,
     state: State<'_, Pending>,
-) -> Result<DropBatch, String> {
+    zones: Vec<[f64; 4]>,
+    courier: Option<[f64; 4]>,
+) -> Result<Vec<DropBatch>, String> {
     if window.label() != "main" {
         return Err("仅主窗口可接收文件".into());
     }
     let paths = std::mem::take(&mut *state.0.lock().map_err(|e| e.to_string())?);
-    tauri::async_runtime::spawn_blocking(move || collect(paths))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .map(|drop| route_drop(drop, &zones, courier))
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 // Some senders finish writing after mouse-up. Share one retry budget across the whole drop.
@@ -127,11 +168,7 @@ fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
     }
-    let mut batch = collect(paths);
-    let before = batch.paths.len();
-    batch.paths.retain(|p| std::fs::File::open(p).is_ok());
-    batch.skipped += before - batch.paths.len();
-    batch
+    collect(paths, true)
 }
 
 // Read only the file-list format on explicit paste. Never interpret text as a path.
@@ -193,15 +230,72 @@ fn drop_preserves_order_and_distinct_paths_without_recursing() {
     for file in [&a, &b] {
         std::fs::write(file, "sample").unwrap();
     }
-    let batch = collect(vec![
-        b.clone(),
-        sub,
-        a.clone(),
-        b.clone(),
-        root.join("missing"),
-    ]);
+    let batch = collect(
+        vec![b.clone(), sub, a.clone(), b.clone(), root.join("missing")],
+        false,
+    );
     assert_eq!(batch.skipped, 2);
     assert_eq!(batch.paths, [b.to_str().unwrap(), a.to_str().unwrap()]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn pocket_keeps_mixed_folders_as_single_references_and_vdi_stays_file_only() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let empty = root.join("空目录.png");
+    std::fs::create_dir_all(&empty).unwrap();
+    let file = root.join("报告.txt");
+    std::fs::write(&file, b"sample").unwrap();
+    let paths = vec![empty.clone(), file.clone(), root.clone(), empty.clone()];
+    let zones = [[12., 16., 84., 88.]];
+    let batch = route_drop(
+        PanelDrop {
+            paths: paths.clone(),
+            position: [12., 16.],
+        },
+        &zones,
+        None,
+    );
+    assert!(batch.pocket);
+    assert_eq!(
+        batch.paths,
+        [
+            empty.to_str().unwrap(),
+            file.to_str().unwrap(),
+            root.to_str().unwrap()
+        ]
+    );
+    assert_eq!(
+        batch.folders,
+        [empty.to_str().unwrap(), root.to_str().unwrap()]
+    );
+    assert_eq!(batch.skipped, 0);
+    let outside = route_drop(
+        PanelDrop {
+            paths,
+            position: [84., 40.],
+        },
+        &zones,
+        None,
+    );
+    assert!(!outside.pocket);
+    assert_eq!(outside.paths, [file.to_str().unwrap()]);
+    assert_eq!(outside.skipped, 2);
+    let courier = |paths| {
+        route_drop(
+            PanelDrop {
+                paths,
+                position: [50., 40.],
+            },
+            &[],
+            Some(zones[0]),
+        )
+    };
+    assert!(!courier(vec![file.clone()]).pocket);
+    let mixed = courier(vec![empty.clone(), file.clone()]);
+    assert!(mixed.pocket);
+    assert_eq!(mixed.paths.len(), 2);
+    assert_eq!(std::fs::read(file).unwrap(), b"sample");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -265,7 +359,7 @@ fn native_pocket_drop() {
                 crate::chat_drop::align(window.hwnd().unwrap());
             }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                receive(window, paths);
+                receive(window, paths, [0., 0.]);
             }
         })
         .build(context)

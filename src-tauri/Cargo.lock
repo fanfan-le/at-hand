@@ -1201,19 +1201,22 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flashfind"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "arboard",
  "calamine",
  "cc",
  "chrono",
  "dirs 5.0.1",
+ "html5ever",
  "image",
  "pdf-extract",
  "pinyin",
  "quick-xml 0.37.5",
  "regex",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

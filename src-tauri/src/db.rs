@@ -207,6 +207,15 @@ impl Database {
         })
     }
 
+    // A list refresh accepts saved URL records only. Editor previews are handled separately.
+    pub fn saved_url(&self, id: &str) -> Result<String> {
+        self.conn.query_row(
+            "SELECT value FROM quick_items WHERE id = ?1 AND kind = 'url'",
+            params![id],
+            |row| row.get(0),
+        )
+    }
+
     pub fn delete_quick_item(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM quick_items WHERE id = ?1", params![id])?;

@@ -571,6 +571,34 @@ mod tests {
         }
         obj
     }
+    // Explorer delivers UTF-16 paths through CF_HDROP. Exercise the native reader
+    // with a real empty directory, without changing the user's clipboard or cursor.
+    #[test]
+    fn explorer_folder_is_an_original_not_a_temporary_attachment() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("示例目录.png");
+        std::fs::create_dir(&folder).unwrap();
+        let mut drop_files = vec![0u8; 20];
+        drop_files[0] = 20; // DROPFILES.pFiles
+        drop_files[16] = 1; // DROPFILES.fWide
+        for unit in folder.to_str().unwrap().encode_utf16().chain([0, 0]) {
+            drop_files.extend(unit.to_le_bytes());
+        }
+        unsafe {
+            OleInitialize(None).unwrap();
+            {
+                let data: IDataObject = SHCreateDataObject(None, None, None).unwrap();
+                supply(&data, CF_HDROP.0, -1, &drop_files);
+                let store = Attachments::default();
+                let paths = read_drop(&data, &store).unwrap();
+                assert_eq!(paths, [folder.clone()]);
+                assert!(store.0.lock().unwrap().is_empty());
+            }
+            OleUninitialize();
+        }
+        assert!(folder.is_dir());
+    }
+
     #[test]
     fn chat_attachment_without_disk_path() {
         unsafe {

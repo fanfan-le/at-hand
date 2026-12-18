@@ -7,6 +7,7 @@ mod desk;
 mod chat_drop;
 mod drops;
 mod extractor;
+mod favicon;
 mod indexer;
 mod layout;
 mod models;
@@ -550,13 +551,13 @@ pub fn run() {
                     chat_drop::align(hwnd);
                 }
             }
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
                 if window.label() == "island" && paths.is_empty() {
                     let _ = window.emit("companion-mood", serde_json::json!({
                         "mood":"catch", "text":"请先另存再拖入"
                     }));
                 } else if matches!(window.label(), "main" | "island") && !paths.is_empty() {
-                    drops::receive(window, paths);
+                    drops::receive(window, paths, [position.x, position.y]);
                 }
             }
             // Screenshot windows are disposable. Closing a pin must release its image.
@@ -607,6 +608,8 @@ pub fn run() {
             layout::set_dock,
             commands::search_all,
             commands::upsert_quick_item,
+            favicon::website_icon,
+            favicon::preview_website,
             commands::delete_quick_item,
             commands::delete_records,
             commands::record_quick_use,

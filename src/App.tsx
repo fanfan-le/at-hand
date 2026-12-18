@@ -21,6 +21,8 @@ import {
   ListChecks,
   Pencil,
   CloudDownload,
+  Rocket,
+  ArrowRight,
   ChevronsRight,
   Search,
   Rewind,
@@ -30,7 +32,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
 import { classifyAppContext, prioritizeQuickItems, prioritizeUnified, type AppContext } from "./context";
-import { pocketImagePaths } from "./pocket";
+import { overPocket, pocketImagePaths, pocketZones, previewDrop, type DropBatch } from "./pocket";
+import { EntryIcon } from "./components/VdiBrowser";
 import {
   CARE_WHISPERS,
   mergePocketPaths,
@@ -53,6 +56,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { useDeskIntake } from "./useDeskIntake";
 import { useUpdates } from "./useUpdates";
+import { loadSiteIcon, setAutoSiteIcons, type WebsitePreview } from "./siteIcons";
 import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -148,10 +152,15 @@ export function App() {
   const [template,setTemplate]=useState("");
   // Native drops can arrive before React renders the previous one. Merge against the latest queue.
   const [basket, renderBasket] = useState<string[]>([]);
+  const [folders, setFolders] = useState<ReadonlySet<string>>(() => new Set());
+  const pocketImages = pocketImagePaths(basket, folders);
   const basketRef = useRef<string[]>([]);
-  const setBasket = useCallback((next: React.SetStateAction<string[]>) => {
-    basketRef.current = typeof next === "function" ? next(basketRef.current) : next;
-    renderBasket(basketRef.current);
+  // Keep folder metadata only for accepted paths, including after removal, overflow or clearing.
+  const setBasket = useCallback((next: React.SetStateAction<string[]>, incoming: string[] = []) => {
+    const paths = typeof next === "function" ? next(basketRef.current) : next;
+    basketRef.current = paths;
+    setFolders((previous) => new Set(paths.filter((path) => previous.has(path) || incoming.includes(path))));
+    renderBasket(paths);
   }, []);
   const [pocketLimit, setPocketLimitState] = useState(readPocketLimit);
   const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
@@ -176,10 +185,10 @@ export function App() {
   }, []);
   const updateOpenMode = useCallback((next: OpenMode) => setOpenMode(saveOpenMode(next)), []);
   const stash = useCallback(
-    (paths: string[]) => {
+    (paths: string[], directories: string[] = []) => {
       const { next, added, overflow } = mergePocketPaths(basketRef.current, paths, pocketLimit);
       if (added > 0) {
-        setBasket(next);
+        setBasket(next, directories);
         bumpStats({ actions: 1, pocketCatches: added });
       }
       return { added, overflow };
@@ -187,8 +196,8 @@ export function App() {
     [pocketLimit, bumpStats, setBasket],
   );
   // Reveal the pocket on the next open without sending files to a previously selected VDI tab.
-  const catchFiles = useCallback((paths: string[], skipped = 0) => {
-    const { added, overflow } = stash(paths);
+  const catchFiles = useCallback((paths: string[], skipped = 0, directories: string[] = []) => {
+    const { added, overflow } = stash(paths, directories);
     if (added) setVdiOpen(false);
     const text = overflow ? "口袋已满" : skipped ? (added ? "部分未收取" : "请先下载再拖入")
       : added ? "叼住 +" + added : "已在口袋";
@@ -275,6 +284,12 @@ export function App() {
     }, msg.length > 36 ? 6000 : 2400);
   }, []);
 
+  // A drop on the panel pet must not switch tabs or discard an existing delivery draft.
+  const stashInPanel = useCallback((paths: string[], directories: string[], skipped = 0) => {
+    const { added, overflow } = stash(paths, directories);
+    notify(overflow ? "口袋已满" : skipped ? "有项目未能收取" : added ? "已加入随手口袋" : "已在随手口袋中");
+  }, [stash, notify]);
+
   const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);
   const [focusUpdate, setFocusUpdate] = useState(false);
 
@@ -341,8 +356,10 @@ export function App() {
   useEffect(() => {
     if (!isTauriEnv()) return;
     // Same-size replacements also change the shortcuts shown by the companion.
-    void invoke("desk_pocket_snapshot", { count: basket.length, recent: basket.slice(-6).reverse() }).catch(() => {});
-  }, [basket]);
+    const recent = basket.slice(-6).reverse();
+    void invoke("desk_pocket_snapshot", { count: basket.length, recent,
+      folders: recent.filter((path) => folders.has(path)) }).catch(() => {});
+  }, [basket, folders]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -496,13 +513,17 @@ export function App() {
     const receive = async () => {
       if (disposed) return;
       try {
-        const { paths, skipped } = await api.takeDroppedFiles();
-        if (desk === "文件") {
-          const { added, overflow } = stash(paths);
-          if (overflow) notify("口袋已满，部分文件未收取");
-          else if (!added && paths.length) notify("文件已在口袋中");
-        } else addFiles(paths);
-        if (skipped) notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
+        // Wry uses WebView2 client pixels on Windows and AppKit points on macOS.
+        const scale = /Win/i.test(navigator.platform) ? window.devicePixelRatio : 1;
+        const { zones, courier } = pocketZones(scale);
+        if (desk === "文件") zones.push([0, 0, innerWidth * scale, innerHeight * scale]);
+        for (const batch of await api.takeDroppedFiles(zones, courier)) {
+          if (batch.pocket) stashInPanel(batch.paths, batch.folders, batch.skipped);
+          else {
+            addFiles(batch.paths);
+            if (batch.skipped) notify("VDI 仅接收文件，文件夹请拖到灵宠或随手口袋");
+          }
+        }
       } catch {
         notify("无法接收文件，请重新拖入");
       }
@@ -513,7 +534,7 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [addFiles, notify, desk, stash]);
+  }, [addFiles, notify, desk, stashInPanel]);
 
   // Enable the native Windows drop target only while the pocket owns the main panel.
   useEffect(() => {
@@ -533,12 +554,10 @@ export function App() {
     const receivePocket = async () => {
       if (disposed) return;
       try {
-        const { paths, skipped } = await invoke<{ paths: string[]; skipped: number }>("take_pocket_drops");
+        const { paths, skipped, folders } = await invoke<DropBatch>("take_pocket_drops");
         if (!paths.length && !skipped) return;
-        if (desk === "文件") {
-          const { added, overflow } = stash(paths);
-          notify(overflow ? "口袋已满" : skipped ? "部分文件未收取" : added ? "已加入随手口袋" : "文件已在口袋中");
-        } else catchFiles(paths, skipped);
+        if (desk === "文件") stashInPanel(paths, folders, skipped);
+        else catchFiles(paths, skipped, folders);
       } catch {
         emitMood("catch", "收取失败，请重试");
       }
@@ -549,7 +568,7 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [catchFiles, emitMood, desk, stash, notify]);
+  }, [catchFiles, emitMood, desk, stashInPanel]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Hover previews do not own focus, so blur alone cannot tell when the user has left.
   useEffect(() => {
@@ -762,7 +781,7 @@ export function App() {
   }
 
   const executePrimary = useCallback(
-    async (entry: UnifiedResult | null) => {
+    async (entry: UnifiedResult | null, action: "primary" | "copy" = "primary") => {
       try {
         if (!entry || pending) return;
         if (entry.type === "quick") {
@@ -771,12 +790,17 @@ export function App() {
               ? draft
               : entry.item.value;
           if (!text.trim()) return;
-          if(entry.item.kind==="snippet" && /\{\{[^{}\n]+\}\}/.test(text)){
-            setTemplate(text);setDesk("模板");return;
+          // Explicit copying keeps template placeholders intact instead of opening the fill-in tool.
+          if (action === "primary" && entry.item.kind === "snippet" && /\{\{[^{}\n]+\}\}/.test(text)) {
+            setTemplate(text);
+            setDesk("模板");
+            return;
           }
 
           if (entry.item.kind === "url") {
             await api.openPath(entry.item.value);
+            // Existing bookmarks fill in gradually, without contacting sites during import or search.
+            void loadSiteIcon(entry.item);
             bumpStats({ actions: 1 });
             notify(`已打开：${entry.item.title}`);
           } else {
@@ -819,7 +843,7 @@ export function App() {
       const clip = selected.item;
       setEditingQuick({
         id: "",
-        title: clip.content.split(/\r?\n/, 1)[0].slice(0, 24),
+        title: clip.kind === "url" ? "" : clip.content.split(/\r?\n/, 1)[0].slice(0, 24),
         kind: clip.kind === "code" ? "command" : clip.kind === "text" ? "snippet" : clip.kind,
         value: clip.content,
         note: "来自剪贴板",
@@ -959,8 +983,12 @@ export function App() {
     confirmId,
   ]);
 
-  const handleSaveQuick = async (item: QuickItem) => {
-    await api.upsertQuickItem(item);
+  const handleSaveQuick = async (item: QuickItem, automaticIcons: boolean, previewSite?: WebsitePreview) => {
+    const saved = await api.upsertQuickItem(item);
+    if (saved.kind === "url") {
+      setAutoSiteIcons(automaticIcons);
+      if (automaticIcons) void loadSiteIcon(saved, false, previewSite);
+    }
     notify(item.id ? "常用内容已更新" : "已存到常用");
     refreshSearch();
     refreshStats();
@@ -1003,7 +1031,7 @@ export function App() {
   }
 
   if (!active && !modal && draft === null && vdi === null)
-    return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} />;
+    return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />;
 
   const searchText = vdiOpen ? fileFilter : query;
   // Filtering local names must not trigger a global search or change the previous tab's query.
@@ -1017,13 +1045,25 @@ export function App() {
 
   return (
     <>
-      {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} />}
+      {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />}
       <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}
+          // The desktop receives paths through Tauri. Only the browser preview handles DOM files.
+          onDragOver={(e) => {
+            if (!isTauriEnv() && e.dataTransfer.types.includes("Files") && overPocket(e.clientX, e.clientY, false)) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            if (isTauriEnv() || e.defaultPrevented || !overPocket(e.clientX, e.clientY, false)) return;
+            e.preventDefault();
+            const { paths, folders } = previewDrop(e.dataTransfer);
+            if (paths.length) stashInPanel(paths, folders);
+          }}
           onPointerDownCapture={activatePreview} onWheelCapture={activatePreview}
           onKeyDownCapture={activatePreview} onInputCapture={activatePreview}>
           <header data-tauri-drag-region>
-            <div className="brand" data-tauri-drag-region title="拖动窗口">
+            <div className="brand" data-pocket-drop data-tauri-drag-region title="拖动窗口 · 拖文件或文件夹到这里暂存">
               <Greeter shape={dock.shape} />
             </div>
             <div className="searchbar glass-search">
@@ -1119,11 +1159,14 @@ export function App() {
           </header>
           {banner && !updateState.downloading && (
             <div className="update-banner" role="status">
-              <CloudDownload size={16} />
-              <strong>手边 v{banner} 可更新</strong>
-              <button onClick={openUpdates}>查看更新内容</button>
-              <button aria-label="稍后提醒" title="本次运行不再提醒此版本" onClick={() => dismiss(banner)}>
-                <X size={15} />
+              <span className="update-symbol" aria-hidden="true"><Rocket size={18} /></span>
+              <strong>发现新版本</strong>
+              <span className="update-version" title={`v${banner}`}>v{banner}</span>
+              <button className="update-details" onClick={openUpdates} aria-label="查看更新内容">
+                查看更新<span>内容</span><ArrowRight size={15} aria-hidden="true" />
+              </button>
+              <button className="update-dismiss" aria-label="稍后提醒" title="本次运行不再提醒此版本" onClick={() => dismiss(banner)}>
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -1154,7 +1197,7 @@ export function App() {
               <Send size={13} />
               VDI 投递
             </button>
-            <button className="pocket-entry" title={"灵宠随手口袋 · " + modifier + "6"}
+            <button className="pocket-entry" data-pocket-drop title={"灵宠随手口袋 · " + modifier + "6"}
               aria-label="灵宠随手口袋" onClick={() => showTool("文件")}>
               <Briefcase size={14} />
               <span><span className="pocket-prefix">随手</span>口袋</span>
@@ -1254,8 +1297,8 @@ export function App() {
               <div className="pocket-card-head">
                 <Briefcase size={13} />
                 <span>
-                  随手口袋 · 灵宠叼住 <strong>{basket.length}/{pocketLimit}</strong> 个文件
-                  {pocketImagePaths(basket).length > 0 ? `（含 ${pocketImagePaths(basket).length} 张图）` : ""}
+                  随手口袋 · 灵宠叼住 <strong>{basket.length}/{pocketLimit}</strong> 项
+                  {pocketImages.length > 0 ? `（含 ${pocketImages.length} 张图）` : ""}
                 </span>
                 <button onClick={() => void copyPart(basket.join("\n"), `全部 ${basket.length} 条路径`)}>
                   复制全部路径
@@ -1277,7 +1320,8 @@ export function App() {
                   </button>
                 )}
                 <button onClick={() => setDesk("文件")}>加工</button>
-                <button onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
+                <button disabled={folders.size > 0} title={folders.size ? "VDI 仅接收文件，请先移出口袋中的文件夹" : undefined}
+                  onClick={() => { openVdi(); addFiles(basket); }}>投 VDI</button>
                 <button onClick={() => setBasket([])}>清空</button>
               </div>
               <div className="pocket-card-list">
@@ -1285,6 +1329,7 @@ export function App() {
                   const name = path.split(/[\\/]/).pop() || path;
                   return (
                     <div className="pocket-row" key={path}>
+                      {folders.has(path) && <EntryIcon path={path} folder />}
                       <span title={path}>{name}</span>
                       <button
                         title={`复制路径：${path}`}
@@ -1322,6 +1367,7 @@ export function App() {
               clearFilter={() => setFileFilter("")}
               pendingChanged={setVdiPending}
               addFiles={addFiles}
+              stash={stashInPanel}
               clearFiles={() => setVdi([])}
               removeFile={(path) => setVdi((prev) => prev?.filter((p) => p !== path) ?? null)}
               directory={settings.vdiDropDir}
@@ -1361,6 +1407,13 @@ export function App() {
                 inputRef.current?.focus();
               }}
               execute={executePrimary}
+              copy={scope === "all" || scope === "quick" ? (entry) => {
+                // Use the clicked row's full value, regardless of selection or truncated display.
+                if (pending) return;
+                if (entry.type === "file") void copyPart(entry.item.path, "文件完整路径");
+                else if (entry.type === "quick" && entry.item.kind === "url") void copyPart(entry.item.value, "链接");
+                else void executePrimary(entry, "copy");
+              } : undefined}
               empty={
                 vdiQuery
                   ? "将本地文件复制到授权导入目录"
@@ -1681,6 +1734,12 @@ export function App() {
         )}
         {popup && <RecordMenu target={popup} cancel={()=>setPopup(undefined)} finish={action=>{
           const {entry}=popup;
+          if (action === "icon" && entry.type === "quick") {
+            setPopup(undefined);
+            void loadSiteIcon(entry.item, true).then((ok) =>
+              notify(ok ? "网站图标已更新" : "未获取到本站图标，已保留原图标"));
+            return;
+          }
           if(entry.type==="file"){
             if (action === "basket") {
               const { added, overflow } = stash([entry.item.path]);
@@ -1695,7 +1754,7 @@ export function App() {
           } else {notify("已删除记录");void refreshSearch();void refreshStats();}
           setPopup(undefined);setSelectedIdx(0);closeDetail();
         }}/>}
-        {desk && <Workbench intake={intake} stash={stash} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
+        {desk && <Workbench intake={intake} stash={stash} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} folders={folders} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
           restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
           send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}

@@ -15,6 +15,8 @@ import {
   NotebookPen,
   type LucideIcon,
 } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { cachedIcon, siteOrigin, subscribeIcons } from "../siteIcons";
 import type { UnifiedResult } from "../types";
 import { isMac, primaryLabel, relativeTime } from "../launcher";
 
@@ -65,6 +67,8 @@ interface Props {
   /** Right-click should act on this row, even when a different result is selected. */
   context: (entry:UnifiedResult, index:number, x:number, y:number)=>void;
   execute: (entry: UnifiedResult) => void;
+  /** Recent and saved results expose a direct copy action alongside opening a URL or file. */
+  copy?: (entry: UnifiedResult) => void;
   empty: string;
   reset: () => void;
   resetLabel: string;
@@ -82,11 +86,21 @@ function Glyph({ kind, icon: Icon }: { kind: string; icon: LucideIcon }) {
   );
 }
 
+// Read only cached data during search, including for imported records and keyboard navigation.
+function WebsiteGlyph({ value }: { /** Saved URL, never the display title or clipboard text. */ value: string }) {
+  const origin = siteOrigin(value);
+  const png = useSyncExternalStore(subscribeIcons, () => cachedIcon(origin));
+  return png ? (
+    <span className="type-icon url site-icon"><img src={png} alt="" draggable={false} /></span>
+  ) : <Glyph kind="url" icon={Globe} />;
+}
+
 export function ResultList({
   entries,
   index,
   select,
   execute,
+  copy,
   context,
   empty,
   reset,
@@ -121,6 +135,8 @@ export function ResultList({
         const { icon, label, title, sub, kind, pinned } = describe(entry, searching);
         const hotkey = i < 9 ? (isMac ? "⌥" : "Alt+") + (i + 1) : "";
         const open = entry.type === "file" || (entry.type === "quick" && entry.item.kind === "url");
+        const primary = primaryLabel(entry);
+        const copyLabel = entry.type === "file" ? "复制文件路径" : open ? "复制链接" : primary;
         return (
           <div
             key={entry.type + entry.item.id}
@@ -137,7 +153,9 @@ export function ResultList({
             onClick={() => select(i)}
             onDoubleClick={() => execute(entry)}
           >
-            <Glyph kind={kind} icon={icon} />
+            {entry.type === "quick" && entry.item.kind === "url"
+              ? <WebsiteGlyph value={entry.item.value} />
+              : <Glyph kind={kind} icon={icon} />}
             <div className="row-copy min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <strong className="truncate">{title.slice(0, 210)}</strong>
@@ -153,18 +171,23 @@ export function ResultList({
               <div className="truncate subtitle">{sub.slice(0, 210)}</div>
             </div>
             <span className="kind-label">{label}</span>
-            <span
-              className="row-action"
-              aria-hidden="true"
-              title={[primaryLabel(entry), hotkey].filter(Boolean).join(" · ")}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (e.detail <= 1) execute(entry);
-              }}
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              <small>{hotkey}</small>
-              {open ? <ArrowUpRight size={15} /> : <Copy size={14} />}
+            <span className="row-actions" onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}>
+              {open || !copy ? (
+                <button type="button" className="row-action" aria-label={primary}
+                  title={[primary, hotkey].filter(Boolean).join(" · ")}
+                  onClick={(e) => { if (e.detail <= 1) execute(entry); }}>
+                  {hotkey && <small>{hotkey}</small>}
+                  {open ? <ArrowUpRight size={15} /> : <Copy size={14} />}
+                </button>
+              ) : hotkey && <small aria-hidden="true">{hotkey}</small>}
+              {copy && (
+                <button type="button" className="row-action" aria-label={copyLabel}
+                  title={open || !hotkey ? copyLabel : copyLabel + " · " + hotkey}
+                  onClick={(e) => { if (e.detail <= 1) copy(entry); }}>
+                  <Copy size={14} />
+                </button>
+              )}
             </span>
           </div>
         );

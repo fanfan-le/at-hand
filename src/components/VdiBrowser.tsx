@@ -11,6 +11,7 @@ import {
   History,
   Plus,
 } from "lucide-react";
+import { overPocket } from "../pocket";
 import { api } from "../api";
 
 export const basename = (path: string) => path.split(/[\\/]/).pop() || path;
@@ -101,6 +102,8 @@ interface Props {
   target: RefObject<HTMLElement | null>;
   /** Stage paths without copying. */
   add: (paths: string[]) => void;
+  /** Preserve folder identity even for names like photos.png. */
+  stash: (paths: string[], folders: string[]) => void;
   /** Highlight the target during a valid drag. */
   highlight: (over: boolean) => void;
   /** Use the system multi-file dialog. */
@@ -115,6 +118,7 @@ export function VdiBrowser({
   clearFilter,
   target,
   add,
+  stash,
   highlight,
   pickFiles,
   report,
@@ -128,10 +132,10 @@ export function VdiBrowser({
   useEffect(() => setSelected([]), [filter]);
   const queued = new Set(files);
   const chosen = selected.filter((item) => !queued.has(item));
-  const grip = useRef<{ id: number; x: number; y: number; paths: string[]; moved: boolean } | null>(
+  const grip = useRef<{ id: number; x: number; y: number; paths: string[]; folder: boolean; moved: boolean } | null>(
     null,
   );
-  const [drag, setDrag] = useState<{ x: number; y: number; count: number }>();
+  const [drag, setDrag] = useState<{ x: number; y: number; count: number; folder: boolean; pocket: boolean }>();
   const pane = useRef<HTMLElement>(null);
 
   // Never carry an invisible selection into another source directory.
@@ -177,17 +181,43 @@ export function VdiBrowser({
     if (!current.moved && Math.hypot(e.clientX - current.x, e.clientY - current.y) < 5) return;
     current.moved = true;
     const box = pane.current.getBoundingClientRect();
-    setDrag({ x: e.clientX - box.left, y: e.clientY - box.top, count: current.paths.length });
-    highlight(over(e));
+    setDrag({ x: e.clientX - box.left, y: e.clientY - box.top, count: current.paths.length,
+      folder: current.folder, pocket: overPocket(e.clientX, e.clientY, current.folder) });
+    highlight(!current.folder && over(e));
   }
   // Preserve a regular click until a drag passes the movement threshold.
   function finish(e: PointerEvent) {
     const current = grip.current;
     if (!current || e.pointerId !== current.id) return;
-    if (current.moved && over(e)) stage(current.paths);
+    if (current.moved) {
+      if (overPocket(e.clientX, e.clientY, current.folder)) stash(current.paths, current.folder ? current.paths : []);
+      else if (over(e)) {
+        if (current.folder) report("文件夹请拖到顶部灵宠或随手口袋，VDI 仅支持文件");
+        else stage(current.paths);
+      }
+    }
     end();
   }
   const suppressClick = useRef(false);
+
+  // A chosen root and each nested row share the same threshold and drop destinations.
+  function dragHandlers(paths: string[], folder: boolean) {
+    return {
+      onPointerDown(e: PointerEvent<HTMLButtonElement>) {
+        if (e.button !== 0 || !e.isPrimary) return;
+        suppressClick.current = false;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        grip.current = { id: e.pointerId, x: e.clientX, y: e.clientY, paths, folder, moved: false };
+      },
+      onPointerMove: move,
+      onPointerUp(e: PointerEvent<HTMLButtonElement>) {
+        suppressClick.current = !!grip.current?.moved;
+        finish(e);
+      },
+      onLostPointerCapture: end,
+      onPointerCancel: end,
+    };
+  }
   return (
     <section ref={pane} aria-label="本机文件" className="vdi-source">
       <div className="vdi-heading">
@@ -208,7 +238,9 @@ export function VdiBrowser({
             <ArrowUp size={15} />
           </button>
         )}
-        <button title={path || "选择本机文件夹"} onClick={choose} aria-label="选择本机文件夹">
+        <button title={path || "选择本机文件夹"} aria-label="选择本机文件夹"
+          {...(path ? dragHandlers([path], true) : {})}
+          onClick={(e) => { if (!path || !e.detail || !suppressClick.current) void choose(); }}>
           <FolderOpen size={16} />
           <span className="truncate">{path ? basename(path) : "最近文件"}</span>
           <small>{path ? "更换" : "选文件夹"}</small>
@@ -227,19 +259,7 @@ export function VdiBrowser({
               disabled={added}
               aria-pressed={row.folder ? undefined : active}
               title={row.path}
-              onPointerDown={(e) => {
-                if (row.folder || e.button !== 0 || !e.isPrimary) return;
-                suppressClick.current = false;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                grip.current = { id: e.pointerId, x: e.clientX, y: e.clientY, paths, moved: false };
-              }}
-              onPointerMove={move}
-              onPointerUp={(e) => {
-                suppressClick.current = !!grip.current?.moved;
-                finish(e);
-              }}
-              onLostPointerCapture={end}
-              onPointerCancel={end}
+              {...dragHandlers(paths, row.folder)}
               onClick={(e) => {
                 if (e.detail && suppressClick.current) return;
                 if (row.folder) navigate([...stack, row.path]);
@@ -270,8 +290,8 @@ export function VdiBrowser({
         </button>
       )}
       {drag && (
-        <div className="vdi-ghost" style={{ left: drag.x, top: drag.y }}>
-          {drag.count} 个文件
+        <div className="vdi-ghost" data-pocket={drag.pocket} style={{ left: drag.x, top: drag.y }}>
+          {drag.pocket ? "松开加入口袋" : drag.folder ? "拖到灵宠或随手口袋" : drag.count + " 个文件"}
         </div>
       )}
     </section>

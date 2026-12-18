@@ -1,12 +1,14 @@
-import React, { useState } from "react";
-import { X, Pin } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Globe, X, Pin } from "lucide-react";
+import { autoSiteIcons, cachedIcon, previewWebsite, siteOrigin, websiteAddress, type WebsitePreview } from "../siteIcons";
 import type { QuickItem, QuickKind } from "../types";
 
 interface Props {
   initial?: QuickItem | null;
   defaultKind: QuickKind;
   onClose: () => void;
-  onSave: (item: QuickItem) => Promise<void>;
+  /** Apply the icon preference only after the bookmark has been saved successfully. */
+  onSave: (item: QuickItem, automaticIcons: boolean, preview?: WebsitePreview) => Promise<void>;
 }
 
 const KIND_OPTIONS: { value: QuickKind; label: string; placeholder: string }[] = [
@@ -18,38 +20,81 @@ const KIND_OPTIONS: { value: QuickKind; label: string; placeholder: string }[] =
 ];
 
 export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose, onSave }) => {
-  const [title, setTitle] = useState(initial?.title ?? "");
+  const [title, setTitle] = useState<string | undefined>(initial?.title || undefined);
   const [kind, setKind] = useState<QuickKind>(initial?.kind ?? defaultKind);
   const [value, setValue] = useState(initial?.value ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
   const [tagsText, setTagsText] = useState(initial?.tags.join(", ") ?? "");
+  const [automaticIcons, setAutomaticIcons] = useState(autoSiteIcons);
   const [pinned, setPinned] = useState(initial?.pinned ?? false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const currentKindMeta = KIND_OPTIONS.find((k) => k.value === kind) ?? KIND_OPTIONS[0];
 
+  const website = kind === "url";
+  const address = website ? websiteAddress(value) : "";
+  const origin = siteOrigin(address);
+  const host = origin ? new URL(origin).host : "";
+  const lookup = automaticIcons && !!origin && (!initial?.id || initial.kind !== "url"
+    || siteOrigin(initial.value) !== origin || !title?.trim());
+  const [preview, setPreview] = useState<{ origin: string; title?: string; png?: string }>();
+  const current = lookup && preview?.origin === origin ? preview : undefined;
+  const icon = current?.png || cachedIcon(origin);
+  const request = useRef<WebsitePreview>();
+  const form = useRef<HTMLFormElement>(null);
+
+  // Pasting then immediately saving must share the same lookup as the debounced preview.
+  function getPreview(site: string) {
+    if (request.current?.origin !== site) request.current = previewWebsite(site);
+    return request.current;
+  }
+
+  // A late response from a previous address must never replace the current site's name or icon.
+  useEffect(() => {
+    if (!lookup) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const result = getPreview(origin);
+      void result.title.then((name) => {
+        if (!cancelled) setPreview({ origin, title: name });
+      });
+      void Promise.all([result.title, result.icon]).then(([name, png]) => {
+        if (!cancelled) setPreview({ origin, title: name, png });
+      });
+    }, 450);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [origin, lookup]);
+
+  // Keep user-entered names authoritative. If offline, the site host is a usable title.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !value.trim()) return;
+    if (saving || !value.trim() || (!website && !title?.trim())) return;
+    if (website && !address) {
+      form.current?.scrollTo(0, 0);
+      return setError("请输入有效的 HTTP 或 HTTPS 网址");
+    }
     setSaving(true);
     try {
+      const site = lookup ? getPreview(origin) : undefined;
+      const name = title?.trim() || (await site?.title) || host;
+      if (!form.current) return;
       const tags = tagsText
         .split(/[,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean);
       await onSave({
         id: initial?.id ?? "",
-        title: title.trim(),
+        title: name,
         kind,
-        value: value.trim(),
+        value: website ? address : value.trim(),
         note: note.trim(),
         tags,
         role: initial?.role ?? "all",
         pinned,
         useCount: initial?.useCount ?? 0,
         updatedAt: initial?.updatedAt ?? 0,
-      });
+      }, automaticIcons, site);
       onClose();
     } catch (err) {
       setError("保存失败 · " + String(err));
@@ -79,13 +124,15 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+        <form ref={form} data-website={website} onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+          {website && error && <p role="alert" className="text-red-700">{error}</p>}
           <div className="grid gap-3">
-            <div>
-              <label className="block text-slate-600 mb-1">类型</label>
-              <select
+            <div className="site-field">
+              <label htmlFor="quick-kind" className="block text-slate-600 mb-1">类型</label>
+              <select id="quick-kind"
+                disabled={saving}
                 value={kind}
-                onChange={(e) => setKind(e.target.value as QuickKind)}
+                onChange={(e) => { setError(""); setKind(e.target.value as QuickKind); }}
                 className="w-full rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
               >
                 {KIND_OPTIONS.map((opt) => (
@@ -97,34 +144,65 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
             </div>
           </div>
 
-          <div>
-            <label className="block text-slate-600 mb-1">名称</label>
+          {website && (
+            <div className="site-field">
+              <label htmlFor="quick-address" className="block text-slate-600 mb-1">网址</label>
+              <div className="flex items-center gap-2 rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 focus-within:border-blue-500">
+                {icon ? <img src={icon} alt="" className="w-5 h-5 rounded shrink-0" />
+                  : <Globe size={19} className="text-slate-500 shrink-0" />}
+                <input id="quick-address" required autoFocus inputMode="url" autoComplete="off"
+                  disabled={saving} value={value} placeholder={currentKindMeta.placeholder}
+                  onChange={(e) => { setError(""); setValue(e.target.value); }}
+                  className="min-w-0 flex-1 bg-transparent text-slate-950 focus:outline-none" />
+              </div>
+            </div>
+          )}
+
+          <div className="site-field">
+            <label htmlFor="quick-title" className="block text-slate-600 mb-1">名称</label>
             <input
+              id="quick-title"
               type="text"
-              required
-              autoFocus
-              value={title}
+              required={!website}
+              disabled={saving}
+              autoFocus={!website}
+              value={title ?? current?.title ?? ""}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如 会议地址、开票信息、报价回复"
+              placeholder={website ? current?.title || host || "输入网址后自动识别" : "例如 会议地址、开票信息、报价回复"}
               className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
             />
+            {website && origin && !title?.trim() && (
+              <span className="site-status" role="status">
+                {lookup && current?.title === undefined ? "识别中…" : current?.title ? "已识别" : "使用地址"}
+              </span>
+            )}
           </div>
 
-          <div>
-            <label className="block text-slate-600 mb-1">
-              {kind === "invoice"
-                ? "开票资料（每行用「字段：内容」可单独复制）"
-                : "内容（回车复制或打开）"}
+          {website && (
+            <label className="flex items-center gap-2 text-slate-600">
+              <input type="checkbox" checked={automaticIcons} disabled={saving}
+                onChange={(e) => setAutomaticIcons(e.target.checked)} />
+              自动从网站首页识别标题和图标（适用于所有网址）
             </label>
-            <textarea
-              required
-              rows={3}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={currentKindMeta.placeholder}
-              className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 font-mono text-slate-950 focus:outline-none focus:border-blue-500 resize-none"
-            />
-          </div>
+          )}
+
+          {!website && (
+            <div>
+              <label className="block text-slate-600 mb-1">
+                {kind === "invoice"
+                  ? "开票资料（每行用「字段：内容」可单独复制）"
+                  : "内容（回车复制或打开）"}
+              </label>
+              <textarea
+                required
+                rows={3}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={currentKindMeta.placeholder}
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 font-mono text-slate-950 focus:outline-none focus:border-blue-500 resize-none"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -149,7 +227,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
             </div>
           </div>
 
-          {error && (
+          {!website && error && (
             <p role="alert" className="text-rose-700">
               {error}
             </p>
@@ -177,7 +255,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
               </button>
               <button
                 type="submit"
-                disabled={saving || !title.trim() || !value.trim()}
+                disabled={saving || (!website && !title?.trim()) || !value.trim()}
                 className="px-4 py-1.5 rounded-lg primary-glass disabled:opacity-50"
               >
                 {saving ? "保存中..." : "保存"}

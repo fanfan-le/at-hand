@@ -7,6 +7,8 @@ type Props = {
   count: number;
   /** Most recently added paths, newest first. */
   recent: string[];
+  /** Directory paths from the native drop or preview, independent of their suffix. */
+  folders?: ReadonlySet<string>;
   /** Keep the badge on the inward side of the companion. */
   reverse?: boolean;
   /** Remeasure after the native resize updates the pet's vertical offset. */
@@ -20,8 +22,9 @@ type Props = {
 };
 
 // Use the extension for recognition at a glance. A file is never read or opened on hover.
-function describe(path: string) {
+function describe(path: string, folder = false) {
   const name = path.split(/[\\/]/).pop() || path;
+  if (folder) return { name, suffix: "目录", tone: "gold", Icon: FolderOpen };
   const suffix = name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase() || "FILE";
   const image = /^(PNG|JPG|JPEG|WEBP|GIF|BMP|HEIC|SVG)$/.test(suffix);
   const tone = image ? "image" : /^(PDF|PPTX?)$/.test(suffix) ? "red"
@@ -30,7 +33,7 @@ function describe(path: string) {
 }
 
 // The badge and orbit are siblings of the pet so file clicks never trigger its drag or launcher.
-export function PocketOrbit({ count, recent, reverse, offsetY, expand, open, copy }: Props) {
+export function PocketOrbit({ count, recent, folders, reverse, offsetY, expand, open, copy }: Props) {
   const [visible, setVisible] = useState(false);
   const [selected, select] = useState("");
   const [status, report] = useState("");
@@ -108,7 +111,7 @@ export function PocketOrbit({ count, recent, reverse, offsetY, expand, open, cop
         if (visible) leave.current = window.setTimeout(() => setVisible(false), 240);
       }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setVisible(false); }}>
-      <button className="orbit-count" aria-label={'随手口袋，' + count + ' 个文件'}
+      <button className="orbit-count" aria-label={'随手口袋，' + count + ' 项'}
         aria-expanded={visible} onClick={() => visible ? open() : reveal()}>
         <Paperclip size={12}/>{count}
       </button>
@@ -120,7 +123,7 @@ export function PocketOrbit({ count, recent, reverse, offsetY, expand, open, cop
               <FolderOpen size={20}/>全部 {count}
             </button>
             {items.map((path, i) => {
-              const { name, suffix, tone, Icon } = describe(path);
+              const { name, suffix, tone, Icon } = describe(path, folders?.has(path));
               const angle = Math.PI * 2 * i / items.length - Math.PI / 2;
               const inspect = () => { select(path); report(""); };
               return (
@@ -136,7 +139,7 @@ export function PocketOrbit({ count, recent, reverse, offsetY, expand, open, cop
           </div>
           <div className="orbit-caption" role="status">
             {status === "已复制路径" && <Check size={14}/>}
-            <span>{status || (selected ? describe(selected).name : "点击文件复制路径")}</span>
+            <span>{status || (selected ? describe(selected).name : "点击复制路径")}</span>
           </div>
         </div>
       )}

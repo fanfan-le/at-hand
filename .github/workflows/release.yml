@@ -51,10 +51,10 @@ jobs:
           BODY=$(cat <<EOF
           ## 手边 At Hand ${TAG} 更新说明
 
-          - **文件圆环**　悬停灵宠的黄色数量角标，查看最近加入的 6 个文件。点文件复制路径，点圆心查看全部，移开自动收起。
-          - **随手口袋**　主面板新增常驻入口，空口袋也能打开。右键灵宠或在面板内按 Ctrl / ⌘ + 6，均可直接进入。
-          - **粘贴文件**　复制本地文件后，在口袋中按 Ctrl / ⌘ + V 或点击「粘贴文件」即可加入，保留原件。
-          - **Windows 拖放修复**　修复拖到灵宠上出现禁止符号、松手无响应的问题。聊天工具若未提供可读文件，请先下载或另存。macOS 需要本地文件路径。
+          - **文件夹暂存**　将系统文件夹拖到桌边灵宠，或从 VDI 本机列表拖到顶部灵宠、随手口袋或右侧送货灵宠。每个目录只占一项，可复制路径和定位，不会自动投递。
+          - **常用网址**　粘贴链接即可从网站首页识别名称和图标，名称可修改。识别时不发送链接里的路径和参数，可在网址编辑页关闭。
+          - **一键复制**　最近和常用列表新增常驻复制按钮，可复制完整网址、路径或内容，修复悬停时图标消失的问题。
+          - **更新提醒**　版本号和查看更新按钮更醒目，紧凑窗口也保留四周间距。
 
           Windows 用户可在官网核对 EXE 的 SHA-256。${MAC_NOTE}
 
@@ -122,6 +122,10 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          # Both Mac jobs run on Intel. Separate the cross-compiled ARM dependencies
+          # while keeping the existing Windows and native Intel caches warm.
+          key: ${{ matrix.target || '' }}
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: npm ci
@@ -196,6 +200,9 @@ jobs:
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Build and upload Tauri release assets
+        id: bundle
+        # A failed first attempt must pass the guarded retry below before publication.
+        continue-on-error: true
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -206,6 +213,27 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tauriScript: node scripts/tauri.mjs
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ needs.create-release.outputs.tag_name }}
+          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
+          assetNamePattern: "At-Hand_[version]_[arch][setup][ext]"
+          includeUpdaterJson: true
+          args: ${{ matrix.args }}
+
+      # tauri-action lists remote assets before its upload retry loop. The artifactPaths
+      # output is set only after compilation and bundling finish. Never retry a failed build.
+      - name: Stop if bundling did not finish
+        if: steps.bundle.outcome == 'failure' && !steps.bundle.outputs.artifactPaths
+        run: exit 1
+
+      - name: Retry uploading existing bundles on the same runner
+        if: steps.bundle.outcome == 'failure' && steps.bundle.outputs.artifactPaths != ''
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE_PATHS: ${{ steps.bundle.outputs.artifactPaths }}
+        with:
+          tauriScript: node scripts/verify-retry-assets.mjs
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: ${{ needs.create-release.outputs.tag_name }}
           # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。

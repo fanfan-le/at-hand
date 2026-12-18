@@ -29,8 +29,43 @@ export function imageMime(path: string): string {
   }
 }
 
-export function pocketImagePaths(paths: string[]): string[] {
-  return paths.filter(isImagePath);
+export function pocketImagePaths(paths: string[], folders?: ReadonlySet<string>): string[] {
+  return paths.filter((path) => !folders?.has(path) && isImagePath(path));
+}
+
+// Use the actual rendered controls: the header pet disappears in very narrow windows.
+export function pocketZones(scale = 1) {
+  const bounds = (target: Element) => {
+    const { left, top, right, bottom } = target.getBoundingClientRect();
+    return [left * scale, top * scale, right * scale, bottom * scale];
+  };
+  const courier = document.querySelector(".vdi-empty .greeter");
+  return {
+    zones: Array.from(document.querySelectorAll("[data-pocket-drop]"), bounds),
+    courier: courier ? bounds(courier) : null,
+  };
+}
+
+// Internal pointer drags are captured by the source row, so event.target cannot identify a drop.
+export function overPocket(x: number, y: number, folder: boolean) {
+  const { zones, courier } = pocketZones();
+  if (folder && courier) zones.push(courier);
+  return zones.some(([l, t, r, b]) => x >= l && x < r && y >= t && y < b);
+}
+
+// Browser previews only know the names. Do not traverse dropped folders or infer them by extension.
+export function previewDrop(data: DataTransfer) {
+  const paths = Array.from(data.files, (file) => file.name);
+  const folders = Array.from(data.items || [], (item) => item.webkitGetAsEntry?.())
+    .filter((entry) => entry?.isDirectory).map((entry) => entry!.name);
+  return { paths, folders };
+}
+
+export interface DropBatch {
+  paths: string[];
+  folders: string[];
+  skipped: number;
+  pocket: boolean;
 }
 
 export function datedPocketName(prefix: string, ext: string, date = new Date()): string {

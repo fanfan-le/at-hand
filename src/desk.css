@@ -300,6 +300,14 @@
   background: var(--wash);
   flex-shrink: 0;
 }
+/* The source row holds pointer capture, so the two destinations cannot use :hover. */
+.launcher:has(.vdi-ghost) [data-pocket-drop] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 1px;
+  border-radius: 9px;
+}
+.launcher:has(.vdi-ghost) .brand { outline-color: var(--glow); }
+.launcher:has(.vdi-ghost[data-pocket="true"]) [data-pocket-drop] { outline-style: solid; }
 .pocket-entry b {
   min-width: 17px;
   color: white;

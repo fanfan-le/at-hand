@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Trash2, FolderPlus } from "lucide-react";
+import { RefreshCw, Trash2, FolderPlus } from "lucide-react";
 import { api } from "../api";
+import { siteOrigin } from "../siteIcons";
 import type { UnifiedResult } from "../types";
 import { describe } from "./ResultList";
 
@@ -10,8 +11,8 @@ interface Props {
   target: Target;
   /** Close without changing any record. */
   cancel: () => void;
-  /** File operations are local list changes only. */
-  finish: (action: "hide" | "basket" | "delete") => void;
+  /** Refresh applies only to saved sites, file actions never touch the original file. */
+  finish: (action: "hide" | "basket" | "delete" | "icon") => void;
 }
 
 // A second explicit click is required for persistent deletion. Files never enter database deletion.
@@ -22,6 +23,7 @@ export function RecordMenu({ target: { entry, x, y }, cancel, finish }: Props) {
   const { title, pinned } = describe(entry, false);
   const rect = document.querySelector(".frame")!.getBoundingClientRect();
   const file = entry.type === "file";
+  const website = entry.type === "quick" && entry.item.kind === "url" && !!siteOrigin(entry.item.value);
   const label = file ? "从最近移除" : entry.type === "clipboard" ? "删除剪贴板记录" : "删除常用内容";
   async function remove() {
     if (busy) return;
@@ -66,12 +68,18 @@ export function RecordMenu({ target: { entry, x, y }, cancel, finish }: Props) {
             加入随手口袋
           </button>
         )}
+        {website && !ask && (
+          <button autoFocus onClick={() => finish("icon")}>
+            <RefreshCw size={16} />
+            刷新网站图标
+          </button>
+        )}
         {ask && <p>{pinned ? "这条记录已置顶，" : ""}删除后无法恢复。</p>}
         {error && <p role="alert">{error}</p>}
         <button
           className="danger"
           disabled={busy}
-          autoFocus={!file}
+          autoFocus={!file && !website}
           onClick={(e) => {
             if (e.detail <= 1) void remove();
           }}

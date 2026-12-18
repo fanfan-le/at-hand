@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import type { DropBatch } from "./pocket";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
   ClipboardEntry,
@@ -162,10 +163,10 @@ export const api = {
   },
   // A clipboard file list is read only when the user asks to paste into the pocket.
   pastePocketFiles() {
-    return invoke<{ paths: string[]; skipped: number }>("paste_pocket_files");
+    return invoke<DropBatch>("paste_pocket_files");
   },
-  takeDroppedFiles() {
-    return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
+  takeDroppedFiles(zones: number[][], courier: number[] | null) {
+    return invoke<DropBatch[]>("take_dropped_files", { zones, courier });
   },
   captureRegion(quick: boolean, clearPanel: boolean) {
     return invoke<void>("capture_region", { quick, clearPanel });
@@ -203,6 +204,19 @@ export const api = {
       kind: kind === "all" ? null : kind,
       extensions,
     });
+  },
+
+  // Preview only the site origin. The title arrives before the image, including on slow intranets.
+  async previewWebsite(origin: string, onTitle: (title: string) => void) {
+    if (!isTauriEnv()) return new ArrayBuffer(0);
+    const title = new Channel<string>();
+    title.onmessage = onTitle;
+    return invoke<ArrayBuffer>("preview_website", { origin, title });
+  },
+
+  // Fetch by database ID. No saved path, query string or credentials leave the native store.
+  websiteIcon(id: string, origin: string) {
+    return invoke<ArrayBuffer>("website_icon", { id, origin });
   },
 
   async upsertQuickItem(item: QuickItem): Promise<QuickItem> {

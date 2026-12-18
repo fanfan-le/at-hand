@@ -50,8 +50,8 @@ const telemetry = [
 const commitments = [
   {
     icon: LockKeyhole,
-    title: "100% 本地闭环，零遥测",
-    text: "文件索引、OCR 识字、图片拼接、剪贴板历史与前台场景识别全部在本机运行，绝不上传任何文档与屏幕画面。",
+    title: "本地处理，零遥测",
+    text: "文件索引、OCR 识字、图片拼接、剪贴板历史与前台场景识别全部在本机运行。录入网址时可从该站首页识别名称和图标，自动识别可关闭。",
   },
   {
     icon: ShieldCheck,
@@ -294,7 +294,7 @@ export default function App() {
               <Github size={16} /> <span>GitHub</span>
             </a>
             <a href="#downloads" className="nav-cta">
-              下载 {manifest?.ready ? manifest.version : "v0.2.4"} <ArrowDown size={14} />
+              下载 {manifest?.ready ? manifest.version : "v0.2.5"} <ArrowDown size={14} />
             </a>
           </nav>
         </div>
@@ -306,8 +306,8 @@ export default function App() {
             <a href="#downloads" className="hero-pill">
               <span className="pulse-dot" />
               <span>
-                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.4 已发布"} · 文件圆环 ·
-                口袋粘贴 · Windows 拖放修复
+                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.5 已发布"} · 文件夹暂存 ·
+                网址自动识别 · 一键复制
               </span>
               <ArrowUpRight size={13} />
             </a>
@@ -325,7 +325,7 @@ export default function App() {
           <p className="hero-sub">
             把文件拖给灵宠静默叼住、一键复制路径或拼图；按当前软件自动切换速查；
             <br className="desktop-br" />
-            截图顺手吸色、两张钉图卷帘/像素 Diff、30 秒纯内存报错回看——Rust 原生驱动，数据永不出本机。
+            截图顺手吸色、两张钉图卷帘/像素 Diff、30 秒纯内存报错回看——Rust 原生驱动，文件与截图在本机处理。
           </p>
 
           <div className="hero-actions">
