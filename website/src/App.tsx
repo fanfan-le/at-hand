@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { Demo } from "./Demo";
 import { Ambient } from "./Ambient";
-import { Greeter, companions, dockShapes, stoneFriends } from "../../assets/Greeter";
+import { Greeter, animeFriends, dockShapes, pixelFriends, stoneFriends, techFriends } from "../../assets/Greeter";
 
 type SiteTheme = "light" | "dark";
 const THEME_STORAGE_KEY = "at-hand-site-theme";
@@ -56,7 +56,7 @@ const telemetry = [
   ["~7.5 MB", "Rust 原生安装包"],
   ["0 B", "云端文件上传与遥测"],
   ["≤ 18 MiB", "30 秒纯内存回看上限"],
-  ["19 位", "可换色石犀与机械伙伴"],
+  ["19 位", "石犀 / 科技 / 动漫 / 像素伙伴"],
 ] as const;
 
 const commitments = [
@@ -402,7 +402,17 @@ export default function App() {
 
   const selectedBuddy = dockShapes[shape];
   const stoneKeys = Object.keys(stoneFriends) as (keyof typeof stoneFriends)[];
-  const mechKeys = Object.keys(companions) as (keyof typeof companions)[];
+  const techKeys = Object.keys(techFriends) as (keyof typeof techFriends)[];
+  const animeKeys = Object.keys(animeFriends) as (keyof typeof animeFriends)[];
+  const pixelKeys = Object.keys(pixelFriends) as (keyof typeof pixelFriends)[];
+  const seriesLabel =
+    shape in stoneFriends
+      ? "石犀系列 · 4 位"
+      : shape in techFriends
+        ? "科技伙伴 · 5 位"
+        : shape in animeFriends
+          ? "动漫国风伙伴 · 5 位"
+          : "复古像素伙伴 · 5 位";
 
   return (
     <div
@@ -482,8 +492,8 @@ export default function App() {
           </div>
 
           <div className="hero-buddy-bar" aria-label="快捷切换演示伙伴光效">
-            <span>点选伙伴即时切换全站光效：</span>
-            {(["peek", "nap", "dash", "wish", "dino", "jelly", "bot"] as const).map((key) => (
+            <span>点选伙伴即时切换全站主题：</span>
+            {(["peek", "ball", "pill", "fox", "whale", "frog", "jelly"] as const).map((key) => (
               <button
                 key={key}
                 aria-pressed={shape === key}
@@ -615,7 +625,7 @@ export default function App() {
             <span className="section-tag">19 COMPANIONS · GLOBAL THEME ENGINE</span>
             <h2>选一位伙伴，整套界面随之变色</h2>
             <p>
-              4 位石犀 + 15 位机械伙伴共用同一套高精度精灵图集与主题引擎。拖入文件时，送货无人机会即时飞来接应。
+              4 位石犀 + 5 位科技伙伴 + 5 位动漫国风 + 5 位复古像素，共用同一套高精度图集与主题引擎。拖入文件时，送货无人机会即时飞来接应。
             </p>
 
             <div className="holo-stage">
@@ -629,7 +639,7 @@ export default function App() {
               <div className="holo-meta">
                 <span className="holo-series">
                   <i style={{ background: selectedBuddy.light }} />
-                  {shape in stoneFriends ? "石犀系列 · 01–04" : "机械伙伴 · 05–19"}
+                  {seriesLabel}
                 </span>
                 <h3>{selectedBuddy.name}</h3>
                 <p>「{selectedBuddy.note}」</p>
@@ -659,9 +669,43 @@ export default function App() {
             </div>
 
             <div className="buddy-group">
-              <span className="buddy-label">机械伙伴十五款</span>
-              <div className="buddy-grid five" role="group" aria-label="机械伙伴">
-                {mechKeys.map((key) => (
+              <span className="buddy-label">科技伙伴 · 五款</span>
+              <div className="buddy-grid five" role="group" aria-label="科技伙伴">
+                {techKeys.map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={shape === key}
+                    data-companion={key}
+                    onClick={() => choose(key)}
+                  >
+                    <Greeter shape={key} />
+                    <span>{dockShapes[key].name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="buddy-group">
+              <span className="buddy-label">动漫国风 · 五款</span>
+              <div className="buddy-grid five" role="group" aria-label="动漫国风伙伴">
+                {animeKeys.map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={shape === key}
+                    data-companion={key}
+                    onClick={() => choose(key)}
+                  >
+                    <Greeter shape={key} />
+                    <span>{dockShapes[key].name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="buddy-group">
+              <span className="buddy-label">复古像素 · 五款</span>
+              <div className="buddy-grid five" role="group" aria-label="复古像素伙伴">
+                {pixelKeys.map((key) => (
                   <button
                     key={key}
                     aria-pressed={shape === key}

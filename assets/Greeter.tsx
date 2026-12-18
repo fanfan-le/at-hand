@@ -9,24 +9,31 @@ export const stoneFriends = {
   wish: { name: "星愿小犀", note: "给你留一颗星", cell: 3, light: "#ffda71", signal: "star" },
 };
 
-export const companions = {
-  ball: { name: "小海獭", note: "捧着一块海蓝晶", cell: 4, light: "#48ecdc", signal: "bubble" },
-  pill: { name: "奶糖兔", note: "一只耳朵在听", cell: 5, light: "#ff99c7", signal: "wave" },
+export const techFriends = {
   tab: { name: "星星猫", note: "夜色里的小雷达", cell: 6, light: "#ad94ff", signal: "star" },
-  panda: { name: "团子熊猫", note: "先吃一口竹子", cell: 7, light: "#adf994", signal: "leaf" },
-  fox: { name: "枫叶狐", note: "尾巴藏着一团火", cell: 8, light: "#ff8e52", signal: "flight" },
   dino: { name: "薄荷龙", note: "背上长着薄荷晶", cell: 9, light: "#66eeb2", signal: "leaf" },
   bot: { name: "蓝莓机甲", note: "调到你的频道", cell: 10, light: "#61caff", signal: "wave" },
-  duck: { name: "柠檬鸭", note: "蹼尖划过水面", cell: 11, light: "#ffdb59", signal: "bubble" },
   astro: { name: "小宇航员", note: "从月球向你问好", cell: 12, light: "#bba6ff", signal: "star" },
-  whale: { name: "海盐鲸", note: "浮上来换口气", cell: 13, light: "#60d9ff", signal: "bubble" },
   jelly: { name: "樱花水母", note: "触须里藏着极光", cell: 14, light: "#ffa9ed", signal: "bubble" },
-  ghost: { name: "月光幽灵", note: "悄悄探出小半张脸", cell: 15, light: "#ccb5ff", signal: "sleep" },
-  frog: { name: "青柠蛙", note: "荷叶上的观察员", cell: 16, light: "#bcf36f", signal: "leaf" },
-  mushroom: { name: "莓果菇", note: "亮起一盏小夜灯", cell: 17, light: "#ff8979", signal: "star" },
-  shiba: { name: "橘子柴", note: "等你回来碰个拳", cell: 18, light: "#ffb458", signal: "wave" },
 };
 
+export const animeFriends = {
+  ball: { name: "橡果团子", note: "森林里的温柔小精灵", cell: 4, light: "#e8ba75", signal: "leaf" },
+  pill: { name: "星糖魔兔", note: "挥挥魔杖点亮灵感", cell: 5, light: "#ff99c7", signal: "star" },
+  panda: { name: "墨竹侠熊", note: "背着斗笠行侠仗义", cell: 7, light: "#79dfbf", signal: "leaf" },
+  fox: { name: "红叶灵狐", note: "尾巴藏着绯红狐火", cell: 8, light: "#ff8e52", signal: "flight" },
+  duck: { name: "闪电黄鸭", note: "元气满满电量拉满", cell: 11, light: "#ffdb59", signal: "star" },
+};
+
+export const pixelFriends = {
+  whale: { name: "像素蓝姆", note: "8-bit 勇者上线护航", cell: 13, light: "#60d9ff", signal: "bubble" },
+  ghost: { name: "像素黑猫", note: "戴着巫师帽施个魔法", cell: 15, light: "#ccb5ff", signal: "star" },
+  frog: { name: "像素青蛙", note: "捧着草莓等你开工", cell: 16, light: "#bcf36f", signal: "leaf" },
+  mushroom: { name: "像素波菇", note: "叮！经验值加一", cell: 17, light: "#ff8979", signal: "star" },
+  shiba: { name: "像素忍柴", note: "疾风忍术速递到位", cell: 18, light: "#ffb458", signal: "wave" },
+};
+
+export const companions = { ...techFriends, ...animeFriends, ...pixelFriends };
 export const dockShapes = { ...stoneFriends, ...companions };
 export type Shape = keyof typeof dockShapes;
 

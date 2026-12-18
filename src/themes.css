@@ -260,12 +260,19 @@
   white-space: nowrap;
 }
 .companion-stage button:hover { background: #ffffff25; }
-.companion-picker :is(.stone-options,[aria-label="机械伙伴"]) {
+.companion-picker .companion-group-label {
+  display: block;
+  margin: 10px 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.companion-picker :is(.stone-options,.companion-group) {
   display: grid;
   grid-template-columns: repeat(5,minmax(0,1fr));
 }
 .companion-picker .stone-options { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.companion-picker :is(.stone-options,[aria-label="机械伙伴"])[role=group] button {
+.companion-picker :is(.stone-options,.companion-group)[role=group] button {
   flex-direction: column;
   gap: 3px;
   height: 82px;
@@ -294,7 +301,7 @@
   .companion-stage .greeter { width: 70px; height: 70px; }
   .companion-stage h3 { margin: 1px 0; font-size: 17px; }
   .companion-picker [role=group] .greeter { width: 40px; height: 40px; }
-  .companion-picker :is(.stone-options,[aria-label="机械伙伴"])[role=group] button { height: 68px; }
+  .companion-picker :is(.stone-options,.companion-group)[role=group] button { height: 68px; }
 }
 /* Give the release its own surface between the toolbar and search scopes. */
 .update-banner {

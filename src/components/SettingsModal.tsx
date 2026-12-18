@@ -14,7 +14,7 @@ import { version } from "../../package.json";
 import { api, isTauriEnv, withPicker } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
-import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
+import { Greeter, stoneFriends, techFriends, animeFriends, pixelFriends } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
@@ -237,6 +237,7 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
               <button onClick={() => setFloating(defaultDock)}>恢复默认</button>
             </div>
+            <span className="companion-group-label">石犀系列</span>
             <div role="group" aria-label="石犀伙伴" className="stone-options">
               {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map(shape => (
                 <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
@@ -247,8 +248,27 @@ export const SettingsModal: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            <div role="group" aria-label="机械伙伴">
-              {(Object.keys(companions) as (keyof typeof companions)[]).map(shape => (
+            <span className="companion-group-label">科技伙伴</span>
+            <div role="group" aria-label="科技伙伴" className="companion-group">
+              {(Object.keys(techFriends) as (keyof typeof techFriends)[]).map(shape => (
+                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
+                  onClick={() => setFloating({ ...floating, shape })}>
+                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
+                </button>
+              ))}
+            </div>
+            <span className="companion-group-label">动漫国风伙伴</span>
+            <div role="group" aria-label="动漫国风伙伴" className="companion-group">
+              {(Object.keys(animeFriends) as (keyof typeof animeFriends)[]).map(shape => (
+                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
+                  onClick={() => setFloating({ ...floating, shape })}>
+                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
+                </button>
+              ))}
+            </div>
+            <span className="companion-group-label">复古像素伙伴</span>
+            <div role="group" aria-label="复古像素伙伴" className="companion-group">
+              {(Object.keys(pixelFriends) as (keyof typeof pixelFriends)[]).map(shape => (
                 <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
                   onClick={() => setFloating({ ...floating, shape })}>
                   <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
