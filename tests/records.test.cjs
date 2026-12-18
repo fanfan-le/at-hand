@@ -696,9 +696,22 @@ test("pocket fans inward on every edge without clipping file, remove or feedback
             assert.ok(ax >= 10 && ax <= stage.width - 10);
             assert.ok(ay >= 10 && ay <= stage.height - 10);
           }
-          const caption = arc.caption(i);
-          const cx = left + arc.cx + caption.left, cy = top + arc.cy + caption.top;
-          assert.ok(cx >= 63 && cx <= stage.width - 63 && cy >= 15 && cy <= stage.height - 15);
+          for (const labelWidth of [48, 92, 126]) {
+            const caption = arc.caption(i, labelWidth, 28);
+            assert.ok(caption.maxWidth <= labelWidth && caption.maxWidth >= Math.min(64, labelWidth));
+            const w = caption.maxWidth / 2;
+            const cx = arc.cx + caption.left, cy = arc.cy + caption.top;
+            assert.ok(left + cx >= w + 3 && left + cx <= stage.width - w - 3);
+            assert.ok(top + cy >= 17 && top + cy <= stage.height - 17);
+            // The nearest edge stays by the hovered file, even for long names at a corner.
+            const gapX = Math.abs(cx - x) - w - width / 2;
+            const gapY = Math.abs(cy - y) - 14 - height / 2;
+            assert.ok(Math.max(gapX, gapY) >= 4 && Math.max(gapX, gapY) <= 24);
+            assert.ok(Math.min(gapX, gapY) <= 0);
+            for (const action of [copy, remove]) {
+              assert.ok(Math.abs(cx - x - action.x) >= w + 14 || Math.abs(cy - y - action.y) >= 28);
+            }
+          }
         });
       }
     }

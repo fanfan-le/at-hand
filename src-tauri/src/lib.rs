@@ -6,6 +6,8 @@ mod db;
 mod desk;
 #[cfg(windows)]
 mod chat_drop;
+#[cfg(target_os = "macos")]
+mod companion_drop;
 mod drops;
 mod extractor;
 mod favicon;
@@ -455,6 +457,8 @@ pub fn run() {
                 }
                 open_launcher(app.handle().clone());
             }
+            #[cfg(target_os = "macos")]
+            companion_drop::install(app.handle());
             #[cfg(not(windows))]
             show_island(app.handle());
             // Register Alt+Space (Option+Space on macOS) global summon shortcut

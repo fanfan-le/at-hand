@@ -460,8 +460,8 @@ export default function App() {
             <a href="#downloads" className="hero-pill">
               <span className="pulse-dot" />
               <span>
-                {manifest?.ready ? `${manifest.version} 已发布` : "手边桌面版"} · 灵宠大小可调 ·
-                轻点角标查看文件 · 常用彩色标签
+                {manifest?.ready ? `${manifest.version} 已发布` : "手边桌面版"} · 拖到灵宠暂存文件 ·
+                悬停查看口袋 · 一键复制路径
               </span>
               <ArrowUpRight size={13} />
             </a>

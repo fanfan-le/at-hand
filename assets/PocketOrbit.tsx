@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, FolderOpen, Paperclip, X } from "lucide-react";
+import { Check, Copy, Paperclip, X } from "lucide-react";
 import { pocketArc, type ArcSide } from "./pocketArc";
 import "./pocket-orbit.css";
 
@@ -20,6 +20,9 @@ export function usePocketCatch(count: number) {
 }
 
 type Props = {
+  /** AppKit points are local to the WebView, including when another app is active. */
+  pointer?: React.MutableRefObject<((x: number, y: number) => void) | null>;
+  receiving?: boolean;
   /** Total pocket size, including items outside the arc. */
   count: number;
   /** Most recently added paths, newest first. */
@@ -89,15 +92,18 @@ function PocketFile({ suffix, tone }: ReturnType<typeof describe>) {
 }
 
 // The badge and orbit are siblings of the pet so file clicks never trigger its drag or launcher.
-export function PocketOrbit({ count, recent, folders, side = "right", offsetX, offsetY, expand, open, reveal, copy, remove, dragFile }: Props) {
+export function PocketOrbit({ pointer, receiving, count, recent, folders, side = "right", offsetX, offsetY, expand, open, reveal, copy, remove, dragFile }: Props) {
   const [visible, setVisible] = useState(false);
   const [selected, select] = useState("");
   const [status, report] = useState("");
   const [arc, setArc] = useState<ReturnType<typeof pocketArc>>();
   const anchorRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
   const leave = useRef<number>();
+  const clearItem = useRef<number>();
   const pending = useRef(false);
   const clicked = useRef(false);
+  const dismissed = useRef(false);
   const grip = useRef<{ id: number; x: number; y: number }>();
   const dragged = useRef(false);
   const items = recent.slice(0, 6);
@@ -128,6 +134,18 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
     };
   }, [visible, side, items.length, offsetX, offsetY]);
 
+  // Measure only when the content or layout changes, never on every mouse move.
+  useLayoutEffect(() => {
+    const label = captionRef.current;
+    if (!label || !arc) return;
+    label.style.maxWidth = "";
+    const bounds = label.getBoundingClientRect();
+    const { left, top, maxWidth } = arc.caption(activeIndex, Math.ceil(bounds.width), Math.ceil(bounds.height));
+    label.style.maxWidth = maxWidth + "px";
+    label.style.left = left + "px";
+    label.style.top = top + "px";
+  }, [arc, activeIndex, selected, status]);
+
   // Retract even when a native drag, screenshot, or the last removal unmounts the badge.
   useEffect(() => {
     if (!visible) return;
@@ -137,16 +155,22 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
     };
     window.addEventListener("keydown", esc);
     return () => {
-      clearTimeout(leave.current);
+      keepOpen();
+      clearTimeout(clearItem.current);
+      clearItem.current = undefined;
       window.removeEventListener("keydown", esc);
       expand?.(false);
     };
   }, [visible, expand]);
 
-  // A short grace interval lets the pointer cross the gap between the badge and any file.
-  function showArc() {
+  function keepOpen() {
     clearTimeout(leave.current);
-    if (visible) return;
+    leave.current = undefined;
+  }
+
+  function showArc() {
+    keepOpen();
+    if (visible || receiving) return;
     clicked.current = false;
     setArc(undefined);
     select("");
@@ -157,6 +181,7 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
   // WebKit sends pointerenter before click. The first click keeps a hover preview open.
   function toggleArc() {
     if (visible && clicked.current) {
+      dismissed.current = true;
       setVisible(false);
       return;
     }
@@ -164,13 +189,55 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
     clicked.current = true;
   }
 
-  // The DOM node under the pointer may disappear on removal without a pointerleave event.
+  // The native leave is authoritative even when an inactive WebView still reports :hover.
+  // Start the deadline once, not on every movement over transparent pixels.
   function retractAfterLeave() {
-    clearTimeout(leave.current);
+    if (leave.current !== undefined) return;
     leave.current = window.setTimeout(() => {
-      if (anchorRef.current && !anchorRef.current.matches(":hover")) setVisible(false);
+      leave.current = undefined;
+      if (!grip.current) setVisible(false);
     }, 360);
   }
+
+  function inspect(path: string) {
+    keepOpen();
+    clearTimeout(clearItem.current);
+    clearItem.current = undefined;
+    if (!pending.current && path !== selected) {
+      select(path);
+      report("");
+    }
+  }
+
+  // Retain the actions while crossing the small gap between a file and either button.
+  function leaveItem() {
+    if (clearItem.current !== undefined || pending.current) return;
+    clearItem.current = window.setTimeout(() => {
+      clearItem.current = undefined;
+      if (!pending.current && !grip.current) select("");
+    }, 200);
+  }
+
+  // A non-key WKWebView can miss pointerenter. Hit-test the rendered badge, not a
+  // hard-coded corner: the pet changes size, edge and origin as the arc expands.
+  useLayoutEffect(() => {
+    if (!pointer) return;
+    pointer.current = (x, y) => {
+      if (receiving || grip.current) return;
+      const target = x < 0 || y < 0 ? null : document.elementFromPoint(x, y);
+      if (target && anchorRef.current?.contains(target)) {
+        keepOpen();
+        if (target.closest(".orbit-count") && !dismissed.current) showArc();
+        const item = target.closest<HTMLElement>(".orbit-item");
+        if (item) inspect(items[Number(item.dataset.slot)] || "");
+        else if (selected) leaveItem();
+      } else {
+        dismissed.current = false;
+        if (visible) retractAfterLeave();
+      }
+    };
+    return () => { pointer.current = null; };
+  });
 
   // Capture the pointer across the small file chip. A slight tremor still counts as a click.
   function begin(event: React.PointerEvent<HTMLButtonElement>) {
@@ -246,10 +313,12 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
 
   return (
     <div ref={anchorRef} className="pocket-orbit" data-edge={side}
-      onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse") showArc(); }}
-      onPointerLeave={retractAfterLeave}
+      onPointerEnter={keepOpen}
+      onPointerLeave={() => { dismissed.current = false; retractAfterLeave(); }}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setVisible(false); }}>
       <button className="orbit-count" aria-label={"暂存文件，共 " + count + " 项"}
+        onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse" && !dismissed.current) showArc(); }}
+        onMouseMove={(e) => { if (!e.buttons && !dismissed.current && !visible) showArc(); }}
         title="悬停或单击查看最近文件" aria-expanded={visible}
         onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showArc(); }}
         onClick={toggleArc}>
@@ -294,14 +363,14 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
             const place = ({ x, y }: { x: number; y: number }) => ({
               left: "calc(50% + " + x + "px)", top: "calc(50% + " + y + "px)",
             });
-            const inspect = () => { select(path); report(""); };
             return (
-              <div key={path} className="orbit-item" onPointerEnter={inspect} onFocus={inspect}
-                onPointerLeave={() => { if (!pending.current) select(""); }}
+              <div key={path} className="orbit-item" data-slot={i} data-active={selected === path}
+                onPointerEnter={() => inspect(path)} onFocus={() => inspect(path)}
+                onPointerLeave={leaveItem}
                 style={{ left: point.x - arc.cx, top: point.y - arc.cy,
                   animationDelay: (i * 22) + "ms" }}>
                 <button className="orbit-file" data-transfer={!!dragFile}
-                  title={action + " · " + path + (dragFile ? "\n按住拖到其他应用" : "")}
+                  aria-description={path + (dragFile ? "\n按住拖到其他应用" : "")}
                   onPointerDown={begin} onPointerMove={(event) => void move(event, path)}
                   onLostPointerCapture={() => { grip.current = undefined; }}
                   aria-label={action + " " + name}
@@ -331,8 +400,7 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
             );
           })}
           {(status || (active && selected)) && (
-            <div className="orbit-caption" role="status" style={arc.caption(activeIndex)}>
-              {!status && reveal && <FolderOpen size={14} aria-hidden="true"/>}
+            <div ref={captionRef} className="orbit-caption" role="status">
               {status === "已复制路径" && <Check size={14}/>}
               <span>{status || describe(selected).name}</span>
             </div>

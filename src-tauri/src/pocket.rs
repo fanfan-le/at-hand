@@ -8,6 +8,11 @@ use tauri::{AppHandle, Emitter, Manager, Window};
 pub struct Pocket(Mutex<Snapshot>);
 
 impl Pocket {
+    #[cfg(target_os = "macos")]
+    pub fn is_empty(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).paths.is_empty()
+    }
+
     // Only allow paths exposed to the six visible ring slots.
     pub fn in_ring(&self, path: &str) -> bool {
         self.0

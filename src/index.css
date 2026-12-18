@@ -866,6 +866,19 @@ textarea:focus-visible {
   width: var(--iw);
   height: var(--ih);
 }
+.island-drop-hint {
+  position: absolute;
+  inset: auto 1px 4px;
+  z-index: 6;
+  padding: 3px 0;
+  border-radius: 12px;
+  background: #0758c9;
+  color: white;
+  font: 650 11px/1.2 system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+.island[data-drag=true] ~ .pocket-orbit .orbit-count { visibility: hidden; }
 .island-dock[data-shape="pill"] { --pet-base: 70px; }
 .island-dock[data-shape="tab"] { --pet-base: 68px; }
 .island-dock > button.island { --iw: inherit; --ih: inherit; }

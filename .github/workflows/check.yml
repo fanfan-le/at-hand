@@ -33,6 +33,11 @@ jobs:
             website/package-lock.json
       - run: npm ci
       - run: node --test tests/capture.test.cjs tests/companions.test.cjs tests/records.test.cjs
+      - name: Test AppKit companion drag destination
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -framework AppKit tests/macos-companion-drop.m -o "$RUNNER_TEMP/companion-drop-test"
+          "$RUNNER_TEMP/companion-drop-test"
       - run: npm run build
       - run: npm --prefix website ci
       - run: npm run website:build

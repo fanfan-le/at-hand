@@ -50,6 +50,7 @@ export function Island({
   const caught = usePocketCatch(pocket);
   const recent = previewPaths ? previewPaths.slice(-6).reverse() : paths;
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
+  const pocketPointer = useRef<((x: number, y: number) => void) | null>(null);
   const [orbitKey, resetOrbit] = useState(0);
   const browsing = useRef(false);
   const [openMode, setOpenMode] = useState(readOpenMode);
@@ -157,6 +158,9 @@ export function Island({
     const pocketDrag = listen<boolean>("pocket-drag", ({ payload }) => {
       trackDrop(payload);
     });
+    const pointer = listen<[number, number]>("pocket-pointer", ({ payload: [x, y] }) => {
+      if (!grip.current) pocketPointer.current?.(x, y);
+    });
     const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
     // A late-mounted or restored companion can miss an earlier update announcement.
     const sync = () => invoke("companion_update", { version: null }).catch(() => {});
@@ -177,6 +181,7 @@ export function Island({
       feedback.then((off) => off());
       close.then((off) => off());
       pocketDrag.then((off) => off());
+      pointer.then((off) => off());
       hoverPref.then((off) => off());
       react.then((off) => off());
       updates.then((off) => off());
@@ -285,6 +290,7 @@ export function Island({
         title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动灵宠调整位置`}
         aria-label={pocket > 0 ? `打开手边，灵宠叼住 ${pocket} 项` : "打开手边"}
       >
+        {drag && <span className="island-drop-hint" role="status">松开暂存</span>}
         {remaining > 0 && !pocket && !drag && !timing && !mood?.text && (
           <span className="island-queue" aria-hidden="true">{remaining}</span>
         )}
@@ -315,6 +321,7 @@ export function Island({
       {/* Keep an expanded ring mounted during drag so the native target stays under the pointer. */}
       {pocket > 0 && tray !== "update" && !moving && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
+          pointer={pocketPointer} receiving={drag}
           remove={(path) => (onRemove ?? remove)([path])}
           reveal={isTauriEnv() ? (path) => api.revealInFolder(path, true) : undefined}
           dragFile={isTauriEnv() ? (path) => invoke<void>("drag_pocket_file", { path }) : undefined}

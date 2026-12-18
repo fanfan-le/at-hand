@@ -72,17 +72,44 @@ export function pocketArc(side: ArcSide, count: number, pet: Rect, stage: Rect) 
       "C", xy(d + (outer - d) * .56, h), xy(outer, h * .62), xy(outer, 0), "Z",
     ].join(" ");
 
-  // Use the empty outer corner of the work area for feedback, leaving every file readable.
-  function caption(index: number) {
-    const p = items[index] ?? items[0] ?? { x: cx, y: cy };
-    const left = stage.left - pet.left - cx;
-    const top = stage.top - pet.top - cy;
-    const x = horizontal ? (p.x < cx ? -71 : 71) : sign * 144;
-    const y = horizontal ? sign * 153 : (p.y < cy ? -111 : 111);
-    return {
-      left: clamp(x, left + 66, left + stage.width - 66),
-      top: clamp(y, top + 18, top + stage.height - 18),
-    };
+  // Anchor to the hovered file, leaving a small gap beyond its action buttons.
+  function caption(index: number, width: number, height: number) {
+    const item = items[index] ?? items[0];
+    const { x, y, copy, remove } = item;
+    const left = stage.left - pet.left + 4, top = stage.top - pet.top + 4;
+    const right = left + stage.width - 8, bottom = top + stage.height - 8;
+    const h = height / 2;
+    const fileW = count === 1 ? 36 : 21, fileH = count === 1 ? 28 : 21;
+    const above = y - Math.max(fileH, 10 - copy.y, 10 - remove.y) - 5 - h;
+    const below = y + Math.max(fileH, copy.y + 10, remove.y + 10) + 5 + h;
+    const before = x - Math.max(fileW, 10 - copy.x, 10 - remove.x) - 5;
+    const after = x + Math.max(fileW, copy.x + 10, remove.x + 10) + 5;
+    // Slide along the same edge before shortening a long label in a crowded fan.
+    let best = { left: x - cx, top: below - cy, maxWidth: width }, score = Infinity;
+    for (const size of [width, 108, 90, 76, 64]) {
+      if (size > width) continue;
+      const w = size / 2;
+      function consider(px: number, py: number) {
+        if (px - w < left || px + w > right || py - h < top || py + h > bottom) return;
+        const covers = (ax: number, ay: number, halfWidth: number, halfHeight: number) =>
+          Math.abs(px - ax) < w + halfWidth && Math.abs(py - ay) < h + halfHeight;
+        const blocked = items.some(other => other !== item && covers(other.x, other.y, 16, 18))
+          || covers(badgeX, badgeY, 22, 13) || covers(badgeX, pet.height - badgeY, 22, 13);
+        const cost = Math.hypot(px - x, py - y) + (width - size) + (blocked ? stage.width + stage.height : 0);
+        if (cost < score) {
+          score = cost;
+          best = { left: px - cx, top: py - cy, maxWidth: size };
+        }
+      }
+      for (const anchor of [x, x - w, x + w]) {
+        const px = clamp(anchor, left + w, right - w);
+        consider(px, below);
+        consider(px, above);
+      }
+      consider(before - w, y);
+      consider(after + w, y);
+    }
+    return best;
   }
   return { cx, cy, radius, items, bridge, caption, contour };
 }
