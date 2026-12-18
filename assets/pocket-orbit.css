@@ -98,7 +98,7 @@
 .orbit-paper[data-tone=green] { --paper-light: #3fe0aa; --paper-dark: #028562; }
 .orbit-paper[data-tone=red] { --paper-light: #ff9782; --paper-dark: #d8354c; }
 .orbit-paper[data-tone=gold] { --paper-light: #ffdf75; --paper-dark: #d77b06; }
-.orbit-item .orbit-remove {
+.orbit-item :is(.orbit-copy, .orbit-remove) {
   position: absolute;
   transform: translate(-50%, -50%);
   width: 20px;
@@ -108,10 +108,11 @@
   border: 1px solid #e4fdff94;
   box-shadow: 0 3px 6px #0817314d;
 }
-.orbit-remove::before { content: ""; position: absolute; inset: -4px; }
+:is(.orbit-copy, .orbit-remove)::before { content: ""; position: absolute; inset: -3px; }
+.orbit-item .orbit-copy:is(:hover,:focus-visible) { background: #1759cf; }
 .orbit-item .orbit-remove:is(:hover,:focus-visible) { background: #b62342; }
 @media (hover: hover) {
-  .orbit-item:not(:hover):not(:focus-within) .orbit-remove { opacity: 0; pointer-events: none; }
+  .orbit-item:not(:hover):not(:focus-within) :is(.orbit-copy, .orbit-remove) { opacity: 0; pointer-events: none; }
 }
 .orbit-tray[data-single=true] .orbit-item { width: 72px; height: 56px; margin: -28px -36px; }
 .orbit-file small {
@@ -137,6 +138,7 @@
   background: #142138f5;
   border: 1px solid #c4e8ff38;
 }
+.orbit-caption svg { flex: none; }
 .orbit-caption span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .orbit-item { animation: arrive-in-orbit .19s cubic-bezier(.2,.8,.3,1.2) backwards; }

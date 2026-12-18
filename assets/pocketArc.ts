@@ -29,8 +29,14 @@ export function pocketArc(side: ArcSide, count: number, pet: Rect, stage: Rect) 
     const angle = i * step - span;
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const { x, y } = project(radius * cos, radius * sin);
-    const remove = count === 1 ? { x: 32, y: -28 } : project(26 * cos, 26 * sin);
-    return { x: cx + x, y: cy + y, remove };
+    // Place both actions on the outer rim so neither covers the file or the count badge.
+    const outward = project(26 * cos, 26 * sin);
+    const tangent = project(-13 * sin, 13 * cos);
+    const remove = count === 1 ? { x: 32, y: -28 }
+      : { x: outward.x + tangent.x, y: outward.y + tangent.y };
+    const copy = count === 1 ? { x: -32, y: -28 }
+      : { x: outward.x - tangent.x, y: outward.y - tangent.y };
+    return { x: cx + x, y: cy + y, remove, copy, outward };
   });
 
   // Keep a slow pointer on the route from the count to each file, even at a screen corner.

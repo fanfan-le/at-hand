@@ -17,6 +17,16 @@ function loadApi(invoke, module = false) {
   return module ? exports : exports.api;
 }
 
+test("pocket location requests preserve paths and leave ordinary file search in reveal mode", async () => {
+  const calls = [];
+  const api = loadApi(async (command, args) => calls.push([command, args.path, args.enterDirectory]));
+  const path = "C:/临时/项目 A & B";
+  await api.revealInFolder(path, true);
+  await api.revealInFolder(path);
+  assert.deepEqual(calls, [["reveal_in_folder", path, true], ["reveal_in_folder", path, false]]);
+  await loadApi().revealInFolder(path, true);
+});
+
 test("pocket paste requests only the file list and leaves pending VDI drops untouched", async () => {
   const commands = [];
   const batch = { paths: ["C:\\临时\\聊天附件.yaml", "C:\\目录"], folders: ["C:\\目录"], skipped: 1, pocket: true };
@@ -679,10 +689,13 @@ test("pocket fans inward on every edge without clipping file, remove or feedback
           const height = n === 1 ? 56 : 42;
           assert.ok(left + x >= width / 2 && left + x + width / 2 <= stage.width);
           assert.ok(top + y >= height / 2 && top + y + height / 2 <= stage.height);
-          const removeX = left + x + arc.items[i].remove.x;
-          const removeY = top + y + arc.items[i].remove.y;
-          assert.ok(removeX >= 10 && removeX <= stage.width - 10);
-          assert.ok(removeY >= 10 && removeY <= stage.height - 10);
+          const { remove, copy } = arc.items[i];
+          assert.ok(Math.hypot(remove.x - copy.x, remove.y - copy.y) >= 26 - 1e-6);
+          for (const action of [remove, copy]) {
+            const ax = left + x + action.x, ay = top + y + action.y;
+            assert.ok(ax >= 10 && ax <= stage.width - 10);
+            assert.ok(ay >= 10 && ay <= stage.height - 10);
+          }
           const caption = arc.caption(i);
           const cx = left + arc.cx + caption.left, cy = top + arc.cy + caption.top;
           assert.ok(cx >= 63 && cx <= stage.width - 63 && cy >= 15 && cy <= stage.height - 15);

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, Paperclip, X } from "lucide-react";
+import { Check, Copy, FolderOpen, Paperclip, X } from "lucide-react";
 import { pocketArc, type ArcSide } from "./pocketArc";
 import "./pocket-orbit.css";
 
@@ -36,6 +36,8 @@ type Props = {
   expand?: (open: boolean) => void;
   /** Open the full pocket for older files and batch operations. */
   open: () => void;
+  /** Use the native file manager. The website preview can only copy demo paths. */
+  reveal?: (path: string) => Promise<void>;
   /** Resolve only after the clipboard accepts the selected path. */
   copy: (path: string) => Promise<void>;
   /** Discard the reference only, without opening the panel or touching the original. */
@@ -87,7 +89,7 @@ function PocketFile({ suffix, tone }: ReturnType<typeof describe>) {
 }
 
 // The badge and orbit are siblings of the pet so file clicks never trigger its drag or launcher.
-export function PocketOrbit({ count, recent, folders, side = "right", offsetX, offsetY, expand, open, copy, remove, dragFile }: Props) {
+export function PocketOrbit({ count, recent, folders, side = "right", offsetX, offsetY, expand, open, reveal, copy, remove, dragFile }: Props) {
   const [visible, setVisible] = useState(false);
   const [selected, select] = useState("");
   const [status, report] = useState("");
@@ -141,7 +143,7 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
   }, [visible, expand]);
 
   // A short grace interval lets the pointer cross the gap between the badge and any file.
-  function reveal() {
+  function showArc() {
     clearTimeout(leave.current);
     if (visible) return;
     setArc(undefined);
@@ -185,6 +187,21 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
     }
   }
 
+  // A normal desktop click reveals the reference without launching the file or changing the clipboard.
+  async function activate(path: string) {
+    if (!reveal) return copyOne(path);
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      await reveal(path);
+      setVisible(false);
+    } catch (error) {
+      report(String(error));
+    } finally {
+      pending.current = false;
+    }
+  }
+
   // Keep the arc open for successive copies, without claiming success on a rejected write.
   async function copyOne(path: string) {
     if (pending.current) return;
@@ -217,12 +234,12 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
 
   return (
     <div ref={anchorRef} className="pocket-orbit" data-edge={side}
-      onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse") reveal(); }}
+      onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse") showArc(); }}
       onPointerLeave={retractAfterLeave}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setVisible(false); }}>
       <button className="orbit-count" aria-label={"打开随手口袋，全部 " + count + " 项"}
         title="悬停查看最近文件，点击打开全部" aria-expanded={visible}
-        onFocus={event => { if (event.currentTarget.matches(":focus-visible")) reveal(); }}
+        onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showArc(); }}
         onClick={open}>
         <Paperclip size={12}/>{count}
       </button>
@@ -256,6 +273,10 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
             const { name } = file;
             const point = arc.items[i];
             if (!point) return null;
+            const action = reveal ? (folders?.has(path) ? "打开文件夹" : "在文件夹中显示") : "复制路径";
+            const place = ({ x, y }: { x: number; y: number }) => ({
+              left: "calc(50% + " + x + "px)", top: "calc(50% + " + y + "px)",
+            });
             const inspect = () => { select(path); report(""); };
             return (
               <div key={path} className="orbit-item" onPointerEnter={inspect} onFocus={inspect}
@@ -263,19 +284,29 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
                 style={{ left: point.x - arc.cx, top: point.y - arc.cy,
                   animationDelay: (i * 22) + "ms" }}>
                 <button className="orbit-file" data-transfer={!!dragFile}
-                  title={dragFile ? path + "\n按住拖到其他应用，单击复制路径" : path}
+                  title={action + " · " + path + (dragFile ? "\n按住拖到其他应用" : "")}
                   onPointerDown={begin} onPointerMove={(event) => void move(event, path)}
                   onLostPointerCapture={() => { grip.current = undefined; }}
-                  aria-label={'复制路径 ' + name}
-                  onClick={(event) => { if (!event.detail || !dragged.current) void copyOne(path); }}
+                  aria-label={action + " " + name}
+                  onClick={(event) => { if (!event.detail || !dragged.current) void activate(path); }}
                   onKeyDown={(event) => {
+                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+                      event.preventDefault();
+                      if (!event.repeat) void copyOne(path);
+                    }
                     if (event.key === "Delete" && !event.repeat) void removeOne(path);
                   }}>
                   <PocketFile {...file}/>
                   {single && <small>{file.label}</small>}
                 </button>
+                {reveal && (
+                  <button className="orbit-copy" aria-label={"复制路径 " + name}
+                    style={place(point.copy)} title="复制路径" onClick={() => void copyOne(path)}>
+                    <Copy size={12} aria-hidden="true" />
+                  </button>
+                )}
                 <button className="orbit-remove" aria-label={"移出口袋 " + name}
-                  style={{ left: "calc(50% + " + point.remove.x + "px)", top: "calc(50% + " + point.remove.y + "px)" }}
+                  style={place(reveal || single ? point.remove : point.outward)}
                   title="移出口袋，保留原件" onClick={() => void removeOne(path)}>
                   <X size={13} strokeWidth={2.5} aria-hidden="true" />
                 </button>
@@ -284,6 +315,7 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
           })}
           {(status || (active && selected)) && (
             <div className="orbit-caption" role="status" style={arc.caption(activeIndex)}>
+              {!status && reveal && <FolderOpen size={14} aria-hidden="true"/>}
               {status === "已复制路径" && <Check size={14}/>}
               <span>{status || describe(selected).name}</span>
             </div>

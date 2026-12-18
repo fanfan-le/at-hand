@@ -332,7 +332,10 @@
 .pocket-tools strong { margin-right: auto; font-variant-numeric: tabular-nums; }
 .pocket-panel .pocket-tools .pocket-clear,
 .pocket-panel .desk-row button { background: transparent; color: var(--muted); }
-.pocket-panel .desk-row button:first-of-type { color: var(--accent); }
+.pocket-panel .desk-row button:not(:last-child) { color: var(--accent); }
+.pocket-panel .desk-row button.pocket-location { min-width: 0; flex: 1; color: inherit; }
+.pocket-location svg { flex: none; }
+.pocket-location svg:last-child { color: var(--accent); }
 .pocket-panel .desk-row button:enabled:hover,
 .pocket-panel .pocket-tools .pocket-clear:enabled:hover { color: var(--accent); background: var(--wash); }
 .pocket-panel .desk-row button:last-child:enabled:hover,

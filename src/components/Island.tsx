@@ -313,6 +313,7 @@ export function Island({
       {pocket > 0 && tray !== "update" && !moving && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
           remove={(path) => (onRemove ?? remove)([path])}
+          reveal={isTauriEnv() ? (path) => api.revealInFolder(path, true) : undefined}
           dragFile={isTauriEnv() ? (path) => invoke<void>("drag_pocket_file", { path }) : undefined}
           expand={expandPocket} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
       )}

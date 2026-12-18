@@ -218,32 +218,86 @@ pub fn open_path(target: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn reveal_in_folder(path: String) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .args(["-R", &path])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+// Pocket entries are references. Recheck the current type instead of trusting a stale drop snapshot.
+fn location_command(path: &Path, enter_directory: bool) -> Result<Command, String> {
+    if !path.is_absolute() {
+        return Err("需要完整的本地路径".into());
     }
+    let enter = enter_directory
+        && path
+            .metadata()
+            .map_err(|_| "路径已失效或无权访问".to_string())?
+            .is_dir();
+
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
     #[cfg(target_os = "windows")]
+    let mut command = Command::new("explorer.exe");
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        Command::new("explorer")
-            .arg(format!("/select,{}", path))
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        if !enter {
+            #[cfg(target_os = "macos")]
+            command.arg("-R");
+            #[cfg(target_os = "windows")]
+            command.arg("/select,");
+        }
+        // Pass the path as its own argument so spaces and shell punctuation stay literal.
+        command.arg(path);
     }
     #[cfg(target_os = "linux")]
-    {
-        if let Some(parent) = Path::new(&path).parent() {
-            Command::new("xdg-open")
-                .arg(parent)
-                .spawn()
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    let mut command = Command::new("xdg-open");
+    #[cfg(target_os = "linux")]
+    command.arg(if enter {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    });
+    Ok(command)
+}
+
+// Resolving a network share can block. Keep the companion responsive while the OS locates it.
+#[tauri::command]
+pub async fn reveal_in_folder(path: String, enter_directory: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        location_command(Path::new(&path), enter_directory.unwrap_or(false))?
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("打开文件夹失败：{e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[test]
+fn pocket_enters_directories_and_only_reveals_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("项目 A & B, 备份");
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("说明 & 清单.txt");
+    assert!(location_command(&file, true).is_err());
+    assert!(location_command(Path::new("relative.txt"), true).is_err());
+    std::fs::write(&file, "test").unwrap();
+    let args = |path: &Path, enter| {
+        location_command(path, enter)
+            .unwrap()
+            .get_args()
+            .map(|arg| arg.to_os_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(args(&dir, true), [dir.as_os_str()]);
+    assert_eq!(args(&file, true), args(&file, false));
+    #[cfg(target_os = "windows")]
+    assert_eq!(
+        args(&file, true),
+        [std::ffi::OsStr::new("/select,"), file.as_os_str()]
+    );
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        args(&file, true),
+        [std::ffi::OsStr::new("-R"), file.as_os_str()]
+    );
+    #[cfg(target_os = "linux")]
+    assert_eq!(args(&file, true), [dir.as_os_str()]);
 }
 
 // Recheck the persisted destination for each send, including individual ZIP retries.

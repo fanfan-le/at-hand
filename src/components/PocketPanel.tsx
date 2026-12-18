@@ -216,7 +216,7 @@ export function PocketPanel({
               ))}
             </div>
           )}
-          {hasFolder && !files.length && <p>文件夹可复制或定位。VDI 和 ZIP 仅支持文件。</p>}
+          {hasFolder && !files.length && <p>{native && "点击文件夹名称直接打开。"}VDI 和 ZIP 仅支持文件。</p>}
           {pocketImages.length > 12 && <p>拼图仅使用前 12 张图片。</p>}
           {!basket.length && (
             <div className="pocket-empty">
@@ -226,20 +226,30 @@ export function PocketPanel({
                 <p>也可以拖给桌边灵宠。移出口袋会保留原件。</p>}
             </div>
           )}
-          {basket.map(path => (
-            <div className="desk-row" key={path}>
-              <EntryIcon path={path} folder={folders.has(path)} />
+          {basket.map(path => {
+            const folder = folders.has(path);
+            const name = basename(path);
+            const action = folder ? "打开文件夹" : "在文件夹中显示";
+            const entry = <>
+              <EntryIcon path={path} folder={folder} />
               <span title={path}>
-                <strong>{basename(path)}</strong>
-                {path !== basename(path) && <small>{path.slice(0, -basename(path).length)}</small>}
+                <strong>{name}</strong>
+                {path !== name && <small>{path.slice(0, -name.length)}</small>}
               </span>
-              <button disabled={busy} onClick={() => copy([path])}>复制路径</button>
-              {native && <button disabled={busy} aria-label="定位" title="在文件夹中显示" onClick={() => run(() => api.revealInFolder(path))}>
-                <FolderOpen size={16} />
-              </button>}
-              <button aria-label="移除" title="移出口袋，保留原件" disabled={busy} onClick={() => removePaths([path])}><X size={15} /></button>
-            </div>
-          ))}
+            </>;
+            return (
+              <div className="desk-row" key={path}>
+                {native ? (
+                  <button className="pocket-location" disabled={busy} aria-label={action + " " + name}
+                    title={action} onClick={() => run(() => api.revealInFolder(path, true))}>
+                    {entry}<FolderOpen size={16} />
+                  </button>
+                ) : entry}
+                <button disabled={busy} onClick={() => copy([path])}>复制路径</button>
+                <button aria-label="移除" title="移出口袋，保留原件" disabled={busy} onClick={() => removePaths([path])}><X size={15} /></button>
+              </div>
+            );
+          })}
           <details className="pocket-options">
             <summary>口袋选项</summary>
             <div className="desk-actions">

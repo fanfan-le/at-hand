@@ -334,9 +334,9 @@ export const api = {
     return invoke("open_path", { target });
   },
 
-  async revealInFolder(path: string): Promise<void> {
+  async revealInFolder(path: string, enterDirectory = false): Promise<void> {
     if (!isTauriEnv()) return;
-    return invoke("reveal_in_folder", { path });
+    return invoke("reveal_in_folder", { path, enterDirectory });
   },
 
   async pickVdiFolder(target: boolean): Promise<string | null> {
