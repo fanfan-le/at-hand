@@ -171,6 +171,7 @@
   pointer-events: none;
 }
 .shot-pin {
+  container: pin / inline-size;
   z-index: 95;
   outline: none;
   background: #f7f9fd;
@@ -204,6 +205,34 @@
   min-width: 27px;
   height: 27px;
   padding: 4px;
+}
+.shot-pin-tools button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.shot-pin [role="status"] {
+  max-width: calc(100% - 8px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+/* Keep close and both copy actions reachable on a minimum-size pin. */
+@container pin (max-width: 168px) {
+  .shot-pin-tools {
+    top: 2px;
+    right: 2px;
+    gap: 0;
+    padding: 2px;
+    max-width: calc(100% - 4px);
+  }
+  .shot-pin-tools button {
+    min-width: 24px;
+    height: 24px;
+  }
+  .shot-pin [role="status"] {
+    bottom: 1px;
+    padding: 2px 4px;
+  }
 }
 .browser-stage .shot-pin {
   inset: auto;

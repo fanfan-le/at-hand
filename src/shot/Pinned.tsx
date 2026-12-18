@@ -1,10 +1,11 @@
-import { Columns2, Copy, Download, RefreshCw, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Columns2, Copy, Download, RefreshCw, TextSelect, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { isTauriEnv } from "../api";
-import { chord, readKeys } from "./keys";
+import { chord, labelKey, readKeys } from "./keys";
+import { pinText } from "./pinText";
 import { fromImage, output } from "./source";
 import { computePixelDiff } from "./diff";
 import type { Box } from "./drawing";
@@ -32,6 +33,10 @@ export function Pinned({
   const [opacity, setOpacity] = useState(50);
   const [diffRatio, setDiffRatio] = useState<number | null>(null);
   const [status, setStatus] = useState("");
+  const reader = useMemo(() => pinText(pin.blob), [pin.blob]);
+  const [reading, setReading] = useState(false);
+  const shortcuts = readKeys().keys;
+  useEffect(() => () => reader.cancel(), [reader]);
   const [pos, setPos] = useState({ x: pin.x, y: pin.y });
   const [zoom, setZoom] = useState(1);
   const region = useRef<HTMLDivElement>(null);
@@ -142,6 +147,27 @@ export function Pinned({
     void loadPeer(0);
   }
 
+  // Keep the pin in place so repeated copies and comparisons never need a new capture.
+  async function copyText() {
+    if (reading) return;
+    // Disabling a focused button would otherwise send the next shortcut to the document.
+    region.current?.focus();
+    setReading(true);
+    setStatus("");
+    try {
+      if (await reader.copy()) setStatus("已复制文字");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function dismiss() {
+    reader.cancel();
+    close();
+  }
+
   // In the browser several pins can coexist, so keyboard actions stay on the focused pin.
   async function send(action: "copy" | "save") {
     try {
@@ -181,12 +207,18 @@ export function Pinned({
             }
       }
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+        const key = chord(e.nativeEvent);
+        const keys = readKeys().keys;
         if (e.key === "Escape") {
           if (comparing) setPeerBlob(null);
-          else close();
-        } else if (chord(e.nativeEvent) === readKeys().keys.copy) void send("copy");
-        else if (chord(e.nativeEvent) === readKeys().keys.save) void send("save");
-        else return;
+          else dismiss();
+        } else if (key === keys.ocr || key === keys.copy || key === keys.save) {
+          if (!e.repeat && !reading) {
+            if (key === keys.ocr) void copyText();
+            else void send(key === keys.copy ? "copy" : "save");
+          }
+        } else return;
         e.preventDefault();
       }}
       onWheel={(e) => scale(zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9))}
@@ -270,13 +302,18 @@ export function Pinned({
         >
           <Columns2 size={15} />
         </button>
-        <button title="复制钉图" onClick={() => send("copy")}>
+        <button aria-label="复制文字" title={"复制本张钉图文字 · " + labelKey(shortcuts.ocr)}
+          disabled={reading} onClick={() => void copyText()}>
+          <TextSelect size={15} />
+        </button>
+        <button aria-label="复制钉图" title={"复制钉图 · " + labelKey(shortcuts.copy)}
+          disabled={reading} onClick={() => send("copy")}>
           <Copy size={15} />
         </button>
-        <button title="保存钉图" onClick={() => send("save")}>
+        <button title="保存钉图" disabled={reading} onClick={() => send("save")}>
           <Download size={15} />
         </button>
-        <button title="关闭钉图" onClick={close}>
+        <button title="关闭钉图" onClick={dismiss}>
           <X size={16} />
         </button>
       </div>
@@ -313,7 +350,7 @@ export function Pinned({
           )}
         </div>
       )}
-      {status && <span role="status">{status}</span>}
+      {(reading || status) && <span role="status">{reading ? "正在本地识字…" : status}</span>}
     </div>
   );
 }

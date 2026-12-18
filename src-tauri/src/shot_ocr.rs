@@ -246,6 +246,19 @@ mod tests {
             assert_eq!(clean(original).unwrap(), original);
         }
     }
+    // Exercise the real Vision path on macOS with a synthetic pin, without screen or clipboard access.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_recognizes_link_from_flattened_pin() {
+        let image = image::load_from_memory(include_bytes!("../../tests/pin-link.png"))
+            .unwrap()
+            .into_rgba8();
+        let (width, height) = image.dimensions();
+        check_size(width, height, image.len()).unwrap();
+        let text = recognize(image.into_raw(), width, height).unwrap();
+        assert_eq!(text, "https://example.com/notes/2026");
+    }
+
     // Explicit local performance fixture. No screen or clipboard access.
     #[cfg(windows)]
     #[test]

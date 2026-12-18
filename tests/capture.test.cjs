@@ -157,3 +157,29 @@ test("macOS chord and validateKey accept Command, Option, Ctrl, IME and dead-key
   assert.equal(keys.validateKey(base, "capture", "Super+Alt+1"), "");
   assert.equal(keys.validateKey(base, "capture", "F4"), "");
 });
+
+test("pin OCR copies flattened content, reuses it and ignores cancelled or empty results", async () => {
+  const copied = [];
+  const image = {};
+  let reads = 0;
+  let result = "https://example.org/demo";
+  const { pinText } = load("pinText", {}, {
+    "../api": { api: { copyText: async text => copied.push(text) } },
+    "./source": {
+      fromImage: async blob => { assert.equal(blob, image); return blob; },
+      recognize: async () => { reads++; return result; },
+    },
+  });
+  const first = pinText(image);
+  assert.equal(await first.copy(), true);
+  assert.equal(await first.copy(), true);
+  assert.equal(reads, 1);
+  const second = pinText(image);
+  result = "not copied";
+  const pending = second.copy();
+  second.cancel();
+  assert.equal(await pending, false);
+  result = "   ";
+  await assert.rejects(second.copy(), /未识别到文字/);
+  assert.deepEqual(copied, ["https://example.org/demo", "https://example.org/demo"]);
+});

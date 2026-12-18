@@ -131,7 +131,7 @@ export function KeySettings({
       {warning && <p role="alert">{warning}</p>}
       <p>
         {isTauriEnv() && (value.global ? "全局截图已选择，保存后检查系统占用。" : "仅展开面板时响应快捷键。")}
-        桌面版框选识字后自动复制，其他按键仅在截图时生效。
+        框选识字后自动复制。聚焦钉图时，「提取文字」直接复制文字，「复制」复制图片。
       </p>
     </section>
   );
