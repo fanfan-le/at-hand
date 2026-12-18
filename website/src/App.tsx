@@ -294,7 +294,7 @@ export default function App() {
               <Github size={16} /> <span>GitHub</span>
             </a>
             <a href="#downloads" className="nav-cta">
-              下载 {manifest?.ready ? manifest.version : "v0.2.6"} <ArrowDown size={14} />
+              下载 {manifest?.ready ? manifest.version : "v0.2.7"} <ArrowDown size={14} />
             </a>
           </nav>
         </div>
@@ -306,8 +306,8 @@ export default function App() {
             <a href="#downloads" className="hero-pill">
               <span className="pulse-dot" />
               <span>
-                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.6 已发布"} · 口袋新标签 ·
-                圆环拖出文件 · 灵宠升级
+                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.7 已发布"} · 自定义提醒间隔 ·
+                主题联动按钮 · 托盘与截图优化
               </span>
               <ArrowUpRight size={13} />
             </a>
