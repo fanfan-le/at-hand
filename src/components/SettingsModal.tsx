@@ -56,8 +56,6 @@ interface Props {
   updateState: UpdateState;
   /** Jump to the update section when opened via a notification or the tray. */
   focusUpdate: boolean;
-  /** Windows shares a single native confirmation with the launcher and tray. */
-  onExit?: () => void;
   onClose: () => void;
   onSaveSettings: (s: AppSettings) => Promise<void>;
   onCheckUpdate: () => Promise<void>;
@@ -83,7 +81,6 @@ export const SettingsModal: React.FC<Props> = ({
   stats,
   updateState,
   focusUpdate,
-  onExit,
   onClose,
   onSaveSettings,
   onCheckUpdate,
@@ -565,13 +562,6 @@ export const SettingsModal: React.FC<Props> = ({
             呼出 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">{summon}</kbd>
           </span>}
           <div className="flex items-center gap-2">
-            {onExit && (
-              <button
-                className="px-2 py-1.5 text-rose-700"
-                disabled={saving || updateState.downloading}
-                onClick={onExit}
-              >退出手边</button>
-            )}
             <button
               onClick={onClose}
               className="px-3 py-1.5 rounded-lg bg-slate-200/65 text-slate-700 hover:bg-slate-200"

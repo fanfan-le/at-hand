@@ -1783,7 +1783,6 @@ export function App() {
             stats={stats}
             updateState={updateState}
             focusUpdate={focusUpdate}
-            onExit={windowsDesktop ? requestExit : undefined}
             onClose={closeSettings}
             onSaveSettings={async (s) => {
               const next = withVdiHistory(s, settings.vdiDropDir);
