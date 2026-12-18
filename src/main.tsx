@@ -19,7 +19,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     {label.startsWith("shot-") || label === "preview" ? <ShotHost /> : null}
     <React.StrictMode>
       {label === "island" ? (
-        <Island onOpen={() => invoke("open_launcher")} />
+        <Island onOpen={(preview) => invoke(preview === undefined ? "open_launcher" : "hover_launcher", { preview })} />
       ) : (
         !label.startsWith("shot-") && <App />
       )}

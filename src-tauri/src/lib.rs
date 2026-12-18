@@ -3,6 +3,8 @@ mod clipboard;
 mod commands;
 mod db;
 mod desk;
+#[cfg(windows)]
+mod chat_drop;
 mod drops;
 mod extractor;
 mod indexer;
@@ -27,6 +29,10 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct IslandEnabled(AtomicBool);
+
+// A summon shortcut promotes an existing preview instead of dismissing it.
+#[derive(Default)]
+struct Previewing(AtomicBool);
 
 #[derive(Default)]
 struct ActiveApp(Mutex<Option<(String, String)>>);
@@ -156,6 +162,9 @@ fn collapse(app: &tauri::AppHandle) {
         }
         layout::remember(&win);
         if win.hide().is_ok() {
+            if app.state::<Previewing>().0.swap(false, Ordering::Relaxed) {
+                let _ = win.set_focusable(true);
+            }
             let _ = win.emit("flashfind:rest", ());
             // Windows may still report visible immediately after hide. Do not recheck here.
             reveal_island(app);
@@ -165,8 +174,46 @@ fn collapse(app: &tauri::AppHandle) {
 
 #[tauri::command]
 fn open_launcher(app: tauri::AppHandle) {
+    show_launcher(&app, false);
+}
+
+// A delayed hover must not hide the drop target or reopen the panel during capture.
+#[tauri::command]
+fn hover_launcher(window: tauri::WebviewWindow, preview: bool) {
+    let app = window.app_handle();
+    if window.label() == "island"
+        && window.is_visible().unwrap_or(false)
+        && !drops::primary_held()
+        && !app.state::<screenshot::Capture>().active()
+    {
+        show_launcher(app, preview);
+    }
+}
+
+// The cursor can remain in the 12-pixel gap at the edge without entering the webview.
+// Return only a hit test, accounting for mixed DPI and negative monitor coordinates.
+#[tauri::command]
+fn preview_contains_cursor(window: tauri::WebviewWindow) -> bool {
+    if window.label() != "main" || !window.state::<Previewing>().0.load(Ordering::Relaxed) {
+        return false;
+    }
+    let (Ok(cursor), Ok(origin), Ok(size)) = (
+        window.cursor_position(), window.outer_position(), window.outer_size(),
+    ) else { return false };
+    let margin = 12. * window.scale_factor().unwrap_or(1.);
+    let x = cursor.x - f64::from(origin.x);
+    let y = cursor.y - f64::from(origin.y);
+    x >= -margin && y >= -margin
+        && x < f64::from(size.width) + margin && y < f64::from(size.height) + margin
+}
+
+// Only the preview suppresses activation. Explicit clicks and shortcuts still focus search.
+fn show_launcher(app: &tauri::AppHandle, preview: bool) {
     if let Some(win) = app.get_webview_window("main") {
         let was_visible = win.is_visible().unwrap_or(false);
+        if preview && was_visible {
+            return;
+        }
         if !was_visible {
             if let Some(active) = detect_frontmost_app() {
                 if let Ok(mut slot) = app.state::<ActiveApp>().0.lock() {
@@ -177,11 +224,19 @@ fn open_launcher(app: tauri::AppHandle) {
             let _ = layout::place(&win, None);
         }
         let _ = win.set_always_on_top(true);
+        let _ = win.set_focusable(!preview);
         if win.show().is_err() {
+            let _ = win.set_focusable(true);
             return;
         }
+        app.state::<Previewing>().0.store(preview, Ordering::Relaxed);
         if let Some(pill) = app.get_webview_window("island") {
             let _ = pill.hide();
+        }
+        if preview {
+            raise_topmost(&win, false, false);
+            let _ = win.emit("flashfind:preview", ());
+            return;
         }
         let _ = win.unminimize();
         let _ = win.set_focus();
@@ -191,7 +246,9 @@ fn open_launcher(app: tauri::AppHandle) {
 }
 
 fn toggle_window(app: &tauri::AppHandle) {
-    if app
+    if app.state::<Previewing>().0.load(Ordering::Relaxed) {
+        open_launcher(app.clone());
+    } else if app
         .get_webview_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false))
     {
@@ -325,6 +382,7 @@ pub fn run() {
         .manage(drops::PendingPocket::default())
         .manage(vdi::Picks::default())
         .manage(ActiveApp::default())
+        .manage(Previewing::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -360,7 +418,11 @@ pub fn run() {
             }
             // Explicitly opening the Windows app must produce a visible, focused window.
             #[cfg(windows)]
-            open_launcher(app.handle().clone());
+            {
+                app.manage(chat_drop::Attachments::default());
+                chat_drop::install(app.handle());
+                open_launcher(app.handle().clone());
+            }
             #[cfg(not(windows))]
             show_island(app.handle());
             // Register Alt+Space (Option+Space on macOS) global summon shortcut
@@ -478,7 +540,11 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                if matches!(window.label(), "main" | "island") && !paths.is_empty() {
+                if window.label() == "island" && paths.is_empty() {
+                    let _ = window.emit("companion-mood", serde_json::json!({
+                        "mood":"catch", "text":"请先另存再拖入"
+                    }));
+                } else if matches!(window.label(), "main" | "island") && !paths.is_empty() {
                     drops::receive(window, paths);
                 }
             }
@@ -517,6 +583,8 @@ pub fn run() {
             clipboard::history_image,
             screenshot::next_frame,
             open_launcher,
+            hover_launcher,
+            preview_contains_cursor,
             get_active_context,
             layout::resize_launcher,
             layout::move_island,
@@ -559,7 +627,14 @@ pub fn run() {
             commands::clear_clipboard_history,
             commands::hide_main_window,
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!())
+        .map(|app| app.run(|_handle, _event| {
+            // Tauri exits the process after Exit, so do not rely on static state destructors.
+            #[cfg(windows)]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                chat_drop::cleanup(_handle);
+            }
+        }));
     if let Err(error) = result {
         startup_error(&format!(
             "无法启动桌面窗口。{}\n{error}",

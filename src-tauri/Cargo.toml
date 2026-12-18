@@ -40,7 +40,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 tauri-plugin-notification = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Media_Ocr", "Globalization", "Graphics_Imaging", "Storage_Streams", "Security_Cryptography", "Win32_System_WinRT", "Win32_System_Com", "Win32_UI_Accessibility"] }
+tempfile = "3"
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = ["Media_Ocr", "Globalization", "Graphics_Imaging", "Storage_Streams", "Security_Cryptography", "Win32_System_WinRT", "Win32_System_Com", "Win32_UI_Accessibility", "Win32_System_Ole", "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_System_DataExchange", "Win32_System_SystemServices", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange"] }
 
 [profile.release]

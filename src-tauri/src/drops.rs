@@ -10,20 +10,19 @@ pub struct Pending(Mutex<Vec<PathBuf>>);
 #[derive(Default)]
 pub struct PendingPocket(Mutex<Vec<PathBuf>>);
 
+// Keep the companion collapsed and acknowledge only the files the pocket actually accepts.
+pub fn receive_pocket(app: &tauri::AppHandle, paths: &[PathBuf]) {
+    app.state::<PendingPocket>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend_from_slice(paths);
+    let _ = app.emit_to("main", "flashfind:pocket-ready", ());
+}
+
 pub fn receive(window: &Window, paths: &[PathBuf]) {
     if window.label() == "island" {
-        window
-            .state::<PendingPocket>()
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .extend_from_slice(paths);
-        let _ = window.emit_to("main", "flashfind:pocket-ready", ());
-        let _ = window.emit_to(
-            "island",
-            "companion-mood",
-            serde_json::json!({ "mood": "catch", "text": format!("叼住 +{}", paths.len()) }),
-        );
+        receive_pocket(window.app_handle(), paths);
         return;
     }
     window
@@ -43,6 +42,11 @@ pub fn vdi_pointer_held(window: Window) -> bool {
     if window.label() != "main" || !window.is_visible().unwrap_or(false) {
         return false;
     }
+    primary_held()
+}
+
+// A drag crossing the companion must not trigger hover-to-open.
+pub fn primary_held() -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::{
@@ -112,6 +116,24 @@ pub async fn take_dropped_files(
         .map_err(|e| e.to_string())
 }
 
+// Some senders finish writing after mouse-up. Share one retry budget across the whole drop.
+fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
+    for _ in 0..6 {
+        if paths
+            .iter()
+            .all(|p| p.is_dir() || (p.is_file() && std::fs::File::open(p).is_ok()))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+    }
+    let mut batch = collect(paths);
+    let before = batch.paths.len();
+    batch.paths.retain(|p| std::fs::File::open(p).is_ok());
+    batch.skipped += before - batch.paths.len();
+    batch
+}
+
 #[tauri::command]
 pub async fn take_pocket_drops(
     window: Window,
@@ -121,9 +143,25 @@ pub async fn take_pocket_drops(
         return Err("仅主窗口可读取口袋暂存".into());
     }
     let paths = std::mem::take(&mut *state.0.lock().map_err(|e| e.to_string())?);
-    tauri::async_runtime::spawn_blocking(move || collect(paths))
+    tauri::async_runtime::spawn_blocking(move || collect_pocket(paths))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[test]
+fn delayed_chat_card_is_readable_once_and_original_is_not_removed() {
+    let path = std::env::temp_dir().join(format!("聊天附件-{}.yaml", uuid::Uuid::new_v4()));
+    let dest = path.clone();
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(45));
+        std::fs::write(dest, b"sample").unwrap();
+    });
+    let batch = collect_pocket(vec![path.clone(), path.clone()]);
+    writer.join().unwrap();
+    assert_eq!(batch.paths, [path.to_str().unwrap()]);
+    assert_eq!(batch.skipped, 0);
+    assert_eq!(std::fs::read(&path).unwrap(), b"sample");
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

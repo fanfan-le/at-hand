@@ -75,7 +75,7 @@ function trackSpotlight(e: PointerEvent<HTMLElement>) {
 function Brand() {
   return (
     <a href="#top" className="brand">
-      <img src={logo} width="30" height="30" alt="" />
+      <img src={logo} width="38" height="38" alt="" />
       <span>
         手边 <em>At Hand</em>
       </span>

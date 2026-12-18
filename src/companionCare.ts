@@ -86,21 +86,27 @@ export function saveCareMinutes(minutes: number): number {
   return safe;
 }
 
-export function readHoverOpen(): boolean {
+export type OpenMode = "preview" | "direct" | "click";
+
+// Preserve explicit preferences from the previous checkbox. New installations start in preview.
+export function readOpenMode(): OpenMode {
   try {
-    return localStorage.getItem(HOVER_OPEN_KEY) !== "0";
+    const stored = localStorage.getItem(HOVER_OPEN_KEY);
+    if (stored === "0" || stored === "click") return "click";
+    if (stored === "1" || stored === "direct") return "direct";
   } catch {
-    return true;
+    /* Storage can be unavailable in a private session. */
   }
+  return "preview";
 }
 
-export function saveHoverOpen(enabled: boolean): boolean {
+export function saveOpenMode(mode: OpenMode): OpenMode {
   try {
-    localStorage.setItem(HOVER_OPEN_KEY, enabled ? "1" : "0");
+    localStorage.setItem(HOVER_OPEN_KEY, mode);
   } catch {
-    /* Ignore storage errors. */
+    /* Keep the preference for this session. */
   }
-  return enabled;
+  return mode;
 }
 
 export function isoWeekKey(date = new Date()): string {

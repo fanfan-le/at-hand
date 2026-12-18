@@ -35,12 +35,13 @@ import {
   CARE_WHISPERS,
   mergePocketPaths,
   readCareMinutes,
-  readHoverOpen,
+  readOpenMode,
+  type OpenMode,
   readPocketLimit,
   readWeekStats,
   recordCompanionActivity,
   saveCareMinutes,
-  saveHoverOpen,
+  saveOpenMode,
   savePocketLimit,
   type CompanionWeekStats,
 } from "./companionCare";
@@ -120,6 +121,11 @@ export function App() {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const openPanel = useCallback((peek = false) => {
+    setPreview(peek);
+    setActive(true);
+  }, []);
   // Keep the queue mounted independently of the selected tab, even while the launcher is collapsed.
   const [vdiOpen, setVdiOpen] = useState(false);
   const [incoming, setIncoming] = useState(false);
@@ -140,10 +146,16 @@ export function App() {
     if (!desk) intake.clearSelection();
   }, [desk]);
   const [template,setTemplate]=useState("");
-  const [basket,setBasket]=useState<string[]>([]);
+  // Native drops can arrive before React renders the previous one. Merge against the latest queue.
+  const [basket, renderBasket] = useState<string[]>([]);
+  const basketRef = useRef<string[]>([]);
+  const setBasket = useCallback((next: React.SetStateAction<string[]>) => {
+    basketRef.current = typeof next === "function" ? next(basketRef.current) : next;
+    renderBasket(basketRef.current);
+  }, []);
   const [pocketLimit, setPocketLimitState] = useState(readPocketLimit);
   const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
-  const [hoverOpen, setHoverOpenState] = useState(readHoverOpen);
+  const [openMode, setOpenMode] = useState(readOpenMode);
   const [weekStats, setWeekStats] = useState<CompanionWeekStats>(() => readWeekStats());
   const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
     try { return JSON.parse(localStorage.getItem("hidden-recent") || "[]"); } catch {return [];}
@@ -162,26 +174,26 @@ export function App() {
   const updateCareMinutes = useCallback((next: number) => {
     setCareMinutesState(saveCareMinutes(next));
   }, []);
-  const updateHoverOpen = useCallback((next: boolean) => {
-    const saved = saveHoverOpen(next);
-    setHoverOpenState(saved);
-    if (isTauriEnv()) void invoke("desk_hover_open", { enabled: saved }).catch(() => {});
-  }, []);
+  const updateOpenMode = useCallback((next: OpenMode) => setOpenMode(saveOpenMode(next)), []);
   const stash = useCallback(
     (paths: string[]) => {
-      let overflow = 0;
-      let added = 0;
-      setBasket((old) => {
-        const merged = mergePocketPaths(old, paths, pocketLimit);
-        overflow = merged.overflow;
-        added = merged.added;
-        return merged.next;
-      });
-      if (added > 0) bumpStats({ actions: 1, pocketCatches: added });
+      const { next, added, overflow } = mergePocketPaths(basketRef.current, paths, pocketLimit);
+      if (added > 0) {
+        setBasket(next);
+        bumpStats({ actions: 1, pocketCatches: added });
+      }
       return { added, overflow };
     },
-    [pocketLimit, bumpStats],
+    [pocketLimit, bumpStats, setBasket],
   );
+  // Reveal the pocket on the next open without sending files to a previously selected VDI tab.
+  const catchFiles = useCallback((paths: string[], skipped = 0) => {
+    const { added, overflow } = stash(paths);
+    if (added) setVdiOpen(false);
+    const text = overflow ? "口袋已满" : skipped ? (added ? "部分未收取" : "请先下载再拖入")
+      : added ? "叼住 +" + added : "已在口袋";
+    emitMood("catch", text);
+  }, [stash, emitMood]);
   const addFiles = useCallback((paths: string[]) => {
     if (!paths.length) return;
     setVdiOpen(true);
@@ -192,7 +204,10 @@ export function App() {
   const vdiQuery = scope === "all" && /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
   const collapse = useCallback(() => {
     if (isTauriEnv()) void api.hideWindow();
-    else if (!document.querySelector(".shot")) setActive(false);
+    else if (!document.querySelector(".shot")) {
+      setPreview(false);
+      setActive(false);
+    }
   }, []);
   const [filter, setFilter] = useState<QuickKind | "all">("all");
   const [detail, setDetail] = useState(false);
@@ -328,8 +343,8 @@ export function App() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
-    void invoke("desk_hover_open", { enabled: hoverOpen }).catch(() => {});
-  }, [hoverOpen]);
+    void invoke("desk_hover_open", { mode: openMode }).catch(() => {});
+  }, [openMode]);
 
   // Gentle break / eye-care whisper on the floating companion while main launcher is collapsed.
   useEffect(() => {
@@ -455,16 +470,20 @@ export function App() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
-    const focus = listen("flashfind:focus", () => setActive(true));
+    const focus = listen("flashfind:focus", () => openPanel());
+    const peek = listen("flashfind:preview", () => openPanel(true));
     const tools=listen("desk-tools",()=>{setActive(true);setDesk("便笺");});
-    const rest = listen("flashfind:rest", () => setActive(false));
+    const rest = listen("flashfind:rest", () => {
+      setActive(false);
+      setPreview(false);
+    });
     const update = listen("flashfind:check-update", () => {
       openUpdates();
       void handleCheckUpdate(false);
     });
     getCurrentWindow().isVisible().then(setActive);
     return () => {
-      for (const event of [focus, rest, update, tools]) event.then((off) => off());
+      for (const event of [focus, peek, rest, update, tools]) event.then((off) => off());
     };
   }, [handleCheckUpdate, openUpdates]);
 
@@ -498,23 +517,9 @@ export function App() {
       try {
         const { paths, skipped } = await invoke<{ paths: string[]; skipped: number }>("take_pocket_drops");
         if (!paths.length && !skipped) return;
-        let overflow = 0;
-        let added = 0;
-        setBasket((old) => {
-          const merged = mergePocketPaths(old, paths, pocketLimit);
-          overflow = merged.overflow;
-          added = merged.added;
-          return merged.next;
-        });
-        if (added > 0) bumpStats({ actions: 1, pocketCatches: added });
-        if (overflow > 0) {
-          emitMood("catch", `口袋已满 ${pocketLimit}`);
-          notify(`随手口袋上限 ${pocketLimit} 个，已跳过 ${overflow} 个文件（可在偏好设置调整上限）`);
-        } else if (skipped > 0) {
-          notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
-        }
+        catchFiles(paths, skipped);
       } catch {
-        notify("无法暂存拖入的文件，请重试");
+        emitMood("catch", "收取失败，请重试");
       }
     };
     const listener = listen("flashfind:pocket-ready", receivePocket);
@@ -523,20 +528,58 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [pocketLimit, bumpStats, emitMood, notify]);
+  }, [catchFiles, emitMood]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
+  // Hover previews do not own focus, so blur alone cannot tell when the user has left.
+  useEffect(() => {
+    if (!active || !preview || capturing) return;
+    let disposed = false;
+    let check: number;
+    let leave: number | undefined;
+    const cancel = () => {
+      clearTimeout(leave);
+      leave = undefined;
+    };
+    const inspect = async () => {
+      const inside = isTauriEnv()
+        ? await invoke<boolean>("preview_contains_cursor").catch(() => false)
+        : launcher.current?.matches(":hover");
+      if (disposed) return;
+      if (inside) cancel();
+      else if (leave === undefined) leave = window.setTimeout(collapse, 450);
+      check = window.setTimeout(inspect, 90);
+    };
+    // Entering again just before the deadline should cancel immediately, between two checks.
+    const panel = launcher.current;
+    panel?.addEventListener("pointerenter", cancel);
+    void inspect();
+    return () => {
+      disposed = true;
+      cancel();
+      clearTimeout(check);
+      panel?.removeEventListener("pointerenter", cancel);
+    };
+  }, [active, preview, capturing, collapse]);
+
+  // The first interaction upgrades this same window, retaining the selected tab and drafts.
+  function activatePreview() {
+    if (!preview) return;
+    setPreview(false);
+    if (isTauriEnv()) void invoke("open_launcher");
+  }
+
   // Keep the visible launcher strictly topmost so browsers never cover it.
   useEffect(() => {
-    if (!active || capturing || !isTauriEnv()) return;
+    if (!active || preview || capturing || !isTauriEnv()) return;
     void getCurrentWindow().setAlwaysOnTop(true).catch(() => {});
-  }, [active, capturing]);
+  }, [active, preview, capturing]);
   useEffect(() => {
     if (vdiOpen && vdi?.length && modal)
       notify("已暂存拖入的文件，关闭当前编辑窗口后可投递");
   }, [vdi]);
   useEffect(() => {
     // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
-    if (!active || capturing || (modal && !popup) || draft !== null || updateState.downloading) return;
+    if (!active || preview || capturing || (modal && !popup) || draft !== null || updateState.downloading) return;
     let composing = false;
     let idle: number;
     const reset = () => {
@@ -610,7 +653,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, capturing, modal, popup, vdiOpen, draft, collapse, updateState.downloading]);
+  }, [active, preview, capturing, modal, popup, vdiOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {
@@ -667,11 +710,11 @@ export function App() {
 
   useEffect(() => {
     if (launcher.current) launcher.current.inert = modal;
-    if (active && !modal && draft === null) {
+    if (active && !preview && !modal && draft === null) {
       inputRef.current?.focus();
       inputRef.current?.select();
     }
-  }, [active, modal, vdiOpen]);
+  }, [active, preview, modal, vdiOpen]);
 
   // Tab navigation never queues the first (automatically highlighted) result.
   function openVdi() {
@@ -796,7 +839,8 @@ export function App() {
       if (!isTauriEnv() && (document.querySelector(".shot") || (e.target instanceof Element && e.target.closest(".shot-pin")))) return;
       if (!isTauriEnv() && e.altKey && e.code === "Space" && !e.repeat) {
         e.preventDefault();
-        setActive(!active);
+        if (active && !preview) collapse();
+        else openPanel();
         return;
       }
       if (!active) return;
@@ -872,6 +916,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     active,
+    preview,
     vdiOpen,
     collapse,
     vdiQuery,
@@ -936,7 +981,7 @@ export function App() {
   }
 
   if (!active && !modal && draft === null && vdi === null)
-    return isTauriEnv() ? null : <Island onFiles={addFiles} onOpen={() => setActive(true)} />;
+    return isTauriEnv() ? null : <Island onFiles={catchFiles} onOpen={openPanel} previewCount={basket.length} />;
 
   const searchText = vdiOpen ? fileFilter : query;
   // Filtering local names must not trigger a global search or change the previous tab's query.
@@ -950,9 +995,11 @@ export function App() {
 
   return (
     <>
-      {!active && !isTauriEnv() && <Island onFiles={addFiles} onOpen={() => setActive(true)} />}
+      {!active && !isTauriEnv() && <Island onFiles={catchFiles} onOpen={openPanel} previewCount={basket.length} />}
       <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
-        <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}>
+        <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}
+          onPointerDownCapture={activatePreview} onWheelCapture={activatePreview}
+          onKeyDownCapture={activatePreview} onInputCapture={activatePreview}>
           <header data-tauri-drag-region>
             <div className="brand" data-tauri-drag-region title="拖动窗口">
               <Greeter shape={dock.shape} />
@@ -961,7 +1008,7 @@ export function App() {
               <Search size={18} aria-hidden="true" />
               <input
                 ref={inputRef}
-                autoFocus
+                autoFocus={active && !preview}
                 value={searchText}
                 onChange={(e) => changeSearch(e.target.value)}
                 role={vdiOpen ? "searchbox" : "combobox"}
@@ -1654,8 +1701,8 @@ export function App() {
             onChangePocketLimit={updatePocketLimit}
             careMinutes={careMinutes}
             onChangeCareMinutes={updateCareMinutes}
-            hoverOpen={hoverOpen}
-            onChangeHoverOpen={updateHoverOpen}
+            openMode={openMode}
+            onChangeOpenMode={updateOpenMode}
             weekStats={weekStats}
             onSaveKeys={async next => {
               await saveKeys(next);

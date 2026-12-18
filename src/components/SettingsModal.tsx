@@ -19,7 +19,7 @@ import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
-import type { CompanionWeekStats } from "../companionCare";
+import type { CompanionWeekStats, OpenMode } from "../companionCare";
 
 interface Props {
   /** Shared screen anchor and floating shape. */
@@ -34,9 +34,10 @@ interface Props {
   /** Gentle break reminder interval in minutes (0 disables). */
   careMinutes: number;
   onChangeCareMinutes: (minutes: number) => void;
-  /** Open the launcher automatically when hovering over the floating companion. */
-  hoverOpen: boolean;
-  onChangeHoverOpen: (enabled: boolean) => void;
+  /** Choose between non-activating preview, immediate focus and click-only. */
+  openMode: OpenMode;
+  /** Persist the selected mode and relay it to the island window. */
+  onChangeOpenMode: (mode: OpenMode) => void;
   /** Local-only weekly companion activity summary. */
   weekStats: CompanionWeekStats;
   /** Verify OS availability and persist the complete key map. */
@@ -62,8 +63,8 @@ export const SettingsModal: React.FC<Props> = ({
   onChangePocketLimit,
   careMinutes,
   onChangeCareMinutes,
-  hoverOpen,
-  onChangeHoverOpen,
+  openMode,
+  onChangeOpenMode,
   weekStats,
   onSaveKeys,
   settings,
@@ -229,13 +230,12 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
               <div className="companion-care-controls">
                 <label>
-                  <input
-                    type="checkbox"
-                    checked={hoverOpen}
-                    style={{ width: "auto" }}
-                    onChange={(e) => onChangeHoverOpen(e.target.checked)}
-                  />
-                  悬停灵宠自动展开
+                  灵宠唤出方式
+                  <select value={openMode} onChange={(e) => onChangeOpenMode(e.target.value as OpenMode)}>
+                    <option value="preview">悬停预览（推荐）</option>
+                    <option value="direct">悬停直接展开</option>
+                    <option value="click">仅点击展开</option>
+                  </select>
                 </label>
                 <label>
                   随手口袋上限（1–50）
@@ -261,6 +261,9 @@ export const SettingsModal: React.FC<Props> = ({
                   </select>
                 </label>
               </div>
+              <p>{openMode === "preview" ? "悬停片刻即可查看，移开自动收起。点击或滚动面板后保持展开。"
+                : openMode === "direct" ? "悬停后直接聚焦搜索框，点击外部或按 Esc 收起。"
+                : "鼠标经过时不展开。点击灵宠或按快捷键打开面板。"}</p>
             </div>
           </section>
           <KeySettings value={keys} change={next => { changeKeys(next); setSaveError(""); }} />

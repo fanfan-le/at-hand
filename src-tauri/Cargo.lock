@@ -1224,9 +1224,11 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-shell",
  "tauri-plugin-updater",
+ "tempfile",
  "uuid",
  "walkdir",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "zip 2.6.1",
 ]

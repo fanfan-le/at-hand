@@ -356,9 +356,15 @@ test("companion care enforces configurable pocket limits and rolls weekly local 
   assert.equal(care.saveCareMinutes(0), 0);
   assert.equal(care.readCareMinutes(), 0);
 
-  assert.equal(care.readHoverOpen(), true);
-  assert.equal(care.saveHoverOpen(false), false);
-  assert.equal(care.readHoverOpen(), false);
+  assert.equal(care.readOpenMode(), "preview");
+  store.set("at-hand-hover-open", "0");
+  assert.equal(care.readOpenMode(), "click");
+  store.set("at-hand-hover-open", "1");
+  assert.equal(care.readOpenMode(), "direct");
+  for (const mode of ["preview", "click", "direct"]) {
+    assert.equal(care.saveOpenMode(mode), mode);
+    assert.equal(care.readOpenMode(), mode);
+  }
 
   const d1 = new Date(2026, 11, 17);
   const s1 = care.recordCompanionActivity({ actions: 2, savedChars: 120, pocketCatches: 3 }, d1);

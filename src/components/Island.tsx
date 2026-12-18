@@ -9,7 +9,7 @@ import { isTauriEnv } from "../api";
 
 import { Greeter } from "../../assets/Greeter";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
-import { readHoverOpen } from "../companionCare";
+import { readOpenMode, type OpenMode } from "../companionCare";
 
 type MoodNotice = { mood: "happy" | "care" | "catch"; text?: string };
 
@@ -17,15 +17,21 @@ type MoodNotice = { mood: "happy" | "care" | "catch"; text?: string };
 export function Island({
   onOpen,
   onFiles,
+  previewCount,
 }: {
-  onOpen: () => void;
+  /** Only a deliberate hover may open without activating the panel. */
+  onOpen: (preview?: boolean) => void;
+  /** The browser demo has no native file-drop queue. */
   onFiles?: (paths: string[]) => void;
+  /** Browser demo shares its basket with the main panel. */
+  previewCount?: number;
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
-  const [pocket, setPocket] = useState(0);
-  const [hoverOpen, setHoverOpen] = useState(readHoverOpen);
+  const [nativeCount, setPocket] = useState(0);
+  const pocket = previewCount ?? nativeCount;
+  const [openMode, setOpenMode] = useState(readOpenMode);
   const [mood, setMood] = useState<MoodNotice>();
   const [available, setAvailable] = useState("");
   const [greeting, setGreeting] = useState(0);
@@ -80,13 +86,20 @@ export function Island({
   }
 
   useEffect(() => {
-    if (!isTauriEnv()) return;
+    if (!isTauriEnv()) return clearHover;
     const copied = listen<NonNullable<typeof timing>>("ocr-copied", ({ payload }) =>
       setTiming(payload),
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const bag = listen<number>("pocket-size", ({ payload }) => setPocket(payload));
-    const hoverPref = listen<boolean>("hover-open", ({ payload }) => setHoverOpen(payload));
+    const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
+      clearHover();
+      setOpenMode(payload);
+    });
+    const pocketDrag = listen<boolean>("pocket-drag", ({ payload }) => {
+      clearHover();
+      setDrag(payload);
+    });
     const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
     const hint = listen<string>("update-hint", ({ payload }) => setAvailable(payload));
     const greet = listen("greet", () => setGreeting((n) => n + 1));
@@ -100,6 +113,7 @@ export function Island({
       copied.then((off) => off());
       queue.then((off) => off());
       bag.then((off) => off());
+      pocketDrag.then((off) => off());
       hoverPref.then((off) => off());
       react.then((off) => off());
       hint.then((off) => off());
@@ -134,13 +148,13 @@ export function Island({
       data-mood={mood?.mood || ""}
       data-shape={dock.shape}
       data-side={moving ? "free" : dockSide(dock)}
-      onPointerEnter={() => {
-        if (!hoverOpen || drag || moving || grip.current || mood?.text) return;
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
         clearHover();
         hoverTimer.current = window.setTimeout(() => {
           hoverTimer.current = undefined;
-          if (!grip.current) onOpen();
-        }, 180);
+          if (!grip.current) onOpen(openMode === "preview");
+        }, openMode === "preview" ? 300 : 180);
       }}
       onPointerLeave={clearHover}
       onPointerDown={(e) => {
@@ -175,7 +189,7 @@ export function Island({
           onOpen();
         }
       }}
-      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${hoverOpen ? "悬停或点击" : "点击"}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
+      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
       aria-label={
         available
           ? "打开手边，有新版本 v" + available
@@ -191,6 +205,7 @@ export function Island({
       onDragLeave={() => setDrag(false)}
       onDrop={(e) => {
         e.preventDefault();
+        clearHover();
         setDrag(false);
         if (onFiles && e.dataTransfer.files.length)
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));

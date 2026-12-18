@@ -162,18 +162,30 @@ summary {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 17px;
-  font-weight: 700;
+  gap: 10px;
+  white-space: nowrap;
+  font-size: 19px;
+  line-height: 1;
+  font-weight: 800;
   color: #f4f8ff;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
+}
+/* The mascot stays recognizable when the visitor switches the site's companion palette. */
+.brand img {
+  flex: none;
+  filter: drop-shadow(0 2px 9px color-mix(in srgb, var(--buddy-glow) 22%, transparent));
+  transition: filter 0.35s, transform 0.24s ease-out;
+}
+.brand:is(:hover, :focus-visible) img {
+  transform: translateY(-2px) rotate(-5deg);
 }
 .brand em {
   font-style: normal;
-  font-weight: 500;
+  font-weight: 600;
   font-size: 14px;
-  color: var(--muted-dark);
-  margin-left: 3px;
+  color: #b2c6de;
+  letter-spacing: -0.025em;
+  margin-left: 2px;
 }
 .site-header nav {
   display: flex;
@@ -1923,7 +1935,7 @@ h2 {
 .footer-inner .brand {
   margin-right: auto;
 }
-.footer-inner a {
+.footer-inner a:not(.brand) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1934,6 +1946,9 @@ h2 {
 
 /* Responsive */
 @media (max-width: 960px) {
+  .site-header nav {
+    gap: 16px;
+  }
   .telemetry-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1948,6 +1963,13 @@ h2 {
   }
 }
 @media (max-width: 760px) {
+  .site-header nav {
+    gap: 12px;
+  }
+  .site-header .brand img {
+    width: 34px;
+    height: 34px;
+  }
   .site-header nav a:nth-child(-n + 4),
   .nav-gh span,
   .desktop-br,
@@ -1982,7 +2004,16 @@ h2 {
   }
 }
 
+@media (max-width: 360px) {
+  .site-header .brand em {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .brand:is(:hover, :focus-visible) img {
+    transform: none;
+  }
   :root {
     scroll-behavior: auto;
   }

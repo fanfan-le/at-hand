@@ -15,6 +15,7 @@
         "label": "main",
         "dragDropEnabled": true,
         "title": "手边 · At Hand",
+        "acceptFirstMouse": true,
         "width": 552,
         "height": 336,
         "focus": false,
