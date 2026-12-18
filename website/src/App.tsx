@@ -448,7 +448,7 @@ export default function App() {
               <Github size={16} /> <span>GitHub</span>
             </a>
             <a href="#downloads" className="nav-cta">
-              下载 {manifest?.ready ? manifest.version : "v0.2.8"} <ArrowDown size={14} />
+              下载 {manifest?.ready ? manifest.version : "v0.2.9"} <ArrowDown size={14} />
             </a>
           </nav>
         </div>
@@ -460,8 +460,8 @@ export default function App() {
             <a href="#downloads" className="hero-pill">
               <span className="pulse-dot" />
               <span>
-                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.8 已发布"} · 灵宠小屏尺寸 ·
-                玻璃扇面口袋 · 常用网址置顶
+                {manifest?.ready ? `${manifest.version} 已发布` : "v0.2.9 已发布"} · 动漫与像素新灵宠 ·
+                习惯自学习排序 · 官网浅/暗主题
               </span>
               <ArrowUpRight size={13} />
             </a>
