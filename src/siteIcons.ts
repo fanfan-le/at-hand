@@ -1,7 +1,7 @@
 import { api } from "./api";
 import type { QuickItem } from "./types";
 
-const cacheKey = "at-hand-site-icons-v1";
+const cacheKey = "at-hand-site-icons-v2";
 const preference = "at-hand-auto-site-icons";
 type Icon = { png: string; time: number };
 const pending = new Map<string, Promise<boolean>>();
@@ -15,6 +15,14 @@ export function siteOrigin(value: string) {
     if (/^https?:$/.test(url.protocol) && !url.username && !url.password) return url.origin;
   } catch { /* Unrecognised legacy values still use the globe. */ }
   return "";
+}
+
+// Separate applications sharing a host. Queries and client-side routes stay in the bookmark only.
+export function sitePage(value: string) {
+  const origin = siteOrigin(value);
+  if (!origin) return "";
+  const path = new URL(value.trim()).pathname;
+  return path === "/" ? origin : origin + path;
 }
 
 // Preserve full links as entered and supply HTTPS for bare domain names or IP addresses.
@@ -34,13 +42,13 @@ export function websiteAddress(input: string) {
 function readCache(): Map<string, Icon> {
   try {
     const rows: [string, Icon][] = JSON.parse(localStorage.getItem(cacheKey) || "[]");
-    return new Map(rows.slice(-128).filter(([origin, icon]) =>
-      !!origin && siteOrigin(origin) === origin && Number.isFinite(icon.time) &&
+    return new Map(rows.slice(-128).filter(([page, icon]) =>
+      !!page && sitePage(page) === page && Number.isFinite(icon.time) &&
       /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(icon.png)));
   } catch { return new Map(); }
 }
 const cache = readCache();
-export const cachedIcon = (origin: string) => cache.get(origin)?.png;
+export const cachedIcon = (page: string) => cache.get(page)?.png;
 export function subscribeIcons(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -79,44 +87,89 @@ async function thumbnail(bytes: ArrayBuffer) {
 }
 
 // Previews are transient. Only a successful save may persist the thumbnail.
-export function previewWebsite(origin: string) {
+export function previewWebsite(value: string, savedId?: string) {
+  const page = sitePage(value);
+  if (!page) return { page, title: Promise.resolve(""), icon: Promise.resolve("") };
   let settle!: (value: string) => void;
   const title = new Promise<string>((resolve) => { settle = resolve; });
-  const icon = api.previewWebsite(origin, settle)
+  const icon = api.previewWebsite(page, settle, savedId)
     .then((bytes) => bytes.byteLength ? thumbnail(bytes) : "")
     .catch(() => "")
     .finally(() => settle(""));
-  return { origin, title, icon };
+  return { page, title, icon };
 }
 
 export type WebsitePreview = ReturnType<typeof previewWebsite>;
 
 // Rendering a list stays offline. Reuse the in-flight preview instead of downloading twice.
-export function loadSiteIcon(item: QuickItem, refresh = false, preview?: WebsitePreview): Promise<boolean> {
-  const origin = item.kind === "url" && siteOrigin(item.value);
-  if (!origin || !item.id || (!refresh && !autoSiteIcons())) return Promise.resolve(false);
-  const existing = pending.get(origin);
+export function loadSiteIcon(item: Pick<QuickItem, "kind" | "value" | "id">, refresh = false, preview?: WebsitePreview): Promise<boolean> {
+  const page = item.kind === "url" && sitePage(item.value);
+  if (!page || !item.id || (!refresh && !autoSiteIcons())) return Promise.resolve(false);
+  const existing = pending.get(page);
   if (existing) return existing;
-  const expires = (cache.get(origin)?.time ?? 0) + 7 * 86400000;
-  const prepared = preview?.origin === origin ? preview.icon : undefined;
-  if (!prepared && !refresh && (expires > Date.now() || (retryAfter.get(origin) ?? 0) > Date.now())) {
-    return Promise.resolve(cache.has(origin));
+  const expires = (cache.get(page)?.time ?? 0) + 7 * 86400000;
+  const prepared = preview?.page === page ? preview.icon : undefined;
+  if (!prepared && !refresh && (expires > Date.now() || (retryAfter.get(page) ?? 0) > Date.now())) {
+    return Promise.resolve(cache.has(page));
   }
-  const request = (prepared ?? api.websiteIcon(item.id, origin).then(thumbnail)).then((png) => {
+  const request = (prepared ?? previewWebsite(page, item.id).icon).then((png) => {
     if (!png) throw Error("图标不可用");
-    cache.delete(origin);
-    cache.set(origin, { png, time: Date.now() });
+    cache.delete(page);
+    cache.set(page, { png, time: Date.now() });
     if (cache.size > 128) cache.delete(cache.keys().next().value!);
-    retryAfter.delete(origin);
+    retryAfter.delete(page);
     try { localStorage.setItem(cacheKey, JSON.stringify([...cache])); } catch { /* Keep the session cache. */ }
     listeners.forEach((listener) => listener());
     return true;
   }).catch(() => {
     // Offline or certificate failures must not erase a working icon or block opening a site.
     if (retryAfter.size >= 128) retryAfter.clear();
-    retryAfter.set(origin, Date.now() + 15 * 60000);
+    retryAfter.set(page, Date.now() + 15 * 60000);
     return false;
-  }).finally(() => { pending.delete(origin); });
-  pending.set(origin, request);
+  }).finally(() => { pending.delete(page); });
+  pending.set(page, request);
   return request;
+}
+
+type SavedSite = [id: string, value: string, title: string];
+
+// A label that differs from the address may be a user's alias. Never replace it in the background.
+function placeholder([, value, title]: SavedSite) {
+  const url = new URL(value);
+  return !title.trim() || title.trim() === value.trim() ||
+    [url.hostname, url.host].includes(title.trim().toLowerCase());
+}
+
+// Refresh older bookmarks in pairs without changing the search, selection, or usage order.
+export async function backfillSites(updated: (item: SavedSite, name: string) => void) {
+  if (!autoSiteIcons()) return;
+  const groups = new Map<string, SavedSite[]>();
+  for (const row of await api.savedSites()) {
+    const page = sitePage(row[1]);
+    if (!page) continue;
+    const group = groups.get(page) ?? [];
+    group.push(row);
+    groups.set(page, group);
+  }
+  const pages = groups.entries();
+  const worker = async () => {
+    for (const [page, rows] of pages) {
+      if (!autoSiteIcons()) return;
+      const missing = rows.filter(placeholder);
+      if (pending.has(page) || (retryAfter.get(page) ?? 0) > Date.now()) continue;
+      if (!missing.length && (cache.get(page)?.time ?? 0) + 7 * 86400000 > Date.now()) continue;
+      const [id, value] = rows[0];
+      const result = previewWebsite(page, id);
+      const download = loadSiteIcon({ id, value, kind: "url" }, false, result);
+      const name = await result.title;
+      for (const row of missing) {
+        if (!autoSiteIcons()) return;
+        if (name && name !== row[2] && await api.fillSiteTitle(...row, name).catch(() => false)) {
+          updated(row, name);
+        }
+      }
+      await download;
+    }
+  };
+  await Promise.all([worker(), worker()]);
 }

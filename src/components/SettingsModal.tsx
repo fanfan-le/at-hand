@@ -9,10 +9,9 @@ import {
   CloudDownload,
   ShieldCheck,
 } from "lucide-react";
-import { exit } from "@tauri-apps/plugin-process";
 import { open } from "@tauri-apps/plugin-dialog";
 import { version } from "../../package.json";
-import { api, isTauriEnv } from "../api";
+import { api, isTauriEnv, withPicker } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
 import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
@@ -57,6 +56,8 @@ interface Props {
   updateState: UpdateState;
   /** Jump to the update section when opened via a notification or the tray. */
   focusUpdate: boolean;
+  /** Windows shares a single native confirmation with the launcher and tray. */
+  onExit?: () => void;
   onClose: () => void;
   onSaveSettings: (s: AppSettings) => Promise<void>;
   onCheckUpdate: () => Promise<void>;
@@ -82,6 +83,7 @@ export const SettingsModal: React.FC<Props> = ({
   stats,
   updateState,
   focusUpdate,
+  onExit,
   onClose,
   onSaveSettings,
   onCheckUpdate,
@@ -89,12 +91,12 @@ export const SettingsModal: React.FC<Props> = ({
   onNotify,
   onImported,
 }) => {
+  const backdropPress = React.useRef(false);
   const updateCard = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     if (focusUpdate) updateCard.current?.scrollIntoView({ block: "start" });
   }, [focusUpdate, updateState.version, updateState.checking]);
   const [keys, changeKeys] = useState(shotKeys);
-  const [confirmExit, setConfirmExit] = useState(false);
   const [limitDraft, setLimitDraft] = useState(String(pocketLimit));
   const [careSelect, setCareSelect] = useState<string>(() =>
     isCareMinutePreset(careMinutes) ? String(careMinutes) : "custom",
@@ -109,15 +111,15 @@ export const SettingsModal: React.FC<Props> = ({
   const [importText, setImportText] = useState("");
   const [showImportBox, setShowImportBox] = useState(false);
 
+  // The system chooser temporarily owns focus; neither success nor cancellation closes settings.
   const pickDirectory = async (onPick: (dir: string) => void) => {
-    if (!isTauriEnv()) {
-      const manual = window.prompt("请输入文件夹绝对路径：");
-      if (manual?.trim()) onPick(manual.trim());
-      return;
-    }
-    const selected = await open({ directory: true, multiple: false });
-    if (typeof selected === "string" && selected) {
-      onPick(selected);
+    try {
+      const selected = await withPicker(async () => isTauriEnv()
+        ? open({ directory: true, multiple: false })
+        : window.prompt("请输入文件夹绝对路径：")?.trim());
+      if (typeof selected === "string" && selected) onPick(selected);
+    } catch (err) {
+      setSaveError("无法选择目录 · " + String(err));
     }
   };
 
@@ -199,7 +201,16 @@ export const SettingsModal: React.FC<Props> = ({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="偏好设置" data-companion={floating.shape} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4">
+    <div role="dialog" aria-modal="true" aria-label="偏好设置" data-companion={floating.shape}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4"
+      // Both ends must land on the backdrop. Dragging a scrollbar or selecting text must not dismiss.
+      onPointerDown={event => { backdropPress.current = event.button === 0 && event.target === event.currentTarget; }}
+      onPointerCancel={() => { backdropPress.current = false; }}
+      onClick={event => {
+        if (!saving && backdropPress.current && event.target === event.currentTarget) onClose();
+        backdropPress.current = false;
+      }}
+    >
       <div className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60 shrink-0">
           <div className="flex items-center gap-2">
@@ -554,17 +565,12 @@ export const SettingsModal: React.FC<Props> = ({
             呼出 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">{summon}</kbd>
           </span>}
           <div className="flex items-center gap-2">
-            {isTauriEnv() && /Win/i.test(navigator.platform) && (
+            {onExit && (
               <button
                 className="px-2 py-1.5 text-rose-700"
                 disabled={saving || updateState.downloading}
-                onBlur={() => setConfirmExit(false)}
-                onClick={event => {
-                  if (event.detail > 1) return;
-                  if (!confirmExit) setConfirmExit(true);
-                  else void exit(0).catch(error => setSaveError(String(error)));
-                }}
-              >{confirmExit ? "确认退出" : "退出手边"}</button>
+                onClick={onExit}
+              >退出手边</button>
             )}
             <button
               onClick={onClose}

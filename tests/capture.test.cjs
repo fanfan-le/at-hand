@@ -62,41 +62,40 @@ test("all eight handles stay in bounds when dragged past the opposite edge", () 
   }
 });
 
-// Exercise both dispatch routes with the settings modal open and no native window.
-test("settings keep screenshot and OCR active except during key recording", async () => {
+// The OS starts capture directly, even when a React page has no listeners.
+test("settings and editors keep local capture and OCR without duplicating global shortcuts", async () => {
   const handlers = {};
   const calls = [];
   let recording = false;
   const keys = load("keys", {
     document: {
       querySelector: selector => selector.includes("recording") && recording,
-      addEventListener: (name, callback) => { handlers[name] = callback; },
+      addEventListener: (name, callback, capture) => {
+        assert.equal(capture, true, "must run before editor handlers");
+        handlers[name] = callback;
+      },
       removeEventListener: name => { delete handlers[name]; },
     },
   }, {
     "../api": { isTauriEnv: () => true },
     "../launcher": { isMac: false },
-    "@tauri-apps/api/event": {
-      listen: async (name, callback) => {
-        handlers[name] = callback;
-        return () => { delete handlers[name]; };
-      },
-    },
+    "@tauri-apps/api/event": { listen: async () => () => {} },
   });
   const settings = { global: true, keys: { capture: "F1", quick: "F2" } };
-  const press = (key, extra = {}) => handlers.keydown({ key, preventDefault() {}, ...extra });
-  const start = () => keys.listenForCapture(settings, false, quick => calls.push(quick));
+  const press = (key, extra = {}) => handlers.keydown({ key, preventDefault() {}, stopPropagation() {}, ...extra });
+  const start = (fallback = false) => keys.listenForCapture(settings, fallback, quick => calls.push(quick));
   const stop = start();
   press("F1");
-  handlers["capture-shortcut"]({ payload: false });
-  handlers["capture-shortcut"]({ payload: true });
-  recording = true;
-  handlers["capture-shortcut"]({ payload: true });
-  assert.deepEqual(calls, [false, true]);
-  await stop();
+  press("F2");
+  assert.deepEqual(calls, []);
+  stop();
   assert.deepEqual(Object.keys(handlers), []);
+  const stopFallback = start(true);
+  press("F2");
+  stopFallback();
   settings.global = false;
   const stopLocal = start();
+  recording = true;
   press("F2");
   recording = false;
   press("F1", { repeat: true });
@@ -104,8 +103,8 @@ test("settings keep screenshot and OCR active except during key recording", asyn
   press("F1", { isComposing: true });
   press("F1");
   press("F2");
-  assert.deepEqual(calls, [false, true, false, true]);
-  await stopLocal();
+  assert.deepEqual(calls, [true, false, true]);
+  stopLocal();
 });
 
 test("color formatting and pixel diff highlight only changed or out-of-bounds pixels", () => {

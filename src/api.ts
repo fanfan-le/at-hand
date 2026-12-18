@@ -206,17 +206,20 @@ export const api = {
     });
   },
 
-  // Preview only the site origin. The title arrives before the image, including on slow intranets.
-  async previewWebsite(origin: string, onTitle: (title: string) => void) {
+  // The title arrives before the image. Background refreshes are checked against the saved record.
+  async previewWebsite(page: string, onTitle: (title: string) => void, savedId?: string) {
     if (!isTauriEnv()) return new ArrayBuffer(0);
     const title = new Channel<string>();
     title.onmessage = onTitle;
-    return invoke<ArrayBuffer>("preview_website", { origin, title });
+    return invoke<ArrayBuffer>("preview_website", { page, title, savedId: savedId ?? null });
   },
 
-  // Fetch by database ID. No saved path, query string or credentials leave the native store.
-  websiteIcon(id: string, origin: string) {
-    return invoke<ArrayBuffer>("website_icon", { id, origin });
+  savedSites() {
+    return invoke<[id: string, value: string, title: string][]>("saved_sites");
+  },
+
+  fillSiteTitle(id: string, value: string, previous: string, title: string) {
+    return invoke<boolean>("fill_site_title", { id, value, previous, title });
   },
 
   async upsertQuickItem(item: QuickItem): Promise<QuickItem> {

@@ -216,6 +216,33 @@ impl Database {
         )
     }
 
+    // Do not send unrelated quick items or their notes to the metadata worker.
+    pub fn saved_sites(&self) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, value, title FROM quick_items WHERE kind='url' ORDER BY pinned DESC,use_count DESC,updated_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect()
+    }
+
+    // Keep usage order and user edits intact. A late result cannot recreate a deleted bookmark.
+    pub fn fill_site_title(&self, id: &str, value: &str, previous: &str, title: &str) -> Result<bool> {
+        use rusqlite::OptionalExtension;
+        let Some((note, tags)) = self.conn.query_row(
+            "SELECT note,tags_json FROM quick_items WHERE id=?1 AND kind='url' AND value=?2 AND title=?3",
+            params![id, value, previous],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        ).optional()? else { return Ok(false) };
+        let tags = serde_json::from_str::<Vec<String>>(&tags).unwrap_or_default().join(" ");
+        let key = build_pinyin_key(&format!("{title} {note} {tags} {value}"));
+        let changed = self.conn.execute(
+            "UPDATE quick_items SET title=?4, pinyin_key=?5
+             WHERE id=?1 AND kind='url' AND value=?2 AND title=?3",
+            params![id, value, previous, title, key],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn delete_quick_item(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM quick_items WHERE id = ?1", params![id])?;
@@ -714,6 +741,33 @@ fn take_chars(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Backfill must not reorder favorites or overwrite edits made during a slow network request.
+    #[test]
+    fn website_refresh_preserves_newer_edits_and_search_order() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        db.conn.execute_batch(
+            "INSERT INTO quick_items(id,title,kind,value,updated_at,use_count) VALUES
+            ('a','example.test','url','https://example.test/app',12,4),
+            ('b','Keep','snippet','https://example.test/app',13,2);",
+        ).unwrap();
+        let sites = db.saved_sites().unwrap();
+        assert_eq!(sites.len(), 1);
+        let (id, value, old) = &sites[0];
+        assert!(!db.fill_site_title(id, "https://other.test", old, "错误").unwrap());
+        assert!(db.fill_site_title(id, value, old, "数据流动治理").unwrap());
+        assert!(!db.fill_site_title(id, value, old, "过期结果").unwrap());
+        let found = db.search_quick_items("sjldzl", Some("url")).unwrap();
+        assert_eq!(found[0].title, "数据流动治理");
+        assert_eq!((found[0].use_count, found[0].updated_at), (4, 12));
+        db.delete_quick_item(id).unwrap();
+        assert!(!db.fill_site_title(id, value, old, "过期结果").unwrap());
+        assert!(db.saved_sites().unwrap().is_empty());
+    }
 
     // Matching IDs across collections must never delete the other collection.
     #[test]

@@ -50,6 +50,18 @@
 .launcher .tools .add:after { background: #ffffff2b; }
 .launcher .tools .dock-close { background: #ffffff14; color: var(--glow); }
 .launcher .tools .dock-close:hover { background: #fff2; }
+/* Keep background collapse and full exit visually separate even at minimum width. */
+.launcher .tools .quit-app { margin-left: 4px; gap: 4px; }
+.launcher .tools .quit-app:is(:hover, :focus-visible) { background: #ff72722e; color: #ffcdcd; }
+@container frame (min-width: 540px) {
+  .launcher .tools .quit-app span { display: inline; }
+}
+@container frame (max-width: 569px) {
+  .launcher .tools .quit-app { margin-left: 1px; }
+}
+@container frame (max-width: 569px) or (700px <= width < 810px) {
+  .frame[data-win="true"] .launcher .searchbar kbd { display: none; }
+}
 .frame .launcher nav {
   background: linear-gradient(100deg, var(--paper), #fff);
   padding-bottom: 0;

@@ -12,6 +12,7 @@ import {
   CornerDownLeft,
   ChevronLeft,
   Plus,
+  Power,
   Settings, LayoutGrid,
   RefreshCw,
   Copy,
@@ -53,7 +54,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { useDeskIntake } from "./useDeskIntake";
 import { useUpdates } from "./useUpdates";
-import { loadSiteIcon, setAutoSiteIcons, type WebsitePreview } from "./siteIcons";
+import { backfillSites, loadSiteIcon, setAutoSiteIcons, type WebsitePreview } from "./siteIcons";
 import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -137,6 +138,7 @@ export function App() {
   const [incoming, setIncoming] = useState(false);
   const [fileFilter, setFileFilter] = useState("");
   const [vdiPending, setVdiPending] = useState(0);
+  const [delivering, setDelivering] = useState(false);
   const [vdi, setVdi] = useState<string[] | null>(null);
   const [format, setFormat] = useState("");
   const [popup,setPopup]=useState<Target>();
@@ -239,6 +241,15 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
+  const [focusUpdate, setFocusUpdate] = useState(false);
+  const closeSettings = useCallback(() => {
+    setShowSettings(false);
+    setFocusUpdate(false);
+  }, []);
+  // Only a confirmed collapse dismisses settings. Native dialogs may veto a blur request.
+  useEffect(() => {
+    if (!active && showSettings) closeSettings();
+  }, [active, showSettings, closeSettings]);
   const [appContext, setAppContext] = useState<AppContext | null>(null);
   const [contextEnabled, setContextEnabled] = useState(() => {
     try {
@@ -283,7 +294,16 @@ export function App() {
   }, [stash, notify]);
 
   const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);
-  const [focusUpdate, setFocusUpdate] = useState(false);
+  const windowsDesktop = isTauriEnv() && /Win/i.test(navigator.platform);
+  // Keep tray and panel exit behavior consistent while the main WebView is hidden.
+  useEffect(() => {
+    if (!windowsDesktop) return;
+    void invoke("set_exit_activity", { updating: !!updateState.downloading, delivering })
+      .catch(() => notify("无法同步退出状态"));
+  }, [windowsDesktop, updateState.downloading, delivering, notify]);
+  const requestExit = () => {
+    void invoke("request_exit").catch(() => notify("无法打开退出确认，请重试"));
+  };
 
   // The tray and banner jump directly to the upgrade control, including in compact windows.
   const openUpdates = useCallback(() => {
@@ -332,6 +352,7 @@ export function App() {
   useEffect(() => {
     if (!isTauriEnv()) return;
     const queueError=listen("queue-error",()=>notify("粘贴失败，当前项已保留，请检查目标应用权限"));
+    const started = listen("capture-started", () => setCapturing(true));
     const ended = listen("capture-ended", () => setCapturing(false));
     const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
     const ctxListener = listen<[string, string]>("flashfind:context", ({ payload }) => {
@@ -347,7 +368,7 @@ export function App() {
       notify("全局快捷键不可用，请在偏好设置中更换或点击面板截图");
     }).finally(intake.start);
     return () => {
-      for (const event of [errors, ended, queueError, ctxListener]) void event.then(off => off());
+      for (const event of [errors, started, ended, queueError, ctxListener]) void event.then(off => off());
     };
   }, [notify]);
 
@@ -410,11 +431,10 @@ export function App() {
     });
   }, []);
   useEffect(() => {
-    // Settings is a capture target too. Keep the quick-item and updater guards.
-    if (!active || capturing || editingQuick !== undefined || updateState.downloading) return;
-    const stop = listenForCapture(shotKeys, !!shortcutError, capture);
-    return () => { void stop(); };
-  }, [active, capturing, capture, shotKeys, shortcutError, editingQuick, updateState.downloading]);
+    // The current tab, form draft and download state never own screenshot or OCR shortcuts.
+    if (!active || capturing) return;
+    return listenForCapture(shotKeys, !!shortcutError, capture);
+  }, [active, capturing, capture, shotKeys, shortcutError]);
 
   async function resize() {
     if (!isTauriEnv()) {
@@ -444,6 +464,21 @@ export function App() {
       setError(true);
     }
   }, [query, scope, filter, format, searchKey]);
+
+  // One background scan per launch. Avoid a search reload that would move the current selection.
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    const timer = window.setTimeout(() => {
+      void backfillSites(([id, value, previous], title) => {
+        setResults(current => ({
+          ...current,
+          quickItems: current.quickItems.map(item =>
+            item.id === id && item.value === value && item.title === previous ? { ...item, title } : item),
+        }));
+      }).catch(() => { /* A locked database can be retried on the next launch. */ });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -601,16 +636,20 @@ export function App() {
   }, [vdi]);
   useEffect(() => {
     // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
-    if (!active || preview || capturing || (modal && !popup) || draft !== null || updateState.downloading) return;
+    // Settings accepts outside clicks but never expires just because the user stopped typing.
+    if (!active || preview || capturing || updateState.downloading) return;
+    if (!showSettings && ((modal && !popup) || draft !== null)) return;
     let composing = false;
     let idle: number;
     const reset = () => {
       clearTimeout(idle);
-      if (!composing && !vdiOpen && !pocketOpen) idle = window.setTimeout(collapse, 45000);
+      if (!composing && !vdiOpen && !pocketOpen && !showSettings) idle = window.setTimeout(collapse, 45000);
     };
     // The preview desktop shares the panel's browser window, so clicking it won't trigger blur.
     const onOutsidePress = (event: PointerEvent) => {
-      if (launcher.current && !event.composedPath().includes(launcher.current)) collapse();
+      // The settings backdrop is a sibling of the launcher. It handles its own clicks.
+      const surface = showSettings ? launcher.current?.parentElement : launcher.current;
+      if (surface && !pickerActive() && !event.composedPath().includes(surface)) collapse();
     };
     // Native focus changes also fire when Windows switches away from a WebView2 child.
     let disposed = false;
@@ -629,7 +668,7 @@ export function App() {
       if (!disposed && !pickerActive() && !hovering) outside.start();
     };
     // Native Tauri drop events carry the visual state only. Rust checks and queues the full paths once.
-    const dropListener = isTauriEnv() && (vdiOpen || pocketOpen) && !popup
+    const dropListener = isTauriEnv() && (vdiOpen || pocketOpen) && !popup && !showSettings
       ? getCurrentWindow().onDragDropEvent(({ payload }) => {
           if (disposed) return;
           const inside = payload.type === "enter" || payload.type === "over";
@@ -675,7 +714,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, preview, capturing, modal, popup, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
+  }, [active, preview, capturing, modal, popup, showSettings, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {
@@ -884,8 +923,7 @@ export function App() {
       if (editingQuick !== undefined || showSettings) {
         if (e.key === "Escape") {
           setEditingQuick(undefined);
-          setShowSettings(false);
-          setFocusUpdate(false);
+          closeSettings();
         }
         return;
       }
@@ -962,7 +1000,7 @@ export function App() {
     selectedIdx,
     pending,
     editingQuick,
-    showSettings,
+    showSettings, closeSettings,
     batch, popup, desk,
     unified,
     secondary,
@@ -1026,6 +1064,8 @@ export function App() {
     return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />;
 
   const searchText = pocketOpen ? pocketFilter : vdiOpen ? fileFilter : query;
+  // Leave room for the separate exit action, even with an update button on screen.
+  const compactHint = pocketOpen || vdiOpen ? "筛选" : "搜索";
   // Filtering local names must not trigger a global search or change the previous tab's query.
   function changeSearch(text: string) {
     if (pocketOpen) setPocketFilter(text);
@@ -1039,7 +1079,7 @@ export function App() {
   return (
     <>
       {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />}
-      <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
+      <div hidden={!active} className="frame" data-win={windowsDesktop} data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={!pocketOpen && !vdiOpen && detail && narrow}
           // The desktop receives paths through Tauri. Only the browser preview handles DOM files.
           onDragOver={(e) => {
@@ -1072,6 +1112,7 @@ export function App() {
                 aria-expanded={pocketOpen || vdiOpen ? undefined : !!selected}
                 aria-activedescendant={!pocketOpen && !vdiOpen && selected ? "result-" + selectedIdx : undefined}
                 placeholder={
+                  windowsDesktop && narrow ? compactHint :
                   pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选左侧文件和文件夹" :
                   scope === "all"
                     ? "搜索文件、常用和剪贴板"
@@ -1148,6 +1189,11 @@ export function App() {
               <button className="dock-close" onClick={collapse} title="收起到悬浮入口 (Esc)" aria-label="收起">
                 收起 <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
               </button>
+              {windowsDesktop && (
+                <button className="quit-app" title="退出手边（停止后台运行）" aria-label="退出手边" onClick={requestExit}>
+                  <Power size={16} aria-hidden="true" /><span>退出</span>
+                </button>
+              )}
             </div>
           </header>
           {banner && !updateState.downloading && (
@@ -1296,10 +1342,10 @@ export function App() {
               filter={fileFilter}
               clearFilter={() => setFileFilter("")}
               pendingChanged={setVdiPending}
+              onBusyChange={setDelivering}
               addFiles={addFiles}
               stash={stashInPanel}
-              clearFiles={() => setVdi([])}
-              removeFile={(path) => setVdi((prev) => prev?.filter((p) => p !== path) ?? null)}
+              editQueue={edit => setVdi(prev => prev && edit(prev))}
               directory={settings.vdiDropDir}
               recent={settings.vdiRecentDirs}
               onBack={() => setVdiOpen(false)}
@@ -1737,7 +1783,8 @@ export function App() {
             stats={stats}
             updateState={updateState}
             focusUpdate={focusUpdate}
-            onClose={() => { setShowSettings(false); setFocusUpdate(false); }}
+            onExit={windowsDesktop ? requestExit : undefined}
+            onClose={closeSettings}
             onSaveSettings={async (s) => {
               const next = withVdiHistory(s, settings.vdiDropDir);
               await api.saveSettings(next);

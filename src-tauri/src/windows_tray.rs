@@ -1,0 +1,163 @@
+//! A notification-area fallback independent of the taskbar and the hidden WebView.
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, WebviewWindow,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+#[derive(Default)]
+struct ExitState {
+    confirming: AtomicBool,
+    activity: AtomicU8,
+}
+
+pub fn confirming(app: &AppHandle) -> bool {
+    app.try_state::<ExitState>()
+        .is_some_and(|state| state.confirming.load(Ordering::Acquire))
+}
+
+// The native menu remains interactive even after the user collapses a busy launcher.
+#[tauri::command]
+pub fn set_exit_activity(window: WebviewWindow, updating: bool, delivering: bool) {
+    if window.label() == "main" {
+        let activity = if updating {
+            2
+        } else if delivering {
+            1
+        } else {
+            0
+        };
+        window
+            .state::<ExitState>()
+            .activity
+            .store(activity, Ordering::Release);
+    }
+}
+
+fn blocked(activity: u8, capturing: bool) -> Option<&'static str> {
+    match activity {
+        2 => Some("手边正在更新，请等待更新完成。"),
+        1 => Some("VDI 正在投递文件，请等待投递完成。"),
+        _ if capturing => Some("请先完成或取消当前截图。"),
+        _ => None,
+    }
+}
+
+// Ask natively so a tray action never has to expose search results or clipboard history.
+fn confirm_exit(app: &AppHandle) {
+    let state = app.state::<ExitState>();
+    if state.confirming.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let busy = blocked(
+        state.activity.load(Ordering::Acquire),
+        app.state::<crate::screenshot::Capture>().active(),
+    );
+    let mut prompt =
+        app.dialog()
+            .message(busy.unwrap_or(
+                "退出后，灵宠和全局快捷键将停止，随手口袋的暂存清单会清空。原文件保留。",
+            ))
+            .title(if busy.is_some() {
+                "手边 · 暂时无法退出"
+            } else {
+                "退出手边？"
+            });
+    if busy.is_none() {
+        prompt = prompt.buttons(MessageDialogButtons::OkCancelCustom(
+            "退出手边".into(),
+            "取消".into(),
+        ));
+    }
+    if let Some(main) = app
+        .get_webview_window("main")
+        .filter(|win| win.is_visible().unwrap_or(false))
+    {
+        prompt = prompt.parent(&main);
+    }
+    let app = app.clone();
+    prompt.show(move |confirmed| {
+        let state = app.state::<ExitState>();
+        state.confirming.store(false, Ordering::Release);
+        if !confirmed || busy.is_some() {
+            return;
+        }
+        // A global shortcut or an update may have started while the prompt was visible.
+        if blocked(
+            state.activity.load(Ordering::Acquire),
+            app.state::<crate::screenshot::Capture>().active(),
+        )
+        .is_some()
+        {
+            return;
+        }
+        if let Some(main) = app
+            .get_webview_window("main")
+            .filter(|win| win.is_visible().unwrap_or(false))
+        {
+            crate::layout::remember(&main);
+        }
+        app.exit(0);
+    });
+}
+
+#[tauri::command]
+pub fn request_exit(window: WebviewWindow) {
+    if window.label() == "main" {
+        confirm_exit(window.app_handle());
+    }
+}
+
+// Keep left-click deterministic even if clicking the notification area just blurred the panel.
+pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(ExitState::default());
+    let open = MenuItem::with_id(app, "tray-open", "打开手边", true, None::<&str>)?;
+    let pocket = MenuItem::with_id(app, "tray-pocket", "随手口袋", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "tray-capture", "区域截图", true, None::<&str>)?;
+    let ocr = MenuItem::with_id(app, "tray-ocr", "框选识字", true, None::<&str>)?;
+    let divider = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "退出手边", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &pocket, &capture, &ocr, &divider, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("at-hand")
+        .tooltip("手边 · At Hand  |  左键打开，右键菜单")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                crate::open_launcher(tray.app_handle().clone());
+            }
+        })
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "tray-open" => crate::open_launcher(app.clone()),
+            "tray-pocket" => {
+                crate::open_launcher(app.clone());
+                let _ = app.emit_to("main", "desk-tools", ());
+            }
+            "tray-capture" => crate::start_capture(app, false),
+            "tray-ocr" => crate::start_capture(app, true),
+            "tray-quit" => confirm_exit(app),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+#[test]
+fn exit_waits_for_background_work_even_after_the_panel_collapses() {
+    assert!(blocked(0, false).is_none());
+    assert!(blocked(0, true).is_some());
+    assert!(blocked(1, false).unwrap().contains("VDI"));
+    assert!(blocked(2, false).unwrap().contains("更新"));
+}

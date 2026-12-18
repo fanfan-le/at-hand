@@ -16,8 +16,8 @@ use tauri::{
 
 const LIMIT: usize = 256 * 1024;
 
-// Drop the saved path, query, and fragment before making any network request.
-fn root(value: &str) -> Option<Url> {
+// A browser tab belongs to a page, not just its host. Never send user parameters or fragments.
+fn page_url(value: &str) -> Option<Url> {
     let mut url = Url::parse(value.trim()).ok()?;
     if !matches!(url.scheme(), "https" | "http")
         || !url.username().is_empty()
@@ -25,7 +25,6 @@ fn root(value: &str) -> Option<Url> {
     {
         return None;
     }
-    url.set_path("/");
     url.set_query(None);
     url.set_fragment(None);
     Some(url)
@@ -34,7 +33,8 @@ fn root(value: &str) -> Option<Url> {
 // Parse link attributes without rendering the page or loading scripts, styles, or external hosts.
 struct SiteHead<'a> {
     base: &'a Url,
-    links: RefCell<Vec<Url>>,
+    document_base: RefCell<Option<Url>>,
+    links: RefCell<Vec<(u8, Url)>>,
     in_title: Cell<bool>,
     title: RefCell<String>,
     alternate: RefCell<String>,
@@ -78,24 +78,38 @@ impl TokenSink for SiteHead<'_> {
             "meta" if attr("property").eq_ignore_ascii_case("og:title") => {
                 self.alternate.replace(attr("content").to_string());
             }
-            "link" if self.links.borrow().len() < 2 => {
-                let icon = attr("rel").split_ascii_whitespace().any(|v| {
-                    v.eq_ignore_ascii_case("icon") || v.eq_ignore_ascii_case("apple-touch-icon")
-                });
-                if icon {
-                    if let Ok(mut url) = self.base.join(attr("href")) {
-                        url.set_fragment(None);
-                        let mut links = self.links.borrow_mut();
-                        if matches!(url.scheme(), "https" | "http")
-                            && url.origin() == self.base.origin()
-                            && url.username().is_empty()
-                            && url.password().is_none()
-                            && url.path() != "/"
-                            && url.path() != "/favicon.ico"
-                            && !links.contains(&url)
-                        {
-                            links.push(url);
-                        }
+            "base" if self.document_base.borrow().is_none() && !attr("href").is_empty() => {
+                if let Ok(url) = self.base.join(attr("href")) {
+                    self.document_base.replace(Some(url));
+                }
+            }
+            "link" if self.links.borrow().len() < 64 && !attr("href").trim().is_empty() => {
+                // Tab icons outrank touch icons regardless of source order. Prefer small square sizes.
+                let has = |name: &str| {
+                    attr("rel")
+                        .split_ascii_whitespace()
+                        .any(|v| v.eq_ignore_ascii_case(name))
+                };
+                let rank = if has("icon") {
+                    match attr("sizes").to_ascii_lowercase().as_str() {
+                        "32x32" | "any" => 0,
+                        "16x16" | "48x48" | "" => 1,
+                        _ => 2,
+                    }
+                } else if has("apple-touch-icon") {
+                    3
+                } else {
+                    return TokenSinkResult::Continue;
+                };
+                let base = self.document_base.borrow();
+                if let Ok(mut url) = base.as_ref().unwrap_or(self.base).join(attr("href").trim()) {
+                    url.set_fragment(None);
+                    if url.origin() == self.base.origin()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url != *self.base
+                    {
+                        self.links.borrow_mut().push((rank, url));
                     }
                 }
             }
@@ -112,6 +126,7 @@ fn metadata(base: &Url, html: &[u8]) -> (String, Vec<Url>) {
     let parser = Tokenizer::new(
         SiteHead {
             base,
+            document_base: RefCell::default(),
             links: RefCell::default(),
             in_title: Cell::new(false),
             title: RefCell::default(),
@@ -136,11 +151,23 @@ fn metadata(base: &Url, html: &[u8]) -> (String, Vec<Url>) {
         })
         .take(120)
         .collect();
-    (title, head.links.into_inner())
+    let mut links = head.links.into_inner();
+    links.reverse();
+    links.sort_by_key(|(rank, _)| *rank);
+    let mut icons = Vec::new();
+    for (_, url) in links {
+        if !icons.contains(&url) {
+            icons.push(url);
+            if icons.len() == 3 {
+                break;
+            }
+        }
+    }
+    (title, icons)
 }
 
 // Bound chunked responses too. A login page returned for favicon.ico is not an image.
-async fn read(client: &Client, url: Url, page: bool) -> Option<Vec<u8>> {
+async fn read(client: &Client, url: Url, page: bool) -> Option<(Url, Vec<u8>)> {
     let mut response = client.get(url).send().await.ok()?;
     if !response.status().is_success() {
         return None;
@@ -157,7 +184,7 @@ async fn read(client: &Client, url: Url, page: bool) -> Option<Vec<u8>> {
         }
     }
     if page {
-        return Some(bytes);
+        return Some((response.url().clone(), bytes));
     }
     let image = bytes.starts_with(b"\0\0\x01\0")
         || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
@@ -170,7 +197,7 @@ async fn read(client: &Client, url: Url, page: bool) -> Option<Vec<u8>> {
             .to_str()
             .ok()?
             .starts_with("image/svg+xml");
-    image.then_some(bytes)
+    image.then(|| (response.url().clone(), bytes))
 }
 
 // The editor and saved records share the updater's TLS provider and certificate checks.
@@ -199,69 +226,107 @@ fn site_client() -> Option<Client> {
         .ok()
 }
 
-// Try the conventional icon first for saved links. In the editor deliver the title as soon
-// as the homepage arrives so saving does not have to wait for an image download.
-async fn fetch(base: Url, title: Option<Channel<String>>) -> Option<Vec<u8>> {
+// Resolve relative icons against the final same-origin URL, including trailing-slash redirects.
+async fn fetch(page: Url, title: Option<Channel<String>>) -> Option<Vec<u8>> {
     let client = site_client()?;
-    let conventional = base.join("/favicon.ico").ok()?;
-    if title.is_none() {
-        if let Some(bytes) = read(&client, conventional.clone(), false).await {
-            return Some(bytes);
-        }
-    }
-    let html = read(&client, base.clone(), true).await.unwrap_or_default();
-    let (name, mut icons) = metadata(&base, &html);
+    let conventional = page.join("/favicon.ico").ok()?;
+    let (name, mut icons) = read(&client, page, true)
+        .await
+        .map(|(base, html)| metadata(&base, &html))
+        .unwrap_or_default();
     if let Some(channel) = title {
         let _ = channel.send(name);
+    }
+    if !icons.contains(&conventional) {
         icons.push(conventional);
     }
     for icon in icons {
-        if let Some(bytes) = read(&client, icon, false).await {
+        if let Some((_, bytes)) = read(&client, icon, false).await {
             return Some(bytes);
         }
     }
     None
 }
 
-// Only the visible URL editor initiates a preview. Accept a bare origin, never a page URL.
+// Only an open editor may preview an unsaved page. Background lookups verify the saved path.
 #[tauri::command]
 pub async fn preview_website(
     window: Window,
-    origin: String,
-    title: Channel<String>,
-) -> Result<Response, ()> {
-    if window.label() != "main" || !window.is_visible().unwrap_or(false) {
-        return Err(());
-    }
-    let base = root(&origin)
-        .filter(|u| u.origin().ascii_serialization() == origin)
-        .ok_or(())?;
-    Ok(Response::new(
-        fetch(base, Some(title)).await.unwrap_or_default(),
-    ))
-}
-
-// Never hold SQLite during network I/O. Check the origin again in case the item was edited.
-#[tauri::command]
-pub async fn website_icon(
-    window: Window,
     state: State<'_, AppState>,
-    id: String,
-    origin: String,
+    page: String,
+    saved_id: Option<String>,
+    title: Channel<String>,
 ) -> Result<Response, ()> {
     if window.label() != "main" {
         return Err(());
     }
-    let value = state
+    let url = page_url(&page).ok_or(())?;
+    if let Some(id) = saved_id {
+        let saved = state
+            .db
+            .lock()
+            .map_err(|_| ())?
+            .saved_url(&id)
+            .map_err(|_| ())?;
+        if page_url(&saved).as_ref() != Some(&url) {
+            return Err(());
+        }
+    } else if !window.is_visible().unwrap_or(false) {
+        return Err(());
+    }
+    Ok(Response::new(
+        fetch(url, Some(title)).await.unwrap_or_default(),
+    ))
+}
+
+// Scan only URL records, including bookmarks beyond the 40 visible search results.
+#[tauri::command]
+pub fn saved_sites(
+    window: Window,
+    state: State<'_, AppState>,
+) -> Result<Vec<(String, String, String)>, ()> {
+    if window.label() != "main" {
+        return Err(());
+    }
+    state
         .db
         .lock()
         .map_err(|_| ())?
-        .saved_url(&id)
-        .map_err(|_| ())?;
-    let base = root(&value)
-        .filter(|u| u.origin().ascii_serialization() == origin)
-        .ok_or(())?;
-    fetch(base, None).await.map(Response::new).ok_or(())
+        .saved_sites()
+        .map_err(|_| ())
+}
+
+// Compare the original name and URL before accepting an asynchronous title.
+#[tauri::command]
+pub fn fill_site_title(
+    window: Window,
+    state: State<'_, AppState>,
+    id: String,
+    value: String,
+    previous: String,
+    title: String,
+) -> Result<bool, ()> {
+    if window.label() != "main" || title.trim().is_empty() || title.chars().count() > 120 {
+        return Err(());
+    }
+    let url = page_url(&value).ok_or(())?;
+    let origin = url.origin().ascii_serialization();
+    let host = origin.split_once("://").ok_or(())?.1;
+    if !previous.trim().is_empty()
+        && previous.trim() != value.trim()
+        && !previous.trim().eq_ignore_ascii_case(host)
+        && !previous
+            .trim()
+            .eq_ignore_ascii_case(url.host_str().unwrap_or_default())
+    {
+        return Ok(false);
+    }
+    state
+        .db
+        .lock()
+        .map_err(|_| ())?
+        .fill_site_title(&id, &value, &previous, &title)
+        .map_err(|_| ())
 }
 
 #[cfg(test)]
@@ -269,12 +334,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_paths_and_credentials_never_enter_requests() {
+    fn saved_queries_fragments_and_credentials_never_enter_requests() {
         assert_eq!(
-            root("https://example.test:8443/chat/secret?key=abc#page")
+            page_url("https://example.test:8443/chat/secret?key=abc#page")
                 .unwrap()
                 .as_str(),
-            "https://example.test:8443/"
+            "https://example.test:8443/chat/secret"
         );
         for value in [
             "file:///private",
@@ -282,7 +347,7 @@ mod tests {
             "data:image/png,x",
             "bad",
         ] {
-            assert!(root(value).is_none());
+            assert!(page_url(value).is_none());
         }
     }
 
@@ -291,15 +356,14 @@ mod tests {
     fn private_site_without_default_icon_uses_its_link() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = root(&format!(
+        let base = page_url(&format!(
             "http://{}/private?q=123",
             listener.local_addr().unwrap()
         ))
         .unwrap();
         let server = std::thread::spawn(move || {
             for (path, body) in [
-                ("/favicon.ico", &b"<html>sign in</html>"[..]),
-                ("/", &b"<link rel='icon' href='/logo.png'>"[..]),
+                ("/private", &b"<link rel='icon' href='/logo.png'>"[..]),
                 ("/logo.png", &b"\x89PNG\r\n\x1a\nfixture"[..]),
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
@@ -307,7 +371,7 @@ mod tests {
                 let count = stream.read(&mut buf).unwrap();
                 let request = String::from_utf8_lossy(&buf[..count]);
                 assert!(request.starts_with(&format!("GET {path} HTTP/")));
-                assert!(!request.contains("private") && !request.contains("q=123"));
+                assert!(!request.contains("q=123"));
                 write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
@@ -327,7 +391,7 @@ mod tests {
     fn preview_streams_title_before_icon() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = root(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let base = page_url(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
         let (send, receive) = std::sync::mpsc::channel();
         let channel = Channel::new(move |body| {
             if let tauri::ipc::InvokeResponseBody::Json(value) = body {
@@ -369,7 +433,7 @@ mod tests {
 
     #[test]
     fn site_title_is_plain_text_and_ignores_script_markup() {
-        let base = root("https://example.test").unwrap();
+        let base = page_url("https://example.test").unwrap();
         let html = r#"<script>const t = '<title>错误标题</title>'</script>
             <meta property="og:title" content="备用">
             <TITLE>  研发  &amp;
@@ -387,8 +451,21 @@ mod tests {
     }
 
     #[test]
+    fn tab_icon_uses_page_base_and_precedes_touch_and_fallback_icons() {
+        let page = page_url("https://example.test/system/dashboard").unwrap();
+        let html = br#"<base href="../app/"><link rel="apple-touch-icon" href="touch.png">
+            <link rel="icon" sizes="192x192" href="big.png">
+            <link rel="shortcut icon" sizes="32x32" href="tab.png">"#;
+        let (_, urls) = metadata(&page, html);
+        assert_eq!(
+            urls.iter().map(Url::path).collect::<Vec<_>>(),
+            ["/app/tab.png", "/app/big.png", "/app/touch.png"]
+        );
+    }
+
+    #[test]
     fn only_site_owned_icons_are_candidates() {
-        let base = root("https://example.test/").unwrap();
+        let base = page_url("https://example.test/").unwrap();
         let html = br#"<link rel=icon href="//cdn.test/abc.png">
             <link rel=icon href="http://example.test/x">
             <link href="https://example.test:8888/x" rel="icon">

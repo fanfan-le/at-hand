@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   chord,
   keyLabels,
@@ -60,18 +60,28 @@ export function KeySettings({
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pointerdown", onPointerDown, true);
-    // If the user presses a currently active OS global capture hotkey while recording,
-    // Rust emits `capture-shortcut` instead of letting WKWebView see keydown.
-    const offNative = isTauriEnv()
-      ? listen<boolean>("capture-shortcut", ({ payload }) => {
-          const active = readKeys().keys;
-          applyKey(payload ? active.quick : active.capture);
-        })
-      : null;
+    // Only a focused recorder can consume a system shortcut. End the lease on blur or unmount.
+    const cancel = () => record(undefined);
+    window.addEventListener("blur", cancel);
+    const channel = isTauriEnv() ? new Channel<boolean>() : null;
+    let disposed = false;
+    if (channel) {
+      channel.onmessage = quick => {
+        if (!disposed) applyKey(quick ? readKeys().keys.quick : readKeys().keys.capture);
+      };
+      void invoke("record_capture_key", { channel }).catch(() => {
+        if (!disposed) {
+          warn("无法录入全局按键，请重试");
+          cancel();
+        }
+      });
+    }
     return () => {
+      disposed = true;
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
-      if (offNative) void offNative.then((fn) => fn());
+      window.removeEventListener("blur", cancel);
+      if (channel) void invoke("record_capture_key", { channel: null }).catch(() => {});
     };
   }, [recording, value, change]);
 

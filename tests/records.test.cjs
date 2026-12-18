@@ -29,6 +29,19 @@ test("pocket paste requests only the file list and leaves pending VDI drops unto
   assert.deepEqual(commands, ["paste_pocket_files"]);
 });
 
+test("VDI clear removes only pending and failed paths, retaining successes and concurrent drops", () => {
+  const { pendingPaths, withoutPaths } = helpers("vdiQueue");
+  const files = ["C:/a/spec.pdf", "C:/b/spec.pdf", "C:/notes.txt"];
+  const results = new Map([[files[0], { dest: "D:/inbox/spec.pdf" }], [files[1], { error: "busy" }]]);
+  const pending = pendingPaths(files, results);
+  assert.deepEqual(Array.from(pending), files.slice(1));
+  assert.deepEqual(Array.from(withoutPaths([...files, "new.docx"], pending)), [files[0], "new.docx"]);
+  assert.deepEqual(Array.from(withoutPaths(files, [files[1]])), [files[0], files[2]]);
+  assert.equal(pendingPaths([files[0]], results).length, 0);
+  assert.equal(withoutPaths(files, pendingPaths(files, new Map())).length, 0);
+  assert.equal(files.length, 3);
+});
+
 test("VDI choosers only suspend outside-click handling until they close", async () => {
   let finish;
   const { api, pickerActive, withPicker } = loadApi(
@@ -134,6 +147,38 @@ function fakeClock() {
     },
   };
 }
+
+test("pet hover requires a stationary pointer and ignores re-entry from snapping after a drag", async () => {
+  const clock = fakeClock();
+  const { islandHover } = helpers("islandHover", { window: clock });
+  const hover = islandHover();
+  let opens = 0;
+  const enter = (x, mode = "preview") => hover.enter(x, 50, mode, () => opens++);
+  enter(40);
+  const first = [...clock.timers.keys()][0];
+  hover.move(42, 51);
+  assert.ok(clock.timers.has(first));
+  hover.move(47, 50);
+  assert.equal(clock.timers.has(first), false);
+  assert.equal(clock.timers.size, 1);
+  hover.cancel();
+  hover.move(100, 50);
+  assert.equal(clock.timers.size, 0);
+  hover.release(100, 50);
+  enter(100);
+  hover.move(103, 51);
+  assert.equal(clock.timers.size, 0);
+  hover.leave();
+  enter(100);
+  assert.equal(clock.timers.size, 0);
+  hover.leave();
+  enter(119, "direct");
+  await clock.fire();
+  assert.equal(opens, 1);
+  hover.leave();
+  enter(119, "click");
+  assert.equal(clock.timers.size, 0);
+});
 
 test("desktop drag survives blur, cancellation folds the panel, focus cancels stale checks", async () => {
   const clock = fakeClock();
@@ -376,6 +421,22 @@ test("website addresses keep the full link, default to HTTPS and reject credenti
   }
 });
 
+test("tab previews use separate page paths without query strings, fragments or credentials", async () => {
+  const calls = [];
+  const api = { previewWebsite: async (page, send) => {
+    calls.push(page);
+    send(page.endsWith("/flow/") ? "数据流动治理" : "控制台");
+    return new ArrayBuffer(0);
+  } };
+  const { previewWebsite } = helpers("siteIcons", { require: () => ({ api }) });
+  const first = previewWebsite("https://example.test/flow/?private=1#table");
+  const second = previewWebsite("https://example.test/admin");
+  assert.equal(await first.title, "数据流动治理");
+  assert.equal(await second.title, "控制台");
+  assert.equal(await previewWebsite("https://user:pw@example.test").title, "");
+  assert.deepEqual(calls, ["https://example.test/flow/", "https://example.test/admin"]);
+});
+
 test("site names arrive before icons and an offline lookup settles both fields", async () => {
   let finish;
   const api = {
@@ -404,9 +465,40 @@ test("site icons use only the saved URL origin, with scheme and port boundaries"
   }
 });
 
+test("legacy sites refresh per page and keep aliases, changed records and offline opt-outs", async () => {
+  const updates = [], calls = [];
+  const rows = [
+    ["a", "https://example.test/one?private=1", "example.test"],
+    ["b", "https://example.test/one#route", "手动名称"],
+    ["c", "https://example.test/two", "https://example.test/two"],
+    ["d", "https://example.test/one", ""],
+    ["e", "file:///invalid", ""],
+  ];
+  let enabled = false;
+  const api = {
+    savedSites: async () => rows,
+    previewWebsite: async (page, send) => {
+      calls.push(page);
+      send("标签 " + page.split("/").pop());
+      return new ArrayBuffer(0);
+    },
+    fillSiteTitle: async id => id !== "d",
+  };
+  const { backfillSites } = helpers("siteIcons", {
+    require: () => ({ api }), localStorage: { getItem: () => enabled ? null : "off" },
+  });
+  const run = () => backfillSites(([id], title) => updates.push([id, title]));
+  await run();
+  assert.deepEqual(calls, []);
+  enabled = true;
+  await run();
+  assert.deepEqual(calls.sort(), ["https://example.test/one", "https://example.test/two"]);
+  assert.deepEqual(updates.sort(), [["a", "标签 one"], ["c", "标签 two"]]);
+});
+
 test("website icon lookup is explicit, coalesces same-site requests and backs off offline", async () => {
   const calls = [];
-  const api = { websiteIcon: async (...args) => { calls.push(args); throw Error("offline"); } };
+  const api = { previewWebsite: async (page, _send, id) => { calls.push([id, page]); throw Error("offline"); } };
   const storage = new Map();
   const { loadSiteIcon, setAutoSiteIcons } = helpers("siteIcons", {
     require: () => ({ api }),
@@ -420,7 +512,7 @@ test("website icon lookup is explicit, coalesces same-site requests and backs of
   assert.equal(loadSiteIcon({ ...item, id: "another" }), request);
   assert.equal(await request, false);
   await loadSiteIcon(item);
-  assert.deepEqual(calls, [["saved", "https://docs.example.test"]]);
+  assert.deepEqual(calls, [["saved", "https://docs.example.test/private"]]);
   setAutoSiteIcons(false);
   await loadSiteIcon({ ...item, value: "https://other.example.test/" });
   assert.equal(calls.length, 1);

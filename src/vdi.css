@@ -120,6 +120,17 @@
 .vdi-target[data-over=true] { box-shadow: inset 0 0 0 2px var(--accent); }
 .vdi-heading { height: 26px; flex-shrink: 0; }
 .vdi-heading strong { margin-right: auto; }
+.vdi-target .vdi-heading { white-space: nowrap; }
+.vdi-target .vdi-heading .vdi-clear-pending { color: var(--muted); gap: 4px; }
+.vdi-target .vdi-heading .vdi-clear-pending:enabled:hover { color: #b21a3c; background: #fff0f3; }
+.vdi-target .vdi-heading .vdi-undo-clear { background: var(--wash); gap: 4px; }
+@container frame (width < 690px) {
+  .vdi-clear-suffix { display: none; }
+}
+@container frame (width < 535px) {
+  .vdi-target .vdi-heading .vdi-heading-detail,
+  .vdi-target .vdi-heading :is(.vdi-clear-pending, .vdi-undo-clear) svg { display: none; }
+}
 .vdi-heading button, .vdi-location small, .vdi-add { color: var(--accent); font-size: 12px; }
 .vdi-location { border: 1px solid var(--line); border-radius: 9px; background: white; }
 .vdi-location button:last-child { flex: 1; text-align: left; }

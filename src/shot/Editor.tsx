@@ -10,6 +10,10 @@ import {
   Highlighter,
   ImagePlus,
   FilePlus2,
+  QrCode,
+  Table2,
+  EyeOff,
+  ChevronsDown,
   Monitor,
   Pencil,
   Pin,
@@ -54,6 +58,16 @@ const colors = [
 const native = isTauriEnv();
 const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max));
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+// Close a window that cannot be presented so it cannot block the next capture.
+async function presentEditor() {
+  try {
+    await invoke("present_editor");
+  } catch (error) {
+    await emitTo("main", "capture-error", String(error)).catch(() => {});
+    await getCurrentWindow().close();
+  }
+}
 
 // Desktop screenshots get a dedicated native window. Demo pins stay on the example desktop.
 export function ShotHost() {
@@ -142,7 +156,7 @@ function Editor({
     [],
   );
   const [busy, setBusy] = useState(false);
-  const [bar, setBar] = useState({ width: 620, height: 100 });
+  const [barHeight, setBarHeight] = useState(90);
   const drag = useRef<{ start: Point; id: number; selecting: boolean; edge?: Edge; base?: Box }>();
   const [lens, setLens] = useState<Point>();
   const layer = useRef<HTMLCanvasElement>(null);
@@ -184,7 +198,7 @@ function Editor({
         })
         .catch(async (e) => {
           setMessage("无法加载 30 秒回看 · " + String(e));
-          if (native) await getCurrentWindow().show();
+          if (native) await presentEditor();
         });
     } else {
       initialFrame()
@@ -193,7 +207,7 @@ function Editor({
         })
         .catch(async (e) => {
           setMessage("无法加载截图 · " + String(e));
-          if (native) await getCurrentWindow().show();
+          if (native) await presentEditor();
         });
     }
     return () => {
@@ -203,17 +217,13 @@ function Editor({
   }, [replay]);
   useLayoutEffect(() => {
     if (!image) return;
-    if (native)
-      void getCurrentWindow()
-        .show()
-        .then(() => getCurrentWindow().setFocus());
+    if (native) void presentEditor();
     setView(viewport());
   }, [image]);
   useLayoutEffect(() => {
     if (!menu.current) return;
     const observer = new ResizeObserver(([entry]) => {
-      const { offsetWidth: width, offsetHeight: height } = entry.target as HTMLElement;
-      setBar({ width, height });
+      setBarHeight((entry.target as HTMLElement).offsetHeight);
     });
     observer.observe(menu.current);
     return () => observer.disconnect();
@@ -546,13 +556,16 @@ function Editor({
     width: box.width * ratio,
     height: box.height * ratio,
   };
+  // Match the selection horizontally. For tiny crops keep a usable, screen-clamped toolbar.
+  const minBarWidth = view.width >= 696 ? 680 : 384;
+  const barWidth = Math.min(Math.max(crop?.width ?? 0, minBarWidth), Math.max(0, view.width - 16));
   const bottom = crop ? crop.top + crop.height : 0;
   const toolbarY =
-    bottom + bar.height + 22 <= view.height
+    bottom + barHeight + 22 <= view.height
       ? bottom + 11
-      : crop && crop.top > bar.height + 20
-        ? crop.top - bar.height - 10
-        : view.height - bar.height - 10;
+      : crop && crop.top > barHeight + 20
+        ? crop.top - barHeight - 10
+        : view.height - barHeight - 10;
 
   return (
     <div className="shot" role="dialog" aria-label="截图标注">
@@ -739,11 +752,11 @@ function Editor({
           className="shot-menu"
           style={{
             top: Math.max(6, toolbarY),
-            left:
-              clamp(crop.left + crop.width / 2 - bar.width / 2 - 8, view.width - bar.width - 16) + 8,
+            width: barWidth,
+            left: 8 + clamp(crop.left + (crop.width - barWidth) / 2 - 8, view.width - barWidth - 16),
           }}
         >
-          <div role="toolbar" aria-label="标注工具">
+          <div className="shot-tools" role="toolbar" aria-label="标注工具">
             {tools.map(([id, name, Icon]) => (
               <button
                 key={id}
@@ -775,7 +788,8 @@ function Editor({
             <button title="重新框选" onClick={reset}>
               <Scan size={17} />
             </button>
-            <i />
+          </div>
+          <div className="shot-actions" role="toolbar" aria-label="截图操作">
             <button
               aria-label="提取文字"
               title={"提取文字 · " + labelKey(bindings.ocr)}
@@ -815,15 +829,6 @@ function Editor({
               <X size={17} />
             </button>
           </div>
-          <div>
-            <button disabled={busy} title="将选区和标注加入本次问题报告" onClick={() => perform("report")}>
-              <FilePlus2 size={15} />加入报告
-            </button>
-            <button onClick={()=>extra("qr")}>读二维码</button>
-            <button onClick={()=>extra("table")}>提取表格</button>
-            <button onClick={()=>extra("mask")}>遮挡敏感行</button>
-            {isTauriEnv()&&<button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={()=>extra("scroll")}>接长图 · 3 秒内下滚</button>}
-          </div>
           <div className="shot-palette">
             <strong>{tools.find(([id]) => id === tool)?.[1]}</strong>
             {tool === "mask" ? (
@@ -856,6 +861,19 @@ function Editor({
                   </>
                 )}
               </>
+            )}
+          </div>
+          <div className="shot-extras" role="toolbar" aria-label="更多截图操作">
+            <button title="将选区和标注加入本次问题报告" onClick={() => perform("report")}>
+              <FilePlus2 size={15} />报告
+            </button>
+            <button title="读取二维码" onClick={() => extra("qr")}><QrCode size={15} />二维码</button>
+            <button title="提取表格" onClick={() => extra("table")}><Table2 size={15} />表格</button>
+            <button title="遮挡敏感行" onClick={() => extra("mask")}><EyeOff size={15} />脱敏</button>
+            {isTauriEnv() && (
+              <button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={() => extra("scroll")}>
+                <ChevronsDown size={15} />接长图<span className="shot-scroll-tip">· 3 秒内下滚</span>
+              </button>
             )}
           </div>
         </div>

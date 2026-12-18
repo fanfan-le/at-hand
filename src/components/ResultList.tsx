@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
-import { cachedIcon, siteOrigin, subscribeIcons } from "../siteIcons";
+import { cachedIcon, sitePage, subscribeIcons } from "../siteIcons";
 import type { UnifiedResult } from "../types";
 import { isMac, primaryLabel, relativeTime } from "../launcher";
 
@@ -88,8 +88,8 @@ function Glyph({ kind, icon: Icon }: { kind: string; icon: LucideIcon }) {
 
 // Read only cached data during search, including for imported records and keyboard navigation.
 function WebsiteGlyph({ value }: { /** Saved URL, never the display title or clipboard text. */ value: string }) {
-  const origin = siteOrigin(value);
-  const png = useSyncExternalStore(subscribeIcons, () => cachedIcon(origin));
+  const page = sitePage(value);
+  const png = useSyncExternalStore(subscribeIcons, () => cachedIcon(page));
   return png ? (
     <span className="type-icon url site-icon"><img src={png} alt="" draggable={false} /></span>
   ) : <Glyph kind="url" icon={Globe} />;

@@ -8,6 +8,7 @@ import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 
 import { usePocket } from "../usePocket";
 import { previewDrop } from "../pocket";
+import { islandHover } from "../islandHover";
 import { summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
 
@@ -61,14 +62,9 @@ export function Island({
   );
   const moved = useRef(false);
   const moveFrame = useRef(0);
-  const hoverTimer = useRef<number>();
+  const [hover] = useState(islandHover);
+  const clearHover = hover.cancel;
   const resumeHover = useRef(0);
-  const clearHover = () => {
-    if (hoverTimer.current) {
-      clearTimeout(hoverTimer.current);
-      hoverTimer.current = undefined;
-    }
-  };
 
   // WebView2 can synthesize a pointer enter immediately after an external drop.
   // Do not turn that release into a request to open the panel.
@@ -125,6 +121,7 @@ export function Island({
     if (finished) grip.current = null;
     if (Math.hypot(e.screenX - point.startX, e.screenY - point.startY) >= 4) moved.current = true;
     if (!moved.current) return;
+    if (finished) hover.release(e.screenX, e.screenY);
     setMoving(!finished);
     if (isTauriEnv()) {
       moveWindow(point.x, point.y, finished);
@@ -230,13 +227,11 @@ export function Island({
         onPointerEnter={(event) => {
           if (performance.now() < resumeHover.current) return;
           if (browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
-          clearHover();
-          hoverTimer.current = window.setTimeout(() => {
-            hoverTimer.current = undefined;
+          hover.enter(event.screenX, event.screenY, openMode, () => {
             if (!grip.current && !browsing.current) onOpen(openMode === "preview");
-          }, openMode === "preview" ? 300 : 180);
+          });
         }}
-        onPointerLeave={clearHover}
+        onPointerLeave={hover.leave}
         onPointerDown={(e) => {
           clearHover();
           if (!e.isPrimary || e.button !== 0) return;
@@ -252,17 +247,29 @@ export function Island({
           };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={(e) => move(e, false)}
+        onPointerMove={(e) => {
+          if (grip.current) move(e, false);
+          else if (e.buttons) clearHover();
+          else hover.move(e.screenX, e.screenY);
+        }}
         onPointerUp={(e) => move(e, true)}
         onLostPointerCapture={(e) => {
           if (grip.current?.id !== e.pointerId) return;
+          // A cancelled gesture must never fall through to the button click.
+          moved.current = true;
+          hover.release(e.screenX, e.screenY);
           cancelAnimationFrame(moveFrame.current);
           grip.current = null;
           setMoving(false);
           if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
         }}
-        onClick={(e) => {
-          if (!e.detail || !moved.current) {
+        onKeyDown={(e) => {
+          // Enable explicit keyboard activation, even after a drag that emitted no click.
+          if (e.key === "Enter" || e.key === " ") moved.current = false;
+        }}
+        onClick={() => {
+          clearHover();
+          if (!moved.current) {
             if (mood?.mood === "care") {
               setMood(undefined);
               return;

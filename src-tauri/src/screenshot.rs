@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 use tauri::{
-    ipc::{InvokeBody, Request, Response},
+    ipc::{Channel, InvokeBody, Request, Response},
     Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
@@ -19,6 +19,40 @@ impl CaptureKey {
             .lock()
             .is_ok_and(|keys| keys.get(1) == Some(shortcut))
     }
+}
+
+// The recorder exists only while the user is actively assigning a shortcut in Settings.
+#[derive(Default)]
+pub struct KeyRecorder(Mutex<Option<Channel<bool>>>);
+
+impl KeyRecorder {
+    // A stale or hidden recorder must never swallow global shortcuts.
+    pub fn consume(&self, app: &tauri::AppHandle, quick: bool) -> bool {
+        self.forward(quick, || {
+            app.get_webview_window("main").is_some_and(|window| {
+                window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false)
+            })
+        })
+    }
+
+    // Ordinary capture never needs to query or wake the launcher.
+    fn forward(&self, quick: bool, focused: impl FnOnce() -> bool) -> bool {
+        let channel = self.0.lock().ok().and_then(|guard| guard.clone());
+        channel.is_some_and(|channel| focused() && channel.send(quick).is_ok())
+    }
+}
+
+#[tauri::command]
+pub fn record_capture_key(
+    window: tauri::Webview,
+    channel: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("请从偏好设置录入快捷键".into());
+    }
+    let next = channel.map(|id| id.channel_on(window.clone()));
+    *window.state::<KeyRecorder>().0.lock().map_err(err)? = next;
+    Ok(())
 }
 
 // Keep unmodified letters and digits available for typing, including in other applications.
@@ -109,6 +143,7 @@ struct Session {
     origin: PhysicalPosition<i32>,
     size: PhysicalSize<u32>,
     panel: Panel,
+    restore_focus: bool,
     frame: Option<Frame>,
 }
 
@@ -255,6 +290,11 @@ pub fn take_report_frame(window: WebviewWindow) -> Result<Response, String> {
 
 // A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
 pub fn finish(app: &tauri::AppHandle, label: &str) {
+    end_session(app, label, false);
+}
+
+// A newly pinned image keeps keyboard focus for copy and OCR.
+fn end_session(app: &tauri::AppHandle, label: &str, pinned: bool) {
     app.state::<crate::replay::ReplayRing>().clear_snapshot(label);
     let remaining_pins = app.state::<PinnedStore>().remove(label);
     let _ = app.emit("pin-count", remaining_pins);
@@ -280,6 +320,14 @@ pub fn finish(app: &tauri::AppHandle, label: &str) {
         }
         Panel::Hidden if !report => crate::show_island(app),
         Panel::Hidden => {}
+        // Restore keyboard input and the next outside-click notification without reopening the panel.
+        Panel::Keep if session.restore_focus && !pinned && !report => {
+            if let Some(main) = app.get_webview_window("main") {
+                if main.is_visible().unwrap_or(false) {
+                    let _ = main.set_focus();
+                }
+            }
+        }
         Panel::Keep => {}
     }
     if report {
@@ -326,6 +374,7 @@ pub async fn capture_region(
     // A hidden launcher may be on another display after a global shortcut.
     let visible = window.is_visible().map_err(err)?;
     let panel = Panel::for_capture(visible, clear_panel);
+    let restore_focus = panel == Panel::Keep && window.is_focused().unwrap_or(false);
     let monitor = if visible {
         window.current_monitor().map_err(err)?
     } else {
@@ -356,9 +405,12 @@ pub async fn capture_region(
             origin,
             size,
             panel,
+            restore_focus,
             frame: None,
         });
     }
+    // Suspend blur and idle handlers before the editor acquires focus.
+    let _ = app.emit_to("main", "capture-started", ());
     let result = (|| {
         let mut removed = false;
         if let Some(entry) = app.get_webview_window("island") {
@@ -425,9 +477,11 @@ pub fn open_replay_window(window: &WebviewWindow, label: &str) -> Result<(), Str
             origin,
             size,
             panel: Panel::for_capture(visible, visible),
+            restore_focus: false,
             frame: None,
         });
     }
+    let _ = app.emit_to("main", "capture-started", ());
     let build = (|| {
         if visible {
             let _ = window.hide();
@@ -490,6 +544,20 @@ pub async fn take_frame(window: WebviewWindow) -> Result<Response, String> {
     Ok(Response::new(task.await.map_err(err)??))
 }
 
+// Show the frozen frame above the launcher, which uses NSStatusWindowLevel on macOS.
+#[tauri::command]
+pub fn present_editor(window: WebviewWindow) -> Result<(), String> {
+    let state = window.state::<Capture>();
+    if !state.0.lock().map_err(err)?.as_ref().is_some_and(|s| s.label == window.label()) {
+        return Err("截图会话已结束".into());
+    }
+    window.show().map_err(err)?;
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
+    crate::raise_topmost(&window, true, false);
+    Ok(())
+}
+
 // Each click requests exactly one more frame after the user manually scrolls.
 #[tauri::command]
 pub async fn next_frame(window: WebviewWindow) -> Result<Response, String> {
@@ -509,8 +577,7 @@ pub async fn next_frame(window: WebviewWindow) -> Result<Response, String> {
         freeze(origin, size, scale)
     })
     .await;
-    window.show().map_err(err)?;
-    let _ = window.set_focus();
+    present_editor(window)?;
     Ok(Response::new(result.map_err(err)??))
 }
 
@@ -548,7 +615,7 @@ pub fn pin_frame(
         .set_position(PhysicalPosition::new(left, top))
         .map_err(err)?;
     let _ = window.set_title("手边 · 钉图");
-    finish(window.app_handle(), window.label());
+    end_session(window.app_handle(), window.label(), true);
     Ok(())
 }
 
@@ -887,6 +954,27 @@ mod tests {
         for value in ["P", "Shift+A", "1", "Alt+F4"] {
             assert!(!valid_capture_key(&value.parse().unwrap()));
         }
+    }
+
+    // Check both shortcuts before, during and after the settings recorder owns the keyboard.
+    #[test]
+    fn only_a_focused_recorder_can_intercept_native_capture() {
+        let recorder = KeyRecorder::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(!recorder.forward(false, || panic!("must not depend on the active UI")));
+        *recorder.0.lock().unwrap() = Some(Channel::new(move |message| {
+            if let tauri::ipc::InvokeResponseBody::Json(value) = message {
+                tx.send(value).unwrap();
+            }
+            Ok(())
+        }));
+        assert!(!recorder.forward(false, || false));
+        assert!(recorder.forward(true, || true));
+        assert_eq!(rx.try_recv().unwrap(), "true");
+        assert!(recorder.forward(false, || true));
+        assert_eq!(rx.try_recv().unwrap(), "false");
+        recorder.0.lock().unwrap().take();
+        assert!(!recorder.forward(true, || true));
     }
 
     #[test]

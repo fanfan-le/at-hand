@@ -19,6 +19,8 @@ mod screenshot;
 mod shot_ocr;
 mod selection;
 mod vdi;
+#[cfg(windows)]
+mod windows_tray;
 
 use commands::AppState;
 use db::Database;
@@ -155,6 +157,11 @@ fn show_island(app: &tauri::AppHandle) {
 }
 
 fn collapse(app: &tauri::AppHandle) {
+    // A native exit dialog temporarily owns focus. Cancel must keep the current tab.
+    #[cfg(windows)]
+    if windows_tray::confirming(app) {
+        return;
+    }
     // Ignore the blur and idle timers while the screenshot editor owns focus.
     if app.state::<screenshot::Capture>().active() {
         return;
@@ -223,6 +230,10 @@ fn preview_contains_cursor(window: tauri::WebviewWindow) -> bool {
 
 // Only the preview suppresses activation. Explicit clicks and shortcuts still focus search.
 fn show_launcher(app: &tauri::AppHandle, preview: bool) {
+    #[cfg(windows)]
+    if windows_tray::confirming(app) {
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
         let was_visible = win.is_visible().unwrap_or(false);
         if preview && was_visible {
@@ -295,13 +306,12 @@ fn notify_update(window: tauri::WebviewWindow, version: String) -> Result<(), St
         .map_err(|e| e.to_string())
 }
 
-// Hidden webviews may suspend JavaScript. Only a visible panel needs its form guards.
+// Start in Rust even when a dialog owns the WebView or a page listener is being replaced.
 fn start_capture(app: &tauri::AppHandle, quick: bool) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    if window.is_visible().unwrap_or(false) {
-        let _ = app.emit_to("main", "capture-shortcut", quick);
+    if app.state::<screenshot::Capture>().active() {
         return;
     }
     tauri::async_runtime::spawn(async move {
@@ -393,6 +403,7 @@ pub fn run() {
         .manage(replay::ReplayRing::default())
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
+        .manage(screenshot::KeyRecorder::default())
         .manage(drops::Pending::default())
         .manage(pocket::Pocket::default())
         .manage(vdi::Picks::default())
@@ -420,7 +431,9 @@ pub fn run() {
                         toggle_window(app);
                     } else {
                         let quick = app.state::<screenshot::CaptureKey>().quick(shortcut);
-                        start_capture(app, quick);
+                        if !app.state::<screenshot::KeyRecorder>().consume(app, quick) {
+                            start_capture(app, quick);
+                        }
                     }
                 })
                 .build(),
@@ -436,6 +449,10 @@ pub fn run() {
             {
                 app.manage(chat_drop::Attachments::default());
                 chat_drop::install(app.handle());
+                // Explorer may be unavailable. The launcher and companion must still work.
+                if let Err(error) = windows_tray::install(app.handle()) {
+                    eprintln!("Windows tray unavailable: {error}");
+                }
                 open_launcher(app.handle().clone());
             }
             #[cfg(not(windows))]
@@ -444,7 +461,7 @@ pub fn run() {
             let summon = Shortcut::new(Some(Modifiers::ALT), Code::Space);
             let _ = app.global_shortcut().register(summon);
 
-            // Windows uses the floating companion as its only persistent entry.
+            // Other desktops keep their existing menu and optional companion toggle.
             #[cfg(not(windows))]
             {
                 let key = if cfg!(target_os = "macos") {
@@ -614,11 +631,16 @@ pub fn run() {
             layout::pocket_frame,
             #[cfg(windows)]
             chat_drop::pocket_drop_mode,
+            #[cfg(windows)]
+            windows_tray::request_exit,
+            #[cfg(windows)]
+            windows_tray::set_exit_activity,
             layout::get_dock,
             layout::set_dock,
             commands::search_all,
             commands::upsert_quick_item,
-            favicon::website_icon,
+            favicon::saved_sites,
+            favicon::fill_site_title,
             favicon::preview_website,
             commands::delete_quick_item,
             commands::delete_records,
@@ -634,6 +656,8 @@ pub fn run() {
             notify_update,
             companion_update,
             screenshot::bind_capture,
+            screenshot::record_capture_key,
+            screenshot::present_editor,
             screenshot::capture_region,
             screenshot::take_frame,
             shot_ocr::read_selection,

@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriEnv } from "../api";
 import { isMac } from "../launcher";
@@ -119,26 +118,19 @@ export async function saveKeys(settings: ShotKeys) {
   }
 }
 
-// Handle shortcuts before the launcher's window-level navigation. Only the key
-// recorder owns the next press in settings, including native hotkeys.
+// Global shortcuts launch in Rust. The WebView handles local bindings and registration failures
+// before a form can consume the event, without starting a second editor for an OS-owned key.
 export function listenForCapture(settings: ShotKeys, fallback: boolean, capture: (quick: boolean) => void) {
   const native = isTauriEnv();
-  const start = (quick: boolean) => {
-    if (!document.querySelector("[data-recording-shortcut]")) capture(quick);
-  };
-  const stop = native ? listen<boolean>("capture-shortcut", ({ payload }) => start(payload)) : null;
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-    if (!native && document.querySelector(".shot")) return;
+    if (document.querySelector("[data-recording-shortcut]") || (!native && document.querySelector(".shot"))) return;
     const key = chord(event);
     if (key !== settings.keys.capture && key !== settings.keys.quick) return;
     event.preventDefault();
-    // When the OS owns the combination, only its callback may start a session.
-    if (!event.repeat && (!native || !settings.global || fallback)) start(key === settings.keys.quick);
+    event.stopPropagation();
+    if (!event.repeat && (!native || !settings.global || fallback)) capture(key === settings.keys.quick);
   };
-  document.addEventListener("keydown", onKey);
-  return async () => {
-    document.removeEventListener("keydown", onKey);
-    if (stop) (await stop)();
-  };
+  document.addEventListener("keydown", onKey, true);
+  return () => document.removeEventListener("keydown", onKey, true);
 }

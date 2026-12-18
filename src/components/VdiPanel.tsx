@@ -6,10 +6,13 @@ import {
   History,
   AlertCircle,
   ArrowRight,
+  ListX,
+  Undo2,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, isTauriEnv, withPicker } from "../api";
 
+import { pendingPaths, withoutPaths, type Outcome } from "../vdiQueue";
 import { overPocket, previewDrop } from "../pocket";
 import { Greeter } from "../../assets/Greeter";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
@@ -27,16 +30,16 @@ interface Props {
   clearFilter: () => void;
   /** Signal a pending batch in the tab strip. */
   pendingChanged: (count: number) => void;
+  /** A background delivery must finish before Windows can quit the app. */
+  onBusyChange: (busy: boolean) => void;
   /** Unique source paths in the transfer queue. */
   files: string[];
   /** Stage new source paths. */
   addFiles: (paths: string[]) => void;
   /** Drops on the pet or pocket stay local without changing the delivery queue. */
   stash: (paths: string[], folders: string[]) => void;
-  /** Remove a pending item, never the file on disk. */
-  removeFile: (path: string) => void;
-  /** Reset the completed batch. */
-  clearFiles: () => void;
+  /** Apply edits to the latest in-memory queue so simultaneous drops survive. */
+  editQueue: (edit: (current: string[]) => string[]) => void;
   /** Last confirmed inbox. */
   directory: string;
   /** Previously confirmed destinations. Selecting one only changes this draft. */
@@ -49,7 +52,14 @@ interface Props {
 
 const modes = { copy: "原文件", pack: "打包 ZIP", extract: "解压 ZIP" } as const;
 type Mode = keyof typeof modes;
-type Outcome = { dest: string } | { error: string };
+interface ClearedBatch {
+  /** Preserve the original ordering of successful and unsent rows for undo. */
+  files: string[];
+  /** Keep any prior failure explanations until the undo window closes. */
+  results: Map<string, Outcome>;
+  /** Only pending paths were removed. */
+  count: number;
+}
 export function VdiPanel({
   files,
   visible,
@@ -58,10 +68,10 @@ export function VdiPanel({
   filter,
   clearFilter,
   pendingChanged,
+  onBusyChange,
   addFiles,
   stash,
-  removeFile,
-  clearFiles,
+  editQueue,
   directory,
   recent,
   saveDirectory,
@@ -82,14 +92,53 @@ export function VdiPanel({
   const [error, setError] = useState("");
   const [results, setResults] = useState(new Map<string, Outcome>());
   const preview = !isTauriEnv();
-  const pending = files.filter((path) => {
-    const result = results.get(path);
-    return !result || "error" in result;
-  });
+  const pending = pendingPaths(files, results);
+  const [cleared, setCleared] = useState<ClearedBatch>();
   const invalid = mode === "extract" && pending.some((path) => !/\.zip$/i.test(path));
   const done = files.length - pending.length;
   const failed = pending.filter((path) => results.has(path)).length;
   const complete = files.length > 0 && !pending.length && !busy;
+
+  // A fresh batch replaces the undo offer. Never resurrect earlier items on a later clear.
+  useEffect(() => {
+    if (!cleared) return;
+    if (pending.length || !visible) {
+      setCleared(undefined);
+      return;
+    }
+    const timer = window.setTimeout(() => setCleared(undefined), 5000);
+    return () => window.clearTimeout(timer);
+  }, [cleared, pending.length, visible]);
+
+  // Remove only the pending snapshot and its stale retry errors. No filesystem calls.
+  function removePending(paths: string[], offerUndo = false) {
+    if (busy || reviewing || !paths.length) return;
+    if (offerUndo) setCleared({ files, results, count: paths.length });
+    editQueue(current => withoutPaths(current, paths));
+    setResults(prev => {
+      const next = new Map(prev);
+      for (const path of paths) next.delete(path);
+      return next;
+    });
+    setError("");
+  }
+
+  // Merging preserves a drop received between the user's click and the parent state update.
+  function undoClear() {
+    if (!cleared || busy || reviewing || pending.length) return;
+    editQueue(current => Array.from(new Set([...cleared.files, ...current])));
+    setResults(cleared.results);
+    setCleared(undefined);
+  }
+
+  // Finishing a completed batch must also discard any outstanding undo snapshot.
+  function finishBatch() {
+    setCleared(undefined);
+    setMode("copy");
+    editQueue(current => withoutPaths(current, files));
+    setResults(new Map());
+    setError("");
+  }
 
   // A destination explicitly saved in Settings supersedes an earlier draft on this tab.
   useEffect(() => {
@@ -151,6 +200,7 @@ export function VdiPanel({
   async function deliver() {
     if (busy || reviewing || invalid || !pending.length || !folder) return;
     setBusy(true);
+    onBusyChange(true);
     setError("");
     try {
       if (directory !== folder) await saveDirectory(folder);
@@ -187,6 +237,7 @@ export function VdiPanel({
     } finally {
       setCurrent("");
       setBusy(false);
+      onBusyChange(false);
     }
   }
 
@@ -233,7 +284,7 @@ export function VdiPanel({
           <section ref={target} aria-label="VDI 导入目录" className="vdi-target" data-over={over || incoming}>
             {incoming && <div className="vdi-drop-hint" role="status">文件松开加入清单，文件夹可拖到灵宠暂存</div>}
             <div className="vdi-heading">
-              <strong>VDI 导入目录</strong>
+              <strong><span>VDI <span className="vdi-heading-detail">导入</span>目录</span></strong>
               {!!alternatives.length && (
                 <button
                   title="最近目录"
@@ -255,6 +306,22 @@ export function VdiPanel({
                   }}
                 >
                   {inbox ? "返回清单" : "已有文件"}
+                </button>
+              )}
+              {!reviewing && pending.length > 0 && (
+                <button className="vdi-clear-pending" disabled={busy}
+                  title={busy ? "投递中，请稍候" : "移出 " + pending.length + " 个待投递项，保留原文件和已投递项"}
+                  aria-label={"清空待投递（" + pending.length + " 个）"}
+                  onClick={() => removePending(pending, true)}>
+                  <ListX size={15} aria-hidden="true" />
+                  <span>清空<span className="vdi-clear-suffix">待投递</span></span>
+                </button>
+              )}
+              {!reviewing && !pending.length && cleared && (
+                <button className="vdi-undo-clear" title={"恢复 " + cleared.count + " 个待投递项"}
+                  aria-label={"撤销清空，恢复 " + cleared.count + " 个待投递项"}
+                  onClick={event => { if (event.detail < 2) undoClear(); }}>
+                  <Undo2 size={14} aria-hidden="true" />撤销
                 </button>
               )}
             </div>
@@ -331,14 +398,7 @@ export function VdiPanel({
                             disabled={busy}
                             className="p-1"
                             aria-label={"移除 " + basename(path)}
-                            onClick={() => {
-                              removeFile(path);
-                              setResults((prev) => {
-                                const next = new Map(prev);
-                                next.delete(path);
-                                return next;
-                              });
-                            }}
+                            onClick={() => removePending([path])}
                           >
                             <X size={14} />
                           </button>
@@ -390,21 +450,14 @@ export function VdiPanel({
               </strong>
               <button
                 className="ml-auto"
-                onClick={() => {
-                  setMode("copy");
-                  clearFiles();
-                  setResults(new Map());
-                  setError("");
-                }}
+                onClick={finishBatch}
               >
                 继续投递
               </button>
               <button
                 className="primary-glass px-4 py-2"
                 onClick={() => {
-                  setMode("copy");
-                  clearFiles();
-                  setResults(new Map());
+                  finishBatch();
                   onBack();
                 }}
               >
