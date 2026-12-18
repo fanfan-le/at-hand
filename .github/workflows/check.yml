@@ -41,3 +41,27 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+  pocket-ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install playwright==1.58.0
+      - if: runner.os == 'macOS'
+        run: python -m playwright install webkit
+      - run: python -X utf8 tests/pocket_ui.py
