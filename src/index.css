@@ -860,13 +860,13 @@ textarea:focus-visible {
      pet rectangle available for dropping, even where the artwork peeks off-screen. */
   background: rgba(0, 0, 0, .008);
   position: absolute;
-  --iw: 88px;
-  --ih: 86px;
+  --iw: 74px;
+  --ih: 72px;
   width: var(--iw);
   height: var(--ih);
 }
-.island-dock[data-shape="pill"] { --iw: 84px; --ih: 82px; }
-.island-dock[data-shape="tab"] { --iw: 80px; --ih: 78px; }
+.island-dock[data-shape="pill"] { --iw: 70px; --ih: 68px; }
+.island-dock[data-shape="tab"] { --iw: 68px; --ih: 66px; }
 .browser-stage .island-dock {
   position: fixed;
   left: clamp(0px, calc(var(--dock-x, 100%) - var(--iw) / 2), calc(100vw - var(--iw)));
@@ -997,7 +997,7 @@ textarea:focus-visible {
   color: white;
   background: linear-gradient(135deg, var(--accent, #1362d8), #172a4f);
   box-shadow: 0 4px 14px #0e1e4055;
-  max-width: 78px;
+  max-width: calc(var(--iw, 74px) - 6px);
   word-break: break-word;
 }
 .island-whisper.mood-catch {

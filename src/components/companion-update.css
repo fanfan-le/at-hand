@@ -7,13 +7,13 @@
 }
 .pet-update-badge {
   position: absolute;
-  top: 7px;
-  left: 6px;
+  top: 5px;
+  left: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 26px;
-  min-width: 26px;
+  height: 24px;
+  min-width: 24px;
   padding: 0 4px;
   pointer-events: auto;
   border-radius: 16px;
@@ -22,7 +22,7 @@
   background: linear-gradient(145deg, var(--accent), var(--alloy) 115%);
   box-shadow: 0 2px 6px #07193250, 0 0 0 2px var(--glow);
 }
-.pet-update[data-reverse=true] .pet-update-badge { left: auto; right: 6px; }
+.pet-update[data-reverse=true] .pet-update-badge { left: auto; right: 4px; }
 .pet-update-badge span {
   max-width: 0;
   overflow: hidden;
@@ -32,7 +32,7 @@
 }
 .pet-update-badge[aria-expanded=false]:is(:hover,:focus-visible) span {
   margin-inline: 3px 1px;
-  max-width: calc(var(--iw) - 44px);
+  max-width: calc(var(--iw) - 38px);
 }
 .pet-update-note {
   position: absolute;

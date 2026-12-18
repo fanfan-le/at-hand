@@ -296,7 +296,7 @@ fn native_pocket_drop() {
             .decorations(false)
             .transparent(true)
             .position(475., 250.)
-            .inner_size(88., 86.)
+            .inner_size(74., 72.)
             .resizable(false)
             .focused(false)
             .focusable(false)
@@ -305,7 +305,7 @@ fn native_pocket_drop() {
             .build()?;
             crate::chat_drop::install(app.handle());
             // Match place_island, which corrects the initial Windows minimum tracking width.
-            win.set_size(tauri::LogicalSize::new(88., 86.))?;
+            win.set_size(tauri::LogicalSize::new(74., 72.))?;
             win.show()?;
             // Reuse the same WebView after a launcher open/close cycle.
             win.hide()?;

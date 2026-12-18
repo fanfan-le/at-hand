@@ -98,8 +98,8 @@
 .island {
   display: grid;
   place-items: center;
-  --iw: 88px;
-  --ih: 86px;
+  --iw: 74px;
+  --ih: 72px;
   --slide: 44%;
   width: var(--iw);
   height: var(--ih);
@@ -156,8 +156,8 @@
 .island[data-drag=true] .companion-sprite {
   filter: drop-shadow(0 0 4px var(--glow, #8be7ff));
 }
-.island[data-shape="pill"] { --iw: 84px; --ih: 82px; }
-.island[data-shape="tab"] { --iw: 80px; --ih: 78px; }
+.island[data-shape="pill"] { --iw: 70px; --ih: 68px; }
+.island[data-shape="tab"] { --iw: 68px; --ih: 66px; }
 .island:focus-visible { outline: none; }
 .island:focus-visible .island-face {
   outline: 2px solid var(--focus);

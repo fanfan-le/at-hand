@@ -49,9 +49,9 @@ impl Shape {
             | Self::Frog
             | Self::Mushroom
             | Self::Shiba
-            | Self::Astro => (88., 86.),
-            Self::Pill => (84., 82.),
-            Self::Tab => (80., 78.),
+            | Self::Astro => (74., 72.),
+            Self::Pill => (70., 68.),
+            Self::Tab => (68., 66.),
         };
         PhysicalSize::new((w * scale).round() as u32, (h * scale).round() as u32)
     }
@@ -428,8 +428,8 @@ mod tests {
         assert_eq!(snap(-0.1, 0.5, 1600., 900., true), (0., 0.5));
         assert_eq!(snap(0.2, 0.25, 1600., 900., false), (0.2, 0.));
         assert_eq!(snap(0.5, 0.95, 1600., 900., false), (0.5, 1.));
-        assert_eq!(Shape::Tab.size(1.5), PhysicalSize::new(120, 117));
-        assert_eq!(dock(-1000, 1000, Shape::Pill.size(1.).width, 1.), -84);
+        assert_eq!(Shape::Tab.size(1.5), PhysicalSize::new(102, 99));
+        assert_eq!(dock(-1000, 1000, Shape::Pill.size(1.).width, 1.), -70);
     }
 
     #[test]
