@@ -29,9 +29,9 @@ export function invoiceFields(value: string) {
 }
 
 export const kindNames: Record<QuickKind, string> = {
+  url: "网址",
   ip: "IP 地址",
   command: "命令",
-  url: "网址",
   invoice: "开票资料",
   snippet: "话术",
 };

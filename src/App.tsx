@@ -54,7 +54,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { useDeskIntake } from "./useDeskIntake";
 import { useUpdates } from "./useUpdates";
-import { backfillSites, loadSiteIcon, setAutoSiteIcons, type WebsitePreview } from "./siteIcons";
 import { withVdiHistory, api, isTauriEnv, pickerActive } from "./api";
 import { QuickItemModal } from "./components/QuickItemModal";
 import { SettingsModal } from "./components/SettingsModal";
@@ -465,21 +464,6 @@ export function App() {
     }
   }, [query, scope, filter, format, searchKey]);
 
-  // One background scan per launch. Avoid a search reload that would move the current selection.
-  useEffect(() => {
-    if (!isTauriEnv()) return;
-    const timer = window.setTimeout(() => {
-      void backfillSites(([id, value, previous], title) => {
-        setResults(current => ({
-          ...current,
-          quickItems: current.quickItems.map(item =>
-            item.id === id && item.value === value && item.title === previous ? { ...item, title } : item),
-        }));
-      }).catch(() => { /* A locked database can be retried on the next launch. */ });
-    }, 1500);
-    return () => window.clearTimeout(timer);
-  }, []);
-
   const refreshStats = useCallback(async () => {
     try {
       const s = await api.getStats();
@@ -824,8 +808,6 @@ export function App() {
 
           if (entry.item.kind === "url") {
             await api.openPath(entry.item.value);
-            // Existing bookmarks fill in gradually, without contacting sites during import or search.
-            void loadSiteIcon(entry.item);
             bumpStats({ actions: 1 });
             notify(`已打开：${entry.item.title}`);
           } else {
@@ -1013,12 +995,8 @@ export function App() {
     confirmId,
   ]);
 
-  const handleSaveQuick = async (item: QuickItem, automaticIcons: boolean, previewSite?: WebsitePreview) => {
-    const saved = await api.upsertQuickItem(item);
-    if (saved.kind === "url") {
-      setAutoSiteIcons(automaticIcons);
-      if (automaticIcons) void loadSiteIcon(saved, false, previewSite);
-    }
+  const handleSaveQuick = async (item: QuickItem) => {
+    await api.upsertQuickItem(item);
     notify(item.id ? "常用内容已更新" : "已存到常用");
     refreshSearch();
     refreshStats();
@@ -1715,12 +1693,6 @@ export function App() {
         )}
         {popup && <RecordMenu target={popup} cancel={()=>setPopup(undefined)} finish={action=>{
           const {entry}=popup;
-          if (action === "icon" && entry.type === "quick") {
-            setPopup(undefined);
-            void loadSiteIcon(entry.item, true).then((ok) =>
-              notify(ok ? "网站图标已更新" : "未获取到本站图标，已保留原图标"));
-            return;
-          }
           if(entry.type==="file"){
             if (action === "basket") {
               void stashInPanel([entry.item.path], []);
@@ -1755,7 +1727,7 @@ export function App() {
         {editingQuick !== undefined && (
           <QuickItemModal
             initial={editingQuick}
-            defaultKind={filter === "all" ? "snippet" : filter}
+            defaultKind={filter === "all" ? "url" : filter}
             onClose={() => setEditingQuick(undefined)}
             onSave={handleSaveQuick}
           />
