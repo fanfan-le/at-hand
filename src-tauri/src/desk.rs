@@ -270,11 +270,11 @@ pub async fn desk_files(
     .map_err(|e| e.to_string())?
 }
 
-// Publish only the pocket count to the floating companion window.
+// Send only recent paths to the local companion, never file data or other windows.
 #[tauri::command]
-pub fn desk_pocket_count(window: WebviewWindow, count: usize) {
+pub fn desk_pocket_snapshot(window: WebviewWindow, count: usize, recent: Vec<String>) {
     if window.label() == "main" {
-        let _ = window.app_handle().emit_to("island", "pocket-size", count);
+        let _ = window.app_handle().emit_to("island", "pocket-snapshot", (count, recent));
     }
 }
 

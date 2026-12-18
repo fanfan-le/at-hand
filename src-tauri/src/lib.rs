@@ -132,6 +132,10 @@ fn reveal_island(app: &tauri::AppHandle) {
         let _ = layout::place_island(&pill);
         let _ = pill.set_always_on_top(true);
         if pill.show().is_ok() {
+            #[cfg(windows)]
+            if let Ok(hwnd) = pill.hwnd() {
+                chat_drop::align(hwnd);
+            }
             raise_topmost(&pill, false, true);
             let _ = pill.emit("greet", ());
             return;
@@ -231,6 +235,7 @@ fn show_launcher(app: &tauri::AppHandle, preview: bool) {
         }
         app.state::<Previewing>().0.store(preview, Ordering::Relaxed);
         if let Some(pill) = app.get_webview_window("island") {
+            let _ = pill.emit("pocket-close", ());
             let _ = pill.hide();
         }
         if preview {
@@ -539,6 +544,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if matches!(window.label(), "island" | "main") && matches!(event, tauri::WindowEvent::Resized(_)) {
+                if let Ok(hwnd) = window.hwnd() {
+                    chat_drop::align(hwnd);
+                }
+            }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if window.label() == "island" && paths.is_empty() {
                     let _ = window.emit("companion-mood", serde_json::json!({
@@ -567,12 +578,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             drops::take_dropped_files,
             drops::take_pocket_drops,
+            drops::paste_pocket_files,
             drops::vdi_pointer_held,
             selection::bind_selection,
             screenshot::take_report_frame,
             desk::paste_queue,
             desk::desk_files,
-            desk::desk_pocket_count,
+            desk::desk_pocket_snapshot,
             desk::desk_hover_open,
             desk::companion_mood,
             desk::desk_read_image,
@@ -588,6 +600,9 @@ pub fn run() {
             get_active_context,
             layout::resize_launcher,
             layout::move_island,
+            layout::pocket_frame,
+            #[cfg(windows)]
+            chat_drop::pocket_drop_mode,
             layout::get_dock,
             layout::set_dock,
             commands::search_all,

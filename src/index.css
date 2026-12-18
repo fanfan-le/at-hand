@@ -750,11 +750,16 @@ textarea:focus-visible {
   --panel-height: min(100vh, 540px);
   --panel-width: min(100vw, 864px);
 }
-body:not(.browser-stage) .island {
-  width: 100%;
-  height: 100%;
+.island-dock {
+  position: absolute;
+  --iw: 88px;
+  --ih: 86px;
+  width: var(--iw);
+  height: var(--ih);
 }
-.browser-stage .island {
+.island-dock[data-shape="pill"] { --iw: 84px; --ih: 82px; }
+.island-dock[data-shape="tab"] { --iw: 80px; --ih: 78px; }
+.browser-stage .island-dock {
   position: fixed;
   left: clamp(0px, calc(var(--dock-x, 100%) - var(--iw) / 2), calc(100vw - var(--iw)));
   top: clamp(0px, calc(var(--dock-y, 50%) - var(--ih) / 2), calc(100vh - var(--ih)));
@@ -869,24 +874,6 @@ body:not(.browser-stage) .island {
   background: white;
 }
 
-.island-pocket-chip {
-  position: absolute;
-  left: 6px;
-  bottom: 8px;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #5c3706;
-  background: linear-gradient(135deg, #ffdf8c, #ffb944);
-  border: 1.5px solid white;
-  box-shadow: 0 2px 8px #0c1b3b44;
-  pointer-events: none;
-}
 .island-whisper {
   display: grid;
   place-items: center;

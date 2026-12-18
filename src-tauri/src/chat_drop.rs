@@ -1,16 +1,16 @@
 //! The island can also receive a promised attachment, which has no HDROP path at drag-enter.
-//! Keep this adapter scoped to the island. The main window retains Tauri's VDI drag handler.
+//! Only the companion and the open pocket opt in. VDI keeps its own Tauri handler.
 use std::{cell::Cell, ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 use windows::{
-    core::{implement, Ref, BOOL, PCWSTR},
+    core::{implement, w, Ref, PCWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM, POINTL},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINTL, RECT, WPARAM},
         System::{
             Com::*, DataExchange::RegisterClipboardFormatW, Memory::*, Ole::*,
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::{Shell::*, WindowsAndMessaging::EnumChildWindows},
+        UI::{Shell::*, WindowsAndMessaging::*},
     },
 };
 
@@ -267,11 +267,16 @@ fn read_drop(data: &IDataObject, store: &Attachments) -> Receive<Vec<PathBuf>> {
 #[implement(IDropTarget)]
 struct PocketTarget {
     app: tauri::AppHandle,
+    label: &'static str,
     accepted: Cell<bool>,
 }
 
 impl PocketTarget_Impl {
     fn feedback(&self, text: &str) {
+        if self.label == "main" {
+            let _ = self.app.emit_to("main", "pocket-error", text);
+            return;
+        }
         let _ = self.app.emit_to(
             "island",
             "companion-mood",
@@ -302,10 +307,11 @@ impl IDropTarget_Impl for PocketTarget_Impl {
         _: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
+        IN_DRAG.set(true);
         let copy = unsafe { out.as_ref() }.is_some_and(|v| v.0 & DROPEFFECT_COPY.0 != 0);
         self.accepted.set(copy && data.as_ref().is_some());
         self.effect(out);
-        let _ = self.app.emit_to("island", "pocket-drag", true);
+        let _ = self.app.emit_to(self.label, "pocket-drag", true);
         if !copy {
             self.feedback("请先另存再拖入");
         }
@@ -323,8 +329,9 @@ impl IDropTarget_Impl for PocketTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
+        IN_DRAG.set(false);
         self.accepted.set(false);
-        let _ = self.app.emit_to("island", "pocket-drag", false);
+        let _ = self.app.emit_to(self.label, "pocket-drag", false);
         Ok(())
     }
 
@@ -354,36 +361,153 @@ impl IDropTarget_Impl for PocketTarget_Impl {
     }
 }
 
-// Replace only existing island WebView2 drop targets, on their owning UI thread.
-// Wry still revokes these registrations on window destruction.
+// WebView2 can recreate its render HWND in another process. Register an app-owned child
+// above it so OLE has a stable target, without revoking any WebView2 registrations.
+const DROP_ID: i32 = 0x4174;
+thread_local! { static IN_DRAG: Cell<bool> = const { Cell::new(false) }; }
+
+// HTTRANSPARENT alone cannot pass clicks to WebView2's out-of-process renderer.
+// Show the child only when another window owns a drag. No global mouse hooks.
+unsafe extern "system" fn drop_proc(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_TIMER if wp.0 == DROP_ID as usize => {
+                let root = GetAncestor(hwnd, GA_ROOT);
+                let mut show = IN_DRAG.get();
+                if !show && IsWindowVisible(root).as_bool() && crate::drops::primary_held() {
+                    let mut info = GUITHREADINFO {
+                        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                        ..Default::default()
+                    };
+                    // An external OLE source need not be the foreground window.
+                    let thread = GetWindowThreadProcessId(hwnd, None);
+                    show = GetGUIThreadInfo(thread, &mut info).is_ok()
+                        && info.hwndCapture.is_invalid();
+                }
+                if show != IsWindowVisible(hwnd).as_bool() {
+                    let flags = if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOP),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | flags,
+                    );
+                }
+                return LRESULT(0);
+            }
+            WM_DESTROY => {
+                IN_DRAG.set(false);
+                let _ = KillTimer(Some(hwnd), DROP_ID as usize);
+                let _ = RevokeDragDrop(hwnd);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wp, lp)
+    }
+}
+
+// Keep the hit area in physical pixels even after a DPI change or a companion resize.
+pub fn align(parent: HWND) {
+    unsafe {
+        let Ok(child) = GetDlgItem(Some(parent), DROP_ID) else {
+            return;
+        };
+        let mut rect = RECT::default();
+        if GetClientRect(parent, &mut rect).is_ok() {
+            let _ = SetWindowPos(
+                child,
+                Some(HWND_TOP),
+                0,
+                0,
+                rect.right,
+                rect.bottom,
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
 pub fn install(app: &tauri::AppHandle) {
     let Some(Ok(hwnd)) = app.get_webview_window("island").map(|w| w.hwnd()) else {
         return;
     };
+    attach(app, hwnd, "island");
+}
+
+// The main panel must release the overlay when returning to VDI or the search tabs.
+#[tauri::command]
+pub fn pocket_drop_mode(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("不是主窗口".into());
+    }
+    let app = window.app_handle().clone();
+    window
+        .run_on_main_thread(move || {
+            let Some(Ok(hwnd)) = app.get_webview_window("main").map(|w| w.hwnd()) else {
+                return;
+            };
+            // SAFETY: both registration and destruction run on the owning UI thread.
+            unsafe {
+                match (enabled, GetDlgItem(Some(hwnd), DROP_ID)) {
+                    (true, Err(_)) => attach(&app, hwnd, "main"),
+                    (false, Ok(child)) => {
+                        let _ = DestroyWindow(child);
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .map_err(|err| err.to_string())
+}
+
+// Use a dedicated child so removing the pocket restores the previous drag handlers.
+fn attach(app: &tauri::AppHandle, hwnd: HWND, label: &'static str) {
     let target: IDropTarget = PocketTarget {
         app: app.clone(),
+        label,
         accepted: Cell::new(false),
     }
     .into();
-    // SAFETY: enumeration is synchronous, and RegisterDragDrop takes its own COM reference.
-    unsafe extern "system" fn replace(child: HWND, param: LPARAM) -> BOOL {
-        unsafe {
-            if RevokeDragDrop(child).is_ok() {
-                let target = &*(param.0 as *const IDropTarget);
-                if RegisterDragDrop(child, target).is_err() {
-                    eprintln!("Island drop target unavailable");
-                }
-            }
-        }
-        true.into()
-    }
+    // SAFETY: setup runs on the parent UI thread. Windows destroys the child with its parent.
+    // A nonzero alpha is necessary for the system to hit-test a layered window.
     unsafe {
-        let _ = EnumChildWindows(
+        let Ok(child) = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            w!("STATIC"),
+            w!(""),
+            WS_CHILD | WINDOW_STYLE(0x0100),
+            0,
+            0,
+            1,
+            1,
             Some(hwnd),
-            Some(replace),
-            LPARAM(std::ptr::from_ref(&target) as isize),
-        );
+            Some(HMENU(DROP_ID as usize as _)),
+            None,
+            None,
+        ) else {
+            return;
+        };
+        if !SetWindowSubclass(child, Some(drop_proc), 1, 0).as_bool()
+            || SetLayeredWindowAttributes(child, COLORREF(0), 1, LWA_ALPHA).is_err()
+            || SetTimer(Some(child), DROP_ID as usize, 35, None) == 0
+            || RegisterDragDrop(child, &target).is_err()
+        {
+            let _ = DestroyWindow(child);
+            eprintln!("Pocket drop target unavailable");
+            return;
+        }
     }
+    align(hwnd);
 }
 
 pub fn cleanup(app: &tauri::AppHandle) {

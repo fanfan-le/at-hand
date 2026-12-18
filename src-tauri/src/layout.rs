@@ -213,6 +213,67 @@ pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+// Leave the original companion exactly in place while making room for a transient file ring.
+// Work in monitor coordinates so the window never grows into the neighbouring display.
+fn ring_axis(origin: i32, extent: u32, pet: u32, frame: u32, position: i32, inward: bool) -> i32 {
+    let extra = frame.saturating_sub(pet) as i32;
+    let offset = if !inward {
+        extra / 2
+    } else if position - origin + pet as i32 / 2 >= extent as i32 / 2 {
+        extra
+    } else {
+        0
+    };
+    (position - offset).clamp(origin, origin + extent.saturating_sub(frame) as i32)
+}
+
+// Resizing is temporary. Never overwrite the saved anchor or relocate to the cursor on close.
+#[tauri::command]
+pub fn pocket_frame(window: WebviewWindow, expanded: bool) -> Result<(f64, f64), String> {
+    if window.label() != "island" {
+        return Err("不是悬浮窗口".into());
+    }
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("未找到屏幕")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let layout = saved(&window);
+    let pet = layout.shape.size(scale);
+    let x = dock(area.position.x, area.size.width, pet.width, layout.dock_x);
+    let y = dock(area.position.y, area.size.height, pet.height, layout.dock_y);
+    let size = if expanded {
+        PhysicalSize::new(
+            ((316. * scale).round() as u32).min(area.size.width),
+            ((240. * scale).round() as u32).min(area.size.height),
+        )
+    } else {
+        pet
+    };
+    let left = ring_axis(
+        area.position.x,
+        area.size.width,
+        pet.width,
+        size.width,
+        x,
+        true,
+    );
+    let top = ring_axis(
+        area.position.y,
+        area.size.height,
+        pet.height,
+        size.height,
+        y,
+        false,
+    );
+    window
+        .set_position(PhysicalPosition::new(left, top))
+        .map_err(|e| e.to_string())?;
+    window.set_size(size).map_err(|e| e.to_string())?;
+    Ok(((x - left) as f64 / scale, (y - top) as f64 / scale))
+}
+
 // Only the island can reposition itself. Use physical cursor coordinates to avoid
 // accumulating CSS rounding errors and persist just once when the user lets go.
 #[tauri::command]
@@ -305,6 +366,20 @@ pub fn resize_launcher(window: WebviewWindow, compact: bool) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ring_stays_inside_scaled_work_area_and_retracts() {
+        for start in [-1920, 0, 1920] {
+            for pos in [start, start + 742, start + 1766] {
+                for inward in [true, false] {
+                    let edge = ring_axis(start, 1920, 154, 553, pos, inward);
+                    assert!(edge >= start && edge + 553 <= start + 1920);
+                    assert!(edge <= pos && pos + 154 <= edge + 553);
+                    assert_eq!(ring_axis(start, 1920, 154, 154, pos, inward), pos);
+                }
+            }
+        }
+    }
 
     #[test]
     fn negative_origin_and_scaled_monitor() {

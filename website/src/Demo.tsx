@@ -1,3 +1,4 @@
+import { PocketOrbit } from "../../assets/PocketOrbit";
 import { Greeter, dockShapes } from "../../assets/Greeter";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -206,8 +207,8 @@ export function Demo({
           <div className="rest-hint">
             <span className="rest-tag">桌边静默态 · 零打扰</span>
             <p>
-              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上，它会直接叼住挂起；
-              点击它即可展开复制路径。
+              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。悬停黄色数字展开文件圆环，
+              点击文件复制演示路径，点圆心查看全部。
             </p>
             <div className="rest-quick-drops">
               {pocketSamples.slice(0, 3).map((f) => (
@@ -221,13 +222,7 @@ export function Demo({
               ))}
             </div>
           </div>
-          <button
-            className="island rest-island"
-            data-side="right"
-            data-shape={shape}
-            data-drag={drag}
-            data-holding={pocket.length > 0 && !drag}
-            data-mood={catchPulse ? "catch" : ""}
+          <div className="rest-island"
             onDragOver={(e) => {
               e.preventDefault();
               setDrag(e.dataTransfer.types.includes("Files"));
@@ -243,23 +238,31 @@ export function Demo({
                 );
               }
             }}
-            onClick={() => setRest(false)}
-            aria-label="打开手边"
           >
+            <button
+              className="island"
+              data-side="right"
+              data-shape={shape}
+              data-drag={drag}
+              data-holding={pocket.length > 0 && !drag}
+              data-mood={catchPulse ? "catch" : ""}
+              onClick={() => setRest(false)}
+              aria-label="打开手边"
+            >
+              {catchPulse ? (
+                <span className="demo-catch-bubble">{catchPulse}</span>
+              ) : (
+                <span className="island-face">
+                  <Greeter shape={drag ? "courier" : shape} />
+                </span>
+              )}
+            </button>
             {pocket.length > 0 && !drag && !catchPulse && (
-              <span className="demo-pocket-chip" aria-hidden="true">
-                <Paperclip size={10} />
-                {pocket.length}
-              </span>
+              <PocketOrbit count={pocket.length} recent={pocket.slice(-6).reverse()}
+                copy={(path) => navigator.clipboard.writeText(path)}
+                open={() => { setMode("pocket"); setRest(false); }}/>
             )}
-            {catchPulse ? (
-              <span className="demo-catch-bubble">{catchPulse}</span>
-            ) : (
-              <span className="island-face">
-                <Greeter shape={drag ? "courier" : shape} />
-              </span>
-            )}
-          </button>
+          </div>
         </div>
       </div>
     );

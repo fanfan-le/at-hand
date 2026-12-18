@@ -1218,21 +1218,15 @@ summary {
   position: relative;
   flex: none;
 }
-.demo-pocket-chip {
-  position: absolute;
-  left: 4px;
-  bottom: 8px;
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #4a2a04;
-  background: linear-gradient(135deg, #ffe08a, #f59e0b);
-  border: 1.5px solid white;
+.rest-desktop:has(.orbit-tray) .rest-hint {
+  opacity: .25;
+}
+.rest-desktop .orbit-dial {
+  background-color: #101a2d;
+}
+@media (min-width: 761px) {
+  .rest-hint { max-width: calc(100% - 320px); }
+  .rest-desktop:has(.orbit-tray) .rest-hint { opacity: 1; }
 }
 .demo-catch-bubble {
   padding: 6px 8px;
@@ -2002,9 +1996,14 @@ h2 {
     padding: 22px;
     gap: 18px;
   }
+  .rest-island { align-self: flex-end; margin-right: -22px; }
 }
 
 @media (max-width: 360px) {
+  .rest-island .orbit-tray {
+    transform: scale(.84);
+    transform-origin: right bottom;
+  }
   .site-header .brand em {
     display: none;
   }

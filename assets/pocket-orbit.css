@@ -1,0 +1,127 @@
+/* The dial only occupies space while the file count is being explored. */
+.pocket-orbit {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  user-select: none;
+}
+.pocket-orbit .orbit-count {
+  position: absolute;
+  bottom: 7px;
+  left: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  height: 24px;
+  border: 1.5px solid white;
+  border-radius: 99px;
+  color: #4a2a04;
+  background: linear-gradient(135deg, #ffe08a, #ffb72e);
+  font: 750 12px/1 system-ui, sans-serif;
+  box-shadow: 0 2px 8px #0c1b3b44;
+  pointer-events: auto;
+}
+.pocket-orbit[data-reverse=true] .orbit-count { left: auto; right: 4px; }
+.pocket-orbit .orbit-count[aria-expanded=true] { box-shadow: 0 0 0 3px #ffc34544; }
+.orbit-tray {
+  position: absolute;
+  right: calc(100% - 9px);
+  width: 234px;
+  height: 240px;
+  display: grid;
+  justify-items: center;
+  grid-template-rows: 202px 28px;
+  gap: 4px;
+  padding: 4px 9px 0 0;
+  pointer-events: auto;
+  background: rgba(0, 0, 0, .004);
+  color: white;
+  font: 600 12px/1.25 system-ui, sans-serif;
+}
+.pocket-orbit[data-reverse=true] .orbit-tray { right: auto; left: calc(100% - 9px); padding: 4px 0 0 9px; }
+.orbit-dial {
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  position: relative;
+  background: radial-gradient(circle, #263853 0, #152137f7 56%, #101a2deb);
+  box-shadow: inset 0 0 0 1px #c4e8ff55, inset 0 0 20px #72dfff20, 0 4px 12px #04143138;
+}
+.orbit-dial::before {
+  content: "";
+  position: absolute;
+  inset: 30px;
+  border: 1px dashed #9dd9ff60;
+  border-radius: inherit;
+}
+.orbit-dial button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid #c4e8ff38;
+  border-radius: 50%;
+  color: #e2f7ff;
+  background: #253950;
+  cursor: pointer;
+  box-shadow: 0 4px 10px #020c1f45;
+  transition: transform .16s, background .16s;
+}
+.orbit-dial .orbit-hub { inset: 65px; width: 70px; height: 70px; font-size: 12px; gap: 4px; }
+.orbit-dial .orbit-file {
+  margin: -24px;
+  width: 48px;
+  height: 48px;
+  font: 800 10px/1.1 system-ui, sans-serif;
+  background: #1e304c;
+  color: #90c6ff;
+}
+/* When two screenshots have the same extension, keep their distinguishing filenames visible. */
+.orbit-dial[data-pair=true] .orbit-file {
+  width: 146px;
+  margin-left: -73px;
+  height: 38px;
+  margin-top: -19px;
+  flex-direction: row;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 20px;
+}
+.orbit-dial[data-pair=true] .orbit-file span { display: none; }
+.orbit-file small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 12px/1.4 system-ui, sans-serif;
+}
+.orbit-file[data-tone=image] { color: #d7b8ff; }
+.orbit-file[data-tone=green] { color: #84efca; }
+.orbit-file[data-tone=red] { color: #ffa89b; }
+.orbit-file[data-tone=gold] { color: #ffd478; }
+.orbit-dial button:is(:hover,:focus-visible) {
+  background: #324d70;
+  transform: scale(1.1);
+  border-color: currentColor;
+}
+.orbit-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 212px;
+  padding: 0 10px;
+  border-radius: 20px;
+  background: #142138f5;
+  border: 1px solid #c4e8ff38;
+}
+.orbit-caption span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .orbit-file { animation: arrive-in-orbit .19s cubic-bezier(.2,.8,.3,1.2) backwards; }
+  @keyframes arrive-in-orbit { from { opacity: 0; transform: scale(.55); } }
+}

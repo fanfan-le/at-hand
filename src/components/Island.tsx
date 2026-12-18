@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Paperclip } from "lucide-react";
+import { PocketOrbit } from "../../assets/PocketOrbit";
 
 import { summon } from "../launcher";
-import { isTauriEnv } from "../api";
+import { api, isTauriEnv } from "../api";
 
 import { Greeter } from "../../assets/Greeter";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
@@ -16,21 +16,28 @@ type MoodNotice = { mood: "happy" | "care" | "catch"; text?: string };
 // Small pointer motions are clicks. Only an intentional drag changes the anchor.
 export function Island({
   onOpen,
+  onPocket,
   onFiles,
-  previewCount,
+  previewPaths,
 }: {
   /** Only a deliberate hover may open without activating the panel. */
   onOpen: (preview?: boolean) => void;
+  /** Open the empty pocket directly from the companion in browser previews. */
+  onPocket?: () => void;
   /** The browser demo has no native file-drop queue. */
   onFiles?: (paths: string[]) => void;
   /** Browser demo shares its basket with the main panel. */
-  previewCount?: number;
+  previewPaths?: string[];
 }) {
   const dock = useDock();
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
   const [remaining, setRemaining] = useState(0);
-  const [nativeCount, setPocket] = useState(0);
-  const pocket = previewCount ?? nativeCount;
+  const [[count, paths], setPocket] = useState<[number, string[]]>([0, []]);
+  const pocket = previewPaths?.length ?? count;
+  const recent = previewPaths ? previewPaths.slice(-6).reverse() : paths;
+  const [offset, setOffset] = useState<[number, number]>([0, 0]);
+  const [orbitKey, resetOrbit] = useState(0);
+  const browsing = useRef(false);
   const [openMode, setOpenMode] = useState(readOpenMode);
   const [mood, setMood] = useState<MoodNotice>();
   const [available, setAvailable] = useState("");
@@ -49,6 +56,26 @@ export function Island({
       hoverTimer.current = undefined;
     }
   };
+
+  // Reserve desktop space only while the ring is open. The pet keeps its screen coordinates.
+  const expand = useCallback((expanded: boolean) => {
+    clearHover();
+    browsing.current = expanded;
+    if (!isTauriEnv()) return;
+    void invoke<[number, number]>("pocket_frame", { expanded }).then((next) => {
+      if (browsing.current === expanded) setOffset(next);
+    }).catch(() => {
+      if (expanded) resetOrbit((n) => n + 1);
+    });
+  }, []);
+
+  // Both the secondary click and the ring centre open the full pocket.
+  function openPocket() {
+    clearHover();
+    resetOrbit((n) => n + 1);
+    if (isTauriEnv()) void invoke("open_tools");
+    else onPocket?.();
+  }
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
   function moveWindow(grabX: number, grabY: number, finished: boolean) {
@@ -91,7 +118,8 @@ export function Island({
       setTiming(payload),
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
-    const bag = listen<number>("pocket-size", ({ payload }) => setPocket(payload));
+    const bag = listen<[number, string[]]>("pocket-snapshot", ({ payload }) => setPocket(payload));
+    const close = listen("pocket-close", () => resetOrbit((n) => n + 1));
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
       setOpenMode(payload);
@@ -113,6 +141,7 @@ export function Island({
       copied.then((off) => off());
       queue.then((off) => off());
       bag.then((off) => off());
+      close.then((off) => off());
       pocketDrag.then((off) => off());
       hoverPref.then((off) => off());
       react.then((off) => off());
@@ -136,67 +165,8 @@ export function Island({
   }, [mood]);
 
   return (
-    <button
-      className="island"
-      onContextMenu={(e) => {
-        e.preventDefault();
-        if (isTauriEnv()) void invoke("open_tools");
-        else onOpen();
-      }}
-      data-drag={drag}
-      data-holding={pocket > 0 && !drag}
-      data-mood={mood?.mood || ""}
-      data-shape={dock.shape}
-      data-side={moving ? "free" : dockSide(dock)}
-      onPointerEnter={(event) => {
-        if (event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
-        clearHover();
-        hoverTimer.current = window.setTimeout(() => {
-          hoverTimer.current = undefined;
-          if (!grip.current) onOpen(openMode === "preview");
-        }, openMode === "preview" ? 300 : 180);
-      }}
-      onPointerLeave={clearHover}
-      onPointerDown={(e) => {
-        clearHover();
-        if (!e.isPrimary || e.button !== 0) return;
-        moved.current = false;
-        const rect = e.currentTarget.getBoundingClientRect();
-        grip.current = {
-          id: e.pointerId,
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-          startX: e.screenX,
-          startY: e.screenY,
-        };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => move(e, false)}
-      onPointerUp={(e) => move(e, true)}
-      onLostPointerCapture={(e) => {
-        if (grip.current?.id !== e.pointerId) return;
-        cancelAnimationFrame(moveFrame.current);
-        grip.current = null;
-        setMoving(false);
-        if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
-      }}
-      onClick={(e) => {
-        if (!e.detail || !moved.current) {
-          if (mood?.mood === "care") {
-            setMood(undefined);
-            return;
-          }
-          onOpen();
-        }
-      }}
-      title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，拖动调整位置，拖入文件可暂存挂在灵宠身上`}
-      aria-label={
-        available
-          ? "打开手边，有新版本 v" + available
-          : pocket > 0
-            ? `打开手边，灵宠叼住 ${pocket} 个文件`
-            : "打开手边"
-      }
+    <div className="island-dock" data-shape={dock.shape}
+      style={isTauriEnv() ? { left: offset[0], top: offset[1] } : undefined}
       onDragOver={(e) => {
         e.preventDefault();
         clearHover();
@@ -207,40 +177,101 @@ export function Island({
         e.preventDefault();
         clearHover();
         setDrag(false);
-        if (onFiles && e.dataTransfer.files.length)
+        if (!isTauriEnv() && onFiles && e.dataTransfer.files.length)
           onFiles(Array.from(e.dataTransfer.files, (file) => file.name));
       }}
     >
-      {pocket > 0 && !drag && !timing && !mood?.text && (
-        <span className="island-pocket-chip" aria-hidden="true">
-          <Paperclip size={10} />
-          {pocket}
-        </span>
+      <button
+        className="island"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openPocket();
+        }}
+        data-drag={drag}
+        data-holding={pocket > 0 && !drag}
+        data-mood={mood?.mood || ""}
+        data-shape={dock.shape}
+        data-side={moving ? "free" : dockSide(dock)}
+        onPointerEnter={(event) => {
+          if (browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
+          clearHover();
+          hoverTimer.current = window.setTimeout(() => {
+            hoverTimer.current = undefined;
+            if (!grip.current && !browsing.current) onOpen(openMode === "preview");
+          }, openMode === "preview" ? 300 : 180);
+        }}
+        onPointerLeave={clearHover}
+        onPointerDown={(e) => {
+          clearHover();
+          if (!e.isPrimary || e.button !== 0) return;
+          if (browsing.current) resetOrbit((n) => n + 1);
+          moved.current = false;
+          const rect = e.currentTarget.getBoundingClientRect();
+          grip.current = {
+            id: e.pointerId,
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+            startX: e.screenX,
+            startY: e.screenY,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => move(e, false)}
+        onPointerUp={(e) => move(e, true)}
+        onLostPointerCapture={(e) => {
+          if (grip.current?.id !== e.pointerId) return;
+          cancelAnimationFrame(moveFrame.current);
+          grip.current = null;
+          setMoving(false);
+          if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
+        }}
+        onClick={(e) => {
+          if (!e.detail || !moved.current) {
+            if (mood?.mood === "care") {
+              setMood(undefined);
+              return;
+            }
+            onOpen();
+          }
+        }}
+        title={`${pocket > 0 ? `已叼住 ${pocket} 个暂存文件 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件暂存，拖动灵宠调整位置`}
+        aria-label={
+          available
+            ? "打开手边，有新版本 v" + available
+            : pocket > 0
+              ? `打开手边，灵宠叼住 ${pocket} 个文件`
+              : "打开手边"
+        }
+      >
+        {(available || remaining > 0) && !pocket && !drag && !timing && !mood?.text && (
+          <span className="island-update" aria-hidden="true">
+            {remaining || "新"}
+          </span>
+        )}
+        {timing && !drag ? (
+          <span
+            className="copy-timing"
+            role="status"
+            title={"识字 " + timing.read + " ms · 写入 " + timing.copy + " ms"}
+          >
+            已复制
+            <br />
+            {timing.total} ms
+          </span>
+        ) : mood?.text && !drag ? (
+          <span className={`island-whisper mood-${mood.mood}`} role="status">
+            {mood.text}
+          </span>
+        ) : (
+          <span className="island-face">
+            <Greeter key={greeting} shape={drag ? "courier" : dock.shape} />
+          </span>
+        )}
+      </button>
+      {pocket > 0 && !moving && !drag && !timing && !mood?.text && (
+        <PocketOrbit key={orbitKey} count={pocket} recent={recent} reverse={dock.dock_x < 0.5}
+          expand={expand} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
       )}
-      {(available || remaining > 0) && !pocket && !drag && !timing && !mood?.text && (
-        <span className="island-update" aria-hidden="true">
-          {remaining || "新"}
-        </span>
-      )}
-      {timing && !drag ? (
-        <span
-          className="copy-timing"
-          role="status"
-          title={"识字 " + timing.read + " ms · 写入 " + timing.copy + " ms"}
-        >
-          已复制
-          <br />
-          {timing.total} ms
-        </span>
-      ) : mood?.text && !drag ? (
-        <span className={`island-whisper mood-${mood.mood}`} role="status">
-          {mood.text}
-        </span>
-      ) : (
-        <span className="island-face">
-          <Greeter key={greeting} shape={drag ? "courier" : dock.shape} />
-        </span>
-      )}
-    </button>
+    </div>
   );
 }

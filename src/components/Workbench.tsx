@@ -53,6 +53,8 @@ interface Props {
   change: (tab: DeskTab) => void;
   /** References to the originals. No file contents are persisted. */
   basket: string[];
+  /** Keep the same limits, deduplication and counters for picker, paste and drop. */
+  stash: (paths: string[]) => { added: number; overflow: number };
   /** Persist staging across panel collapses. */
   setBasket: Dispatch<SetStateAction<string[]>>;
   /** Configurable max number of staged files in the pocket (default 10). */
@@ -84,6 +86,7 @@ export function Workbench({
   screenshot,
   change,
   basket,
+  stash,
   setBasket,
   pocketLimit,
   onChangePocketLimit,
@@ -113,6 +116,34 @@ export function Workbench({
   const result = renderTemplate(source, fields);
   const native = isTauriEnv();
   const pocketImages = pocketImagePaths(basket);
+  const [dragging, setDragging] = useState(false);
+
+  // Tauri owns native drop data. Use drag events here only to highlight the active tool.
+  useEffect(() => {
+    if (!native || tab !== "文件") return;
+    const listener = getCurrentWindow().onDragDropEvent(({ payload }) => {
+      setDragging(payload.type === "enter" || payload.type === "over");
+      if (payload.type === "drop") say("");
+    });
+    // The Windows overlay handles promised attachments outside the WebView2 renderer.
+    const overlay = listen<boolean>("pocket-drag", ({ payload }) => setDragging(payload));
+    return () => {
+      void listener.then(off => off());
+      void overlay.then(off => off());
+    };
+  }, [native, tab]);
+
+  // Only fetch a file list after an explicit paste. Never read arbitrary clipboard text.
+  function pasteFiles() {
+    return run(async () => {
+      const { paths, skipped } = await api.pastePocketFiles();
+      if (!paths.length) return "未找到可用文件，请先下载或另存后拖入";
+      const { added, overflow } = stash(paths);
+      if (overflow) return "口袋已满，请先移出部分文件";
+      if (skipped) return "已跳过文件夹或不可读取的文件";
+      return added ? "已加入口袋" : "文件已在口袋中";
+    });
+  }
 
   async function loadPocketImage(path: string): Promise<HTMLCanvasElement> {
     const bytes = await invoke<ArrayBuffer>("desk_read_image", { path });
@@ -210,7 +241,7 @@ export function Workbench({
   }
   const titles = {
     便笺: "工作便笺",
-    文件: "文件暂存",
+    文件: "灵宠随手口袋",
     投递: "VDI 投递记录",
     模板: "填空模板",
     文本: "划词与文本处理",
@@ -224,7 +255,24 @@ export function Workbench({
       role="dialog"
       aria-label="工具箱"
       aria-modal="true"
+      onDragOver={(e) => {
+        if (native || tab !== "文件" || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (native || tab !== "文件") return;
+        e.preventDefault();
+        setDragging(false);
+        stash(Array.from(e.dataTransfer.files, file => file.name));
+      }}
       onKeyDown={(e) => {
+        if (native && tab === "文件" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v"
+            && !(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+          if (!e.repeat) void pasteFiles();
+        }
         if (e.key === "Escape" && busy) e.preventDefault();
       }}
     >
@@ -242,7 +290,7 @@ export function Workbench({
               }}
             >
               <Icon size={15} />
-              {k}
+              {k === "文件" ? "口袋" : k}
             </button>
           );
         })}
@@ -402,6 +450,14 @@ export function Workbench({
           )}
           {tab === "文件" && (
             <>
+              <div className="pocket-target" data-drag={dragging}>
+                <Files size={20} />
+                <div>
+                  <strong>{dragging ? "松手加入口袋" : "拖文件到这里，或拖给桌边灵宠"}</strong>
+                  <p>保留原件。微信文件拖不进来时，可先复制文件，再点「粘贴文件」。</p>
+                </div>
+                <b>{basket.length}/{pocketLimit}</b>
+              </div>
               <div className="desk-actions">
                 <button
                   disabled={!native || busy}
@@ -410,9 +466,8 @@ export function Workbench({
                       const paths = await open({ multiple: true, directory: false });
                       if (paths) {
                         const list = Array.isArray(paths) ? paths : [paths];
-                        const merged = Array.from(new Set([...basket, ...list]));
-                        setBasket(merged.slice(0, pocketLimit));
-                        if (merged.length > pocketLimit) {
+                        const { overflow } = stash(list);
+                        if (overflow) {
                           return `随手口袋上限 ${pocketLimit} 个，已跳过超出文件`;
                         }
                       }
@@ -420,6 +475,9 @@ export function Workbench({
                   }
                 >
                   选取文件
+                </button>
+                <button disabled={!native || busy} onClick={() => void pasteFiles()}>
+                  粘贴文件
                 </button>
                 <button
                   disabled={!basket.length || busy}
@@ -476,7 +534,7 @@ export function Workbench({
               </div>
               <div className="desk-actions">
                 <span>
-                  随手口袋：{basket.length}/{pocketLimit} 个 · 可直接拖文件到悬浮灵宠挂起，随时复制路径、拼图或打包 ZIP。
+                  加入两张及以上图片即可拼图。
                 </span>
                 <label>
                   上限

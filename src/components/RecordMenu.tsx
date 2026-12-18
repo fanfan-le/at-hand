@@ -63,7 +63,7 @@ export function RecordMenu({ target: { entry, x, y }, cancel, finish }: Props) {
         {file && (
           <button autoFocus onClick={() => finish("basket")}>
             <FolderPlus size={16} />
-            加入文件暂存
+            加入随手口袋
           </button>
         )}
         {ask && <p>{pinned ? "这条记录已置顶，" : ""}删除后无法恢复。</p>}

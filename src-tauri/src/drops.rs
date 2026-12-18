@@ -134,6 +134,25 @@ fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
     batch
 }
 
+// Read only the file-list format on explicit paste. Never interpret text as a path.
+#[tauri::command]
+pub async fn paste_pocket_files(window: Window) -> Result<DropBatch, String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可粘贴文件".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new().map_err(|_| "剪贴板暂不可用")?;
+        let paths = clipboard
+            .get()
+            .file_list()
+            .map_err(|_| "请先复制已下载的文件")?;
+        drop(clipboard);
+        Ok(collect_pocket(paths))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn take_pocket_drops(
     window: Window,
@@ -184,4 +203,80 @@ fn drop_preserves_order_and_distinct_paths_without_recursing() {
     assert_eq!(batch.skipped, 2);
     assert_eq!(batch.paths, [b.to_str().unwrap(), a.to_str().unwrap()]);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+// Manual Windows regression: open an isolated WebView2 island with no clipboard watcher or indexer.
+// Drag a test file onto the square. A successful OS drop must reach the real pocket queue.
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "interactive desktop required: drop a sample file onto the test island"]
+fn native_pocket_drop() {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .manage(PendingPocket::default())
+        .manage(crate::chat_drop::Attachments::default())
+        .setup(|app| {
+            let win = WebviewWindowBuilder::new(
+                app,
+                "island",
+                WebviewUrl::External("about:blank".parse().unwrap()),
+            )
+            .title("At Hand Pocket Test")
+            .shadow(false)
+            .skip_taskbar(true)
+            .decorations(false)
+            .transparent(true)
+            .position(475., 250.)
+            .inner_size(88., 86.)
+            .resizable(false)
+            .focused(false)
+            .focusable(false)
+            .always_on_top(true)
+            .visible(false)
+            .build()?;
+            crate::chat_drop::install(app.handle());
+            // Match place_island, which corrects the initial Windows minimum tracking width.
+            win.set_size(tauri::LogicalSize::new(88., 86.))?;
+            win.show()?;
+            crate::chat_drop::align(win.hwnd()?);
+            // Allow WebView2 to attach its renderer before painting a hit-testable surface.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                win.eval("document.body.style.background='teal';document.body.textContent='Drop a file here'").unwrap();
+                println!("HWND={}", win.hwnd().unwrap().0 as usize);
+            });
+            let timer = app.handle().clone();
+            std::thread::spawn(move || {
+                for _ in 0..100 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if !timer.state::<PendingPocket>().0.lock().unwrap().is_empty() {
+                        break;
+                    }
+                }
+                timer.exit(0);
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                crate::chat_drop::align(window.hwnd().unwrap());
+            }
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                receive(window, paths);
+            }
+        })
+        .build(context)
+        .unwrap();
+    let handle = app.handle().clone();
+    app.run_return(|_, _| {});
+    let paths = std::mem::take(&mut *handle.state::<PendingPocket>().0.lock().unwrap());
+    let batch = collect_pocket(paths);
+    crate::chat_drop::cleanup(&handle);
+    assert!(
+        !batch.paths.is_empty() && batch.skipped == 0,
+        "the native drop did not reach the pocket"
+    );
 }

@@ -200,6 +200,8 @@ export function App() {
     setVdi((prev) => Array.from(new Set([...(prev ?? []), ...paths])));
     setActive(true);
   }, []);
+  // The browser demonstration uses the same secondary action as the native island.
+  const openPocket = useCallback(() => showTool("文件"), [showTool]);
   const [wide, setWide] = useState(false);
   const vdiQuery = scope === "all" && /^(vdi|vid|投递|云桌面)(\s*投递)?$/i.test(query.trim());
   const collapse = useCallback(() => {
@@ -338,8 +340,9 @@ export function App() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
-    void invoke("desk_pocket_count", { count: basket.length }).catch(() => {});
-  }, [basket.length]);
+    // Same-size replacements also change the shortcuts shown by the companion.
+    void invoke("desk_pocket_snapshot", { count: basket.length, recent: basket.slice(-6).reverse() }).catch(() => {});
+  }, [basket]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -472,7 +475,7 @@ export function App() {
     if (!isTauriEnv()) return;
     const focus = listen("flashfind:focus", () => openPanel());
     const peek = listen("flashfind:preview", () => openPanel(true));
-    const tools=listen("desk-tools",()=>{setActive(true);setDesk("便笺");});
+    const tools = listen("desk-tools", () => showTool("文件"));
     const rest = listen("flashfind:rest", () => {
       setActive(false);
       setPreview(false);
@@ -485,7 +488,7 @@ export function App() {
     return () => {
       for (const event of [focus, peek, rest, update, tools]) event.then((off) => off());
     };
-  }, [handleCheckUpdate, openUpdates]);
+  }, [handleCheckUpdate, openUpdates, showTool]);
 
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -494,7 +497,11 @@ export function App() {
       if (disposed) return;
       try {
         const { paths, skipped } = await api.takeDroppedFiles();
-        if(desk==="文件") stash(paths); else addFiles(paths);
+        if (desk === "文件") {
+          const { added, overflow } = stash(paths);
+          if (overflow) notify("口袋已满，部分文件未收取");
+          else if (!added && paths.length) notify("文件已在口袋中");
+        } else addFiles(paths);
         if (skipped) notify(`已跳过 ${skipped} 个文件夹或不可用项目`);
       } catch {
         notify("无法接收文件，请重新拖入");
@@ -508,6 +515,17 @@ export function App() {
     };
   }, [addFiles, notify, desk, stash]);
 
+  // Enable the native Windows drop target only while the pocket owns the main panel.
+  useEffect(() => {
+    if (!isTauriEnv() || !/Win/i.test(navigator.platform) || desk !== "文件") return;
+    const error = listen<string>("pocket-error", ({ payload }) => notify(payload));
+    void invoke("pocket_drop_mode", { enabled: true }).catch(() => notify("请选取或粘贴文件"));
+    return () => {
+      void invoke("pocket_drop_mode", { enabled: false }).catch(() => {});
+      void error.then((off) => off());
+    };
+  }, [desk, notify]);
+
   // Files dropped directly onto the floating companion stay hanging in the pocket without popping VDI.
   useEffect(() => {
     if (!isTauriEnv()) return;
@@ -517,7 +535,10 @@ export function App() {
       try {
         const { paths, skipped } = await invoke<{ paths: string[]; skipped: number }>("take_pocket_drops");
         if (!paths.length && !skipped) return;
-        catchFiles(paths, skipped);
+        if (desk === "文件") {
+          const { added, overflow } = stash(paths);
+          notify(overflow ? "口袋已满" : skipped ? "部分文件未收取" : added ? "已加入随手口袋" : "文件已在口袋中");
+        } else catchFiles(paths, skipped);
       } catch {
         emitMood("catch", "收取失败，请重试");
       }
@@ -528,7 +549,7 @@ export function App() {
       disposed = true;
       listener.then((off) => off());
     };
-  }, [catchFiles, emitMood]);
+  }, [catchFiles, emitMood, desk, stash, notify]);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Hover previews do not own focus, so blur alone cannot tell when the user has left.
   useEffect(() => {
@@ -884,6 +905,7 @@ export function App() {
         closeDetail();
         inputRef.current?.select();
       } else if (mod && key === "5") sendSelected();
+      else if (mod && key === "6") showTool("文件");
       else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
       else if (vdiOpen) return;
       else if (mod && key === "d") {
@@ -981,7 +1003,7 @@ export function App() {
   }
 
   if (!active && !modal && draft === null && vdi === null)
-    return isTauriEnv() ? null : <Island onFiles={catchFiles} onOpen={openPanel} previewCount={basket.length} />;
+    return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} />;
 
   const searchText = vdiOpen ? fileFilter : query;
   // Filtering local names must not trigger a global search or change the previous tab's query.
@@ -995,7 +1017,7 @@ export function App() {
 
   return (
     <>
-      {!active && !isTauriEnv() && <Island onFiles={catchFiles} onOpen={openPanel} previewCount={basket.length} />}
+      {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={catchFiles} onOpen={openPanel} previewPaths={basket} />}
       <div hidden={!active} className="frame" data-win={isTauriEnv() && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={!vdiOpen && detail && narrow}
           onPointerDownCapture={activatePreview} onWheelCapture={activatePreview}
@@ -1131,6 +1153,12 @@ export function App() {
             >
               <Send size={13} />
               VDI 投递
+            </button>
+            <button className="pocket-entry" title={"灵宠随手口袋 · " + modifier + "6"}
+              aria-label="灵宠随手口袋" onClick={() => showTool("文件")}>
+              <Briefcase size={14} />
+              <span><span className="pocket-prefix">随手</span>口袋</span>
+              {basket.length > 0 && <b>{basket.length}</b>}
             </button>
             {!vdiOpen && (scope === "all" || scope === "files") && (
               <select
@@ -1654,7 +1682,10 @@ export function App() {
         {popup && <RecordMenu target={popup} cancel={()=>setPopup(undefined)} finish={action=>{
           const {entry}=popup;
           if(entry.type==="file"){
-            if(action==="basket"){stash([entry.item.path]);notify("已加入工具箱 · 文件暂存");}
+            if (action === "basket") {
+              const { added, overflow } = stash([entry.item.path]);
+              notify(added ? "已加入随手口袋" : overflow ? "口袋已满" : "文件已在口袋中");
+            }
             else {
               const list=Array.from(new Set([entry.item.path,...hiddenFiles])).slice(0,500);
               localStorage.setItem("hidden-recent",JSON.stringify(list));
@@ -1664,7 +1695,7 @@ export function App() {
           } else {notify("已删除记录");void refreshSearch();void refreshStats();}
           setPopup(undefined);setSelectedIdx(0);closeDetail();
         }}/>}
-        {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
+        {desk && <Workbench intake={intake} stash={stash} screenshot={() => capture(false, true)} start={desk} change={setDesk} basket={basket} setBasket={setBasket} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit} template={template}
           restore={()=>{localStorage.removeItem("hidden-recent");setHiddenFiles([]);}}
           send={paths=>{setDesk(undefined);setTemplate("");addFiles(paths);}}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}

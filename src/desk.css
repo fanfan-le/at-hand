@@ -293,3 +293,43 @@
 .desk .address-copies { width: 100%; }
 .desk .address-copies button { margin-block: 3px; }
 .desk [role="alert"] { color: #b21a3c; }
+
+/* The pocket remains discoverable even before the first successful drop. */
+.launcher nav .pocket-entry {
+  color: var(--accent);
+  background: var(--wash);
+  flex-shrink: 0;
+}
+.pocket-entry b {
+  min-width: 17px;
+  color: white;
+  background: var(--accent);
+  border-radius: 10px;
+  font-size: 11px;
+  text-align: center;
+}
+.pocket-target {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 13px;
+  color: var(--accent);
+  background: var(--paper);
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+}
+.pocket-target[data-drag="true"] { background: var(--wash); border-style: solid; }
+.pocket-target svg { flex-shrink: 0; }
+.pocket-target b { margin-left: auto; font-variant-numeric: tabular-nums; }
+@container frame (width < 740px) {
+  .launcher nav .pocket-prefix, .launcher nav .pocket-entry svg { display: none; }
+  .launcher nav button, .launcher nav .vdi-entry { padding-inline: 6px; margin-left: 0; }
+  .launcher nav .refresh span { display: none; }
+}
+@container frame (width < 540px) {
+  .frame .launcher nav { gap: 1px; padding-inline: 5px; }
+  .launcher nav button, .launcher nav .vdi-entry { padding-inline: 4px; gap: 2px; }
+  .launcher nav .vdi-entry svg, .launcher nav .vdi-hint { display: none; }
+  .launcher nav select { width: 72px; padding-inline: 2px; }
+}

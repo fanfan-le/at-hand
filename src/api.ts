@@ -160,6 +160,10 @@ export const api = {
   vdiPointerHeld() {
     return invoke<boolean>("vdi_pointer_held");
   },
+  // A clipboard file list is read only when the user asks to paste into the pocket.
+  pastePocketFiles() {
+    return invoke<{ paths: string[]; skipped: number }>("paste_pocket_files");
+  },
   takeDroppedFiles() {
     return invoke<{ paths: string[]; skipped: number }>("take_dropped_files");
   },

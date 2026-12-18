@@ -17,6 +17,18 @@ function loadApi(invoke, module = false) {
   return module ? exports : exports.api;
 }
 
+test("pocket paste requests only the file list and leaves pending VDI drops untouched", async () => {
+  const commands = [];
+  const batch = { paths: ["C:\\临时\\聊天附件.yaml"], skipped: 1 };
+  const api = loadApi(async (command) => {
+    commands.push(command);
+    return batch;
+  });
+  assert.deepEqual(commands, []);
+  assert.equal(await api.pastePocketFiles(), batch);
+  assert.deepEqual(commands, ["paste_pocket_files"]);
+});
+
 test("VDI choosers only suspend outside-click handling until they close", async () => {
   let finish;
   const { api, pickerActive, withPicker } = loadApi(
