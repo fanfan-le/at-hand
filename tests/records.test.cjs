@@ -503,6 +503,18 @@ test("companion care enforces configurable pocket limits and rolls weekly local 
   assert.equal(care.readCareMinutes(), 45);
   assert.equal(care.saveCareMinutes(0), 0);
   assert.equal(care.readCareMinutes(), 0);
+  assert.equal(care.saveCareMinutes(25), 25);
+  assert.equal(care.readCareMinutes(), 25);
+  assert.equal(care.isCareMinutePreset(25), false);
+  assert.equal(care.isCareMinutePreset(45), true);
+  assert.equal(care.saveCareMinutes(120), 120);
+  assert.equal(care.readCareMinutes(), 120);
+  assert.equal(care.saveCareMinutes(999), 480);
+  assert.equal(care.readCareMinutes(), 480);
+  assert.equal(care.saveCareMinutes(-10), 0);
+  assert.equal(care.readCareMinutes(), 0);
+  store.set("at-hand-care-minutes", "not-a-number");
+  assert.equal(care.readCareMinutes(), 45);
 
   assert.equal(care.readOpenMode(), "preview");
   store.set("at-hand-hover-open", "0");

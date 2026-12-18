@@ -19,7 +19,14 @@ import { Greeter, stoneFriends, companions } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
-import type { CompanionWeekStats, OpenMode } from "../companionCare";
+import {
+  DEFAULT_CARE_MINUTES,
+  MAX_CARE_MINUTES,
+  MIN_CARE_MINUTES,
+  isCareMinutePreset,
+  type CompanionWeekStats,
+  type OpenMode,
+} from "../companionCare";
 
 interface Props {
   /** Shared screen anchor and floating shape. */
@@ -89,6 +96,12 @@ export const SettingsModal: React.FC<Props> = ({
   const [keys, changeKeys] = useState(shotKeys);
   const [confirmExit, setConfirmExit] = useState(false);
   const [limitDraft, setLimitDraft] = useState(String(pocketLimit));
+  const [careSelect, setCareSelect] = useState<string>(() =>
+    isCareMinutePreset(careMinutes) ? String(careMinutes) : "custom",
+  );
+  const [careCustomDraft, setCareCustomDraft] = useState<string>(() =>
+    careMinutes > 0 ? String(careMinutes) : String(DEFAULT_CARE_MINUTES),
+  );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(shortcutError);
   const [floating, setFloating] = useState(dock);
@@ -154,6 +167,16 @@ export const SettingsModal: React.FC<Props> = ({
       setSaveError("暂存上限需为 " + Math.max(1, pocketCount) + " 至 50 的整数，不能低于已暂存数量");
       return;
     }
+    const nextCareMinutes = careSelect === "custom" ? Number(careCustomDraft) : Number(careSelect);
+    if (
+      careSelect === "custom" &&
+      (!Number.isInteger(nextCareMinutes) ||
+        nextCareMinutes < MIN_CARE_MINUTES ||
+        nextCareMinutes > MAX_CARE_MINUTES)
+    ) {
+      setSaveError(`自定义提醒间隔需为 ${MIN_CARE_MINUTES} 至 ${MAX_CARE_MINUTES} 的整数分钟`);
+      return;
+    }
     setSaving(true);
     let rebound = false;
     try {
@@ -164,6 +187,7 @@ export const SettingsModal: React.FC<Props> = ({
       if (draft !== settings) await onSaveSettings(draft);
       if (floating !== dock) await setDock(floating);
       if (capacity !== pocketLimit) await onChangePocketLimit(capacity);
+      if (nextCareMinutes !== careMinutes) onChangeCareMinutes(nextCareMinutes);
       onNotify("设置已保存");
       onClose();
     } catch (e) {
@@ -259,19 +283,48 @@ export const SettingsModal: React.FC<Props> = ({
                     onChange={(e) => setLimitDraft(e.target.value)}
                   />
                 </label>
-                <label>
-                  柔和护眼 / 喝水提醒
+                <div className="companion-care-field">
+                  <label htmlFor="care-minutes-select">柔和护眼 / 喝水提醒</label>
                   <select
-                    value={careMinutes}
-                    onChange={(e) => onChangeCareMinutes(Number(e.target.value))}
+                    id="care-minutes-select"
+                    value={careSelect}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCareSelect(next);
+                      setSaveError("");
+                      if (next === "custom") {
+                        const parsed = Number(careCustomDraft);
+                        if (!Number.isInteger(parsed) || parsed < MIN_CARE_MINUTES || parsed > MAX_CARE_MINUTES) {
+                          setCareCustomDraft(String(careMinutes > 0 ? careMinutes : DEFAULT_CARE_MINUTES));
+                        }
+                      }
+                    }}
                   >
-                    <option value={0}>关闭</option>
-                    <option value={30}>每 30 分钟</option>
-                    <option value={45}>每 45 分钟（推荐）</option>
-                    <option value={60}>每 60 分钟</option>
-                    <option value={90}>每 90 分钟</option>
+                    <option value="0">关闭</option>
+                    <option value="30">每 30 分钟</option>
+                    <option value="45">每 45 分钟（推荐）</option>
+                    <option value="60">每 60 分钟</option>
+                    <option value="90">每 90 分钟</option>
+                    <option value="custom">自定义</option>
                   </select>
-                </label>
+                  {careSelect === "custom" && (
+                    <span className="companion-care-custom">
+                      每
+                      <input
+                        type="number"
+                        aria-label="自定义提醒分钟数"
+                        min={MIN_CARE_MINUTES}
+                        max={MAX_CARE_MINUTES}
+                        value={careCustomDraft}
+                        onChange={(e) => {
+                          setCareCustomDraft(e.target.value);
+                          setSaveError("");
+                        }}
+                      />
+                      分钟
+                    </span>
+                  )}
+                </div>
               </div>
               <p>{openMode === "preview" ? "悬停片刻即可查看，移开自动收起。点击或滚动面板后保持展开。"
                 : openMode === "direct" ? "悬停后直接聚焦搜索框，点击外部或按 Esc 收起。"

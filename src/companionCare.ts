@@ -3,6 +3,9 @@ export const DEFAULT_POCKET_LIMIT = 10;
 export const MIN_POCKET_LIMIT = 1;
 export const MAX_POCKET_LIMIT = 50;
 export const DEFAULT_CARE_MINUTES = 45;
+export const MIN_CARE_MINUTES = 1;
+export const MAX_CARE_MINUTES = 480;
+export const CARE_MINUTE_PRESETS = [0, 30, 45, 60, 90] as const;
 
 const POCKET_LIMIT_KEY = "at-hand-pocket-limit";
 const CARE_MINUTES_KEY = "at-hand-care-minutes";
@@ -65,19 +68,29 @@ export function mergePocketPaths(
   return { next, added, overflow };
 }
 
+export function normalizeCareMinutes(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_CARE_MINUTES;
+  const rounded = Math.round(value);
+  if (rounded <= 0) return 0;
+  return Math.max(MIN_CARE_MINUTES, Math.min(MAX_CARE_MINUTES, rounded));
+}
+
+export function isCareMinutePreset(minutes: number): boolean {
+  return (CARE_MINUTE_PRESETS as readonly number[]).includes(minutes);
+}
+
 export function readCareMinutes(): number {
   try {
     const raw = localStorage.getItem(CARE_MINUTES_KEY);
-    if (raw === null) return DEFAULT_CARE_MINUTES;
-    const n = Number(raw);
-    return [0, 30, 45, 60, 90].includes(n) ? n : DEFAULT_CARE_MINUTES;
+    if (raw === null || raw.trim() === "") return DEFAULT_CARE_MINUTES;
+    return normalizeCareMinutes(Number(raw));
   } catch {
     return DEFAULT_CARE_MINUTES;
   }
 }
 
 export function saveCareMinutes(minutes: number): number {
-  const safe = [0, 30, 45, 60, 90].includes(minutes) ? minutes : DEFAULT_CARE_MINUTES;
+  const safe = normalizeCareMinutes(minutes);
   try {
     localStorage.setItem(CARE_MINUTES_KEY, String(safe));
   } catch {

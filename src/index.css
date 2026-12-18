@@ -958,7 +958,8 @@ textarea:focus-visible {
   align-items: center;
   font-size: 12px;
 }
-.companion-care-controls label {
+.companion-care-controls label,
+.companion-care-field {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -974,4 +975,10 @@ textarea:focus-visible {
 }
 .companion-care-controls input {
   width: 56px;
+}
+.companion-care-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #364b6e;
 }
