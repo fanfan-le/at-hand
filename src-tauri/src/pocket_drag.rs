@@ -121,11 +121,13 @@ mod win {
                     .unwrap()
                     .GetDisplayName(SIGDN_FILESYSPATH)
                     .unwrap();
-                assert_eq!(
-                    name.to_string().unwrap().to_lowercase(),
-                    path.to_string_lossy().to_lowercase()
-                );
+                let exported = name.to_string();
                 CoTaskMemFree(Some(name.0.cast()));
+                // Explorer expands 8.3 names in TEMP. Compare resolved paths to verify the original.
+                assert_eq!(
+                    std::fs::canonicalize(exported.unwrap()).unwrap(),
+                    path.canonicalize().unwrap()
+                );
             }
             OleUninitialize();
         }
