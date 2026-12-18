@@ -2,7 +2,7 @@ name: FlashFind checks
 
 on:
   push:
-    branches: ["codex/**"]
+    branches: ["test-pocket-size-check"]
   workflow_dispatch:
 
 permissions:
