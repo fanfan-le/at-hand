@@ -227,7 +227,7 @@ export const SettingsModal: React.FC<Props> = ({
         <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
           <section className="dock-options companion-picker">
             <div className="companion-stage">
-              <div className="companion-podium">
+              <div className="companion-podium" style={{ "--preview-scale": floating.pet_percent / 110 } as React.CSSProperties}>
                 <Greeter key={floating.shape} shape={floating.shape} />
               </div>
               <div aria-live="polite">
@@ -236,6 +236,15 @@ export const SettingsModal: React.FC<Props> = ({
                 <span>{dockShapes[floating.shape].note}</span>
               </div>
               <button onClick={() => setFloating(defaultDock)}>恢复默认</button>
+            </div>
+            <div className="pet-size-control">
+              <label htmlFor="pet-size">灵宠大小</label>
+              <input id="pet-size" type="range" min={90} max={150} step={5} disabled={saving}
+                value={floating.pet_percent} aria-valuetext={floating.pet_percent + "%"}
+                onChange={event => setFloating({ ...floating, pet_percent: Number(event.target.value) })}/>
+              <output htmlFor="pet-size">{floating.pet_percent}%</output>
+              <button type="button" disabled={saving || floating.pet_percent === defaultDock.pet_percent}
+                onClick={() => setFloating({ ...floating, pet_percent: defaultDock.pet_percent })}>默认大小</button>
             </div>
             <span className="companion-group-label">石犀系列</span>
             <div role="group" aria-label="石犀伙伴" className="stone-options">

@@ -16,7 +16,9 @@ export function pocketArc(side: ArcSide, count: number, pet: Rect, stage: Rect) 
   const across = clamp(center, start + margin, end - margin);
   // Shift the arc towards the desktop at a corner so its end cannot cover the pet or badge.
   const shift = Math.min(30, Math.abs(across - center) * 0.8);
-  const depth = (horizontal ? pet.height : pet.width) / 2 + sign * (shift + (count === 1 ? 12 : 3));
+  // Leave space for the count and full-list actions as the pet grows.
+  const half = (horizontal ? pet.height : pet.width) / 2;
+  const depth = half + sign * (shift + Math.max(0, half - 43) + (count === 1 ? 12 : 3));
   const cx = horizontal ? across : depth;
   const cy = horizontal ? depth : across;
   // Use the same polar coordinates for the glass, dividers and actual hit targets.

@@ -201,7 +201,7 @@ export function Demo({
             <span className="rest-tag">桌边静默态 · 零打扰</span>
             <p>
               把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。把鼠标移到黄色数字上，文件就会在灵宠身边展开。
-              桌面版单击可打开所在文件夹。网页试玩时，单击复制演示路径，点黄色数字查看全部。
+              桌面版单击可打开所在文件夹。网页试玩时，单击复制演示路径，点黄色数字展开或收起扇面，点「全部」打开口袋。
             </p>
             <div className="rest-quick-drops">
               {pocketSamples.slice(0, 3).map((f) => (

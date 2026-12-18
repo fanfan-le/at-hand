@@ -7,11 +7,13 @@ import { dockShapes } from "../assets/Greeter";
 export { dockShapes };
 export interface Dock {
   shape: keyof typeof dockShapes;
+  /** Percentage of the artwork’s original logical size, independent of monitor DPI. */
+  pet_percent: number;
   dock_x: number;
   dock_y: number;
   free: boolean;
 }
-export const defaultDock: Dock = { shape: "peek", dock_x: 1, dock_y: 0.5, free: false };
+export const defaultDock: Dock = { shape: "peek", pet_percent: 110, dock_x: 1, dock_y: 0.5, free: false };
 export const sides = { left: "左侧", right: "右侧", top: "顶部", bottom: "底部", free: "自由摆放" };
 export type Side = keyof typeof sides;
 
@@ -26,7 +28,7 @@ export function anchor(dock: Dock, side: Side): Dock {
   const inner = (v: number) => (v === 0 || v === 1 ? 0.5 : v);
   if (dockSide(dock) === side) return dock;
   return {
-    shape: dock.shape,
+    ...dock,
     free: side === "free",
     dock_x: side === "left" ? 0 : side === "right" ? 1 : inner(dock.dock_x),
     dock_y: side === "top" ? 0 : side === "bottom" ? 1 : inner(dock.dock_y),
@@ -45,7 +47,8 @@ function previewDock(): Dock {
       Number.isFinite(value.dock_x) &&
       Number.isFinite(value.dock_y)
     )
-      return value;
+      return { ...value, pet_percent: Number.isFinite(value.pet_percent)
+        ? Math.max(90, Math.min(150, value.pet_percent)) : defaultDock.pet_percent };
   } catch {
     /* Private browsing may disable local storage. */
   }
@@ -61,7 +64,7 @@ export function previewPosition(x: number, y: number) {
 export async function setDock(dock: Dock) {
   if (isTauriEnv()) {
     const { dock_x: dockX, dock_y: dockY, shape, free } = dock;
-    return invoke<void>("set_dock", { dockX, dockY, shape, free });
+    return invoke<void>("set_dock", { dockX, dockY, shape, free, petPercent: dock.pet_percent });
   }
   try {
     localStorage.setItem(storageKey, JSON.stringify(dock));

@@ -246,7 +246,17 @@
   box-shadow: 0 0 12px var(--glow), inset 0 0 10px var(--glow);
   opacity: .55;
 }
-.companion-stage .greeter { width: 92px; height: 92px; margin: auto; }
+.companion-stage .greeter { width: 76px; height: 76px; margin: auto; scale: var(--preview-scale, 1); }
+.companion-picker .pet-size-control {
+  gap: 12px;
+  margin: 12px 0;
+  color: var(--alloy);
+  font-weight: 600;
+}
+.pet-size-control input { min-width: 0; flex: 1; accent-color: var(--accent); cursor: pointer; }
+.pet-size-control output { min-width: 4ch; color: var(--accent); font-variant-numeric: tabular-nums; }
+.pet-size-control button { padding: 4px 7px; background: var(--wash); border-radius: 7px; }
+.pet-size-control button:disabled { opacity: .55; }
 .companion-stage h3 { margin: 4px 0; font-size: 20px; font-weight: 650; }
 .companion-stage small { color: var(--glow); letter-spacing: .08em; font-size: 11px; }
 .companion-stage span { color: #d6dfec; font-size: 13px; }
@@ -298,7 +308,7 @@
   .frame .companion-picker { padding: 9px; }
   .companion-picker .companion-stage { height: 86px; gap: 10px; padding-inline: 10px; }
   .companion-stage .companion-podium { width: 72px; }
-  .companion-stage .greeter { width: 70px; height: 70px; }
+  .companion-stage .greeter { width: 60px; height: 60px; }
   .companion-stage h3 { margin: 1px 0; font-size: 17px; }
   .companion-picker [role=group] .greeter { width: 40px; height: 40px; }
   .companion-picker :is(.stone-options,.companion-group)[role=group] button { height: 68px; }

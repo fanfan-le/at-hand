@@ -67,6 +67,7 @@ pub struct Layout {
     dock_x: f64,
     free: bool,
     shape: Shape,
+    pet_percent: u16,
 }
 
 impl Default for Layout {
@@ -78,7 +79,16 @@ impl Default for Layout {
             dock_x: 1.,
             free: false,
             shape: Shape::default(),
+            pet_percent: 110,
         }
+    }
+}
+
+impl Layout {
+    // Apply DPI once, after the saved percentage, to keep the drop target aligned with the artwork.
+    fn pet_size(&self, scale: f64) -> PhysicalSize<u32> {
+        self.shape
+            .size(scale * f64::from(self.pet_percent.clamp(90, 150)) / 100.)
     }
 }
 
@@ -149,12 +159,14 @@ pub fn set_dock(
     dock_y: f64,
     free: bool,
     shape: Shape,
+    pet_percent: u16,
 ) -> Result<(), String> {
     if window.label() != "main" || !dock_x.is_finite() || !dock_y.is_finite() {
         return Err("无效的悬浮位置".into());
     }
     persist(&window, |layout| {
         layout.shape = shape;
+        layout.pet_percent = pet_percent.clamp(90, 150);
         layout.free = free;
         (layout.dock_x, layout.dock_y) = snap(dock_x, dock_y, 1., 1., free);
     })
@@ -199,7 +211,7 @@ pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
     if let Some(monitor) = target {
         let area = monitor.work_area();
         let layout = saved(win);
-        let size = layout.shape.size(monitor.scale_factor());
+        let size = layout.pet_size(monitor.scale_factor());
         let x = dock(area.position.x, area.size.width, size.width, layout.dock_x);
         let y = dock(
             area.position.y,
@@ -244,13 +256,13 @@ pub fn pocket_frame(
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
     let layout = saved(&window);
-    let pet = layout.shape.size(scale);
+    let pet = layout.pet_size(scale);
     let x = dock(area.position.x, area.size.width, pet.width, layout.dock_x);
     let y = dock(area.position.y, area.size.height, pet.height, layout.dock_y);
-    // Keep the updater speech bubble unchanged. For the file arc, reserve its long axis along the edge.
+    // The file arc and update actions keep their original hit sizes even on the smallest pet.
     let horizontal = pocket_arc && !layout.free && layout.dock_x > 0. && layout.dock_x < 1.;
     let (width, height) = if !pocket_arc {
-        (316., 240.)
+        (316_f64.max(f64::from(pet.width) / scale + 230.), 240.)
     } else if horizontal {
         (264., 228.)
     } else {
@@ -430,6 +442,28 @@ mod tests {
         assert_eq!(snap(0.5, 0.95, 1600., 900., false), (0.5, 1.));
         assert_eq!(Shape::Tab.size(1.5), PhysicalSize::new(102, 99));
         assert_eq!(dock(-1000, 1000, Shape::Pill.size(1.).width, 1.), -70);
+    }
+
+    #[test]
+    fn legacy_pet_size_and_custom_retina_sizes() {
+        let legacy: Layout = serde_json::from_str(r#"{"shape":"peek","dock_x":0.0}"#).unwrap();
+        assert_eq!(legacy.pet_size(1.), PhysicalSize::new(81, 79));
+        let custom = Layout {
+            pet_percent: 150,
+            ..legacy
+        };
+        let restored: Layout =
+            serde_json::from_str(&serde_json::to_string(&custom).unwrap()).unwrap();
+        assert_eq!(restored.pet_size(2.), PhysicalSize::new(222, 216));
+        assert_eq!(restored.dock_x, 0.);
+        assert_eq!(
+            Layout {
+                pet_percent: 0,
+                ..legacy
+            }
+            .pet_size(1.25),
+            PhysicalSize::new(83, 81)
+        );
     }
 
     #[test]

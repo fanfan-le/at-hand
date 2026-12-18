@@ -98,7 +98,7 @@ export function Island({
     expand(open);
   }, [expand]);
 
-  // Both a secondary click on the pet and a click on the count open the full pocket.
+  // Only explicit full-pocket actions should open the launcher.
   function openPocket() {
     clearHover();
     resetOrbit((n) => n + 1);
@@ -200,7 +200,10 @@ export function Island({
 
   return (
     <div className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
-      style={isTauriEnv() ? { left: offset[0], top: offset[1] } : undefined}
+      style={{
+        "--pet-scale": dock.pet_percent / 100,
+        ...(isTauriEnv() ? { left: offset[0], top: offset[1] } : {}),
+      } as React.CSSProperties}
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes("Files")) trackDrop(true);

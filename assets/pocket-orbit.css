@@ -24,7 +24,25 @@
   box-shadow: 0 2px 8px #0c1b3b44;
   pointer-events: auto;
 }
-.pocket-orbit[data-edge=left] .orbit-count { left: auto; right: 4px; }
+.pocket-orbit .orbit-all {
+  position: absolute;
+  z-index: 2;
+  top: 5px;
+  left: 4px;
+  padding: 0 6px;
+  height: 22px;
+  font: 650 11px/1 system-ui, sans-serif;
+  color: #193957;
+  background: #f7fcffed;
+  border: 1px solid #ffffffea;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #14285238;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pocket-orbit .orbit-all:is(:hover,:focus-visible) { background: #214c77; color: white; }
+.pocket-orbit[data-edge=left] :is(.orbit-count,.orbit-all) { left: auto; right: 4px; }
+.pocket-orbit[data-edge=bottom] .orbit-all { top: auto; bottom: 5px; }
 .pocket-orbit[data-edge=bottom] .orbit-count { top: 5px; bottom: auto; }
 .pocket-orbit .orbit-count[aria-expanded=true] { box-shadow: 0 0 0 3px #ffc34544; }
 .orbit-tray {

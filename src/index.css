@@ -860,13 +860,15 @@ textarea:focus-visible {
      pet rectangle available for dropping, even where the artwork peeks off-screen. */
   background: rgba(0, 0, 0, .008);
   position: absolute;
-  --iw: 74px;
-  --ih: 72px;
+  --pet-base: 74px;
+  --iw: calc(var(--pet-base) * var(--pet-scale, 1.1));
+  --ih: calc((var(--pet-base) - 2px) * var(--pet-scale, 1.1));
   width: var(--iw);
   height: var(--ih);
 }
-.island-dock[data-shape="pill"] { --iw: 70px; --ih: 68px; }
-.island-dock[data-shape="tab"] { --iw: 68px; --ih: 66px; }
+.island-dock[data-shape="pill"] { --pet-base: 70px; }
+.island-dock[data-shape="tab"] { --pet-base: 68px; }
+.island-dock > button.island { --iw: inherit; --ih: inherit; }
 .browser-stage .island-dock {
   position: fixed;
   left: clamp(0px, calc(var(--dock-x, 100%) - var(--iw) / 2), calc(100vw - var(--iw)));

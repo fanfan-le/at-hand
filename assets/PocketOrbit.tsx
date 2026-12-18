@@ -97,6 +97,7 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
   const anchorRef = useRef<HTMLDivElement>(null);
   const leave = useRef<number>();
   const pending = useRef(false);
+  const clicked = useRef(false);
   const grip = useRef<{ id: number; x: number; y: number }>();
   const dragged = useRef(false);
   const items = recent.slice(0, 6);
@@ -146,10 +147,21 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
   function showArc() {
     clearTimeout(leave.current);
     if (visible) return;
+    clicked.current = false;
     setArc(undefined);
     select("");
     report("");
     setVisible(true);
+  }
+
+  // WebKit sends pointerenter before click. The first click keeps a hover preview open.
+  function toggleArc() {
+    if (visible && clicked.current) {
+      setVisible(false);
+      return;
+    }
+    showArc();
+    clicked.current = true;
   }
 
   // The DOM node under the pointer may disappear on removal without a pointerleave event.
@@ -237,12 +249,17 @@ export function PocketOrbit({ count, recent, folders, side = "right", offsetX, o
       onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse") showArc(); }}
       onPointerLeave={retractAfterLeave}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setVisible(false); }}>
-      <button className="orbit-count" aria-label={"打开随手口袋，全部 " + count + " 项"}
-        title="悬停查看最近文件，点击打开全部" aria-expanded={visible}
+      <button className="orbit-count" aria-label={"暂存文件，共 " + count + " 项"}
+        title="悬停或单击查看最近文件" aria-expanded={visible}
         onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showArc(); }}
-        onClick={open}>
+        onClick={toggleArc}>
         <Paperclip size={12}/>{count}
       </button>
+      {visible && (
+        <button className="orbit-all" title="打开完整随手口袋" aria-label="查看全部暂存文件" onClick={open}>
+          全部
+        </button>
+      )}
       {visible && arc && (
         <div className="orbit-tray" role="group" aria-label="最近暂存的文件"
           data-single={single}

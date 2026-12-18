@@ -671,11 +671,11 @@ test("pocket fans inward on every edge without clipping file, remove or feedback
   for (const side of ["left", "right", "top", "bottom"]) {
     const acrossX = side === "top" || side === "bottom";
     const stage = { left: 0, top: 0, width: acrossX ? 264 : 248, height: acrossX ? 228 : 264 };
-    for (const position of [0, 0.25, 0.5, 0.75, 1]) {
-      const left = (stage.width - 88) * (acrossX ? position : Number(side === "right"));
-      const top = (stage.height - 86) * (acrossX ? Number(side === "bottom") : position);
+    for (const [width, height] of [[61, 59], [81, 79], [88, 86], [111, 108]]) for (const position of [0, 0.25, 0.5, 0.75, 1]) {
+      const left = (stage.width - width) * (acrossX ? position : Number(side === "right"));
+      const top = (stage.height - height) * (acrossX ? Number(side === "bottom") : position);
       for (let n = 1; n <= 6; n++) {
-        const arc = pocketArc(side, n, { left, top, width: 88, height: 86 }, stage);
+        const arc = pocketArc(side, n, { left, top, width, height }, stage);
         assert.equal(arc.items.length, n);
         assert.equal(arc.bridge.split(" ").length, n + 1);
         assert.doesNotMatch(arc.contour + arc.bridge, /NaN|undefined/);
