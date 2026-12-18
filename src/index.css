@@ -45,7 +45,10 @@ body,
 button {
   transition:
     background-color 0.15s,
-    color 0.15s;
+    color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s,
+    transform 0.15s;
 }
 button:focus-visible,
 textarea:focus-visible {
@@ -441,6 +444,76 @@ textarea:focus-visible {
 }
 .detail button.field + button.field {
   margin-top: 6px;
+}
+/* File detail actions stay clearly bounded and tactile instead of blending into the panel. */
+.detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+.detail-actions-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.detail-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: #eaf2ff;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 3px #19397414,
+    inset 0 1px 0 #ffffffb8;
+}
+.detail-action svg {
+  flex-shrink: 0;
+}
+.detail-action:hover {
+  background: #dcebff;
+  border-color: var(--accent);
+}
+.detail-action-primary {
+  width: 100%;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+.detail-action-primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+}
+.detail-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #ffffffd6;
+  color: var(--muted);
+  font-size: 12px;
+}
+.detail-icon-btn:hover {
+  background: #eaf2ff;
+  color: var(--accent);
+}
+.detail-icon-btn.detail-icon-danger:hover {
+  background: #ffe9ef;
+  border-color: #f6b8c6;
+  color: #b32244;
 }
 .back {
   display: none;

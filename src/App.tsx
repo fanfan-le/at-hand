@@ -1456,11 +1456,11 @@ export function App() {
                           已用 {selected.item.useCount} 次
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           onClick={() => setEditingQuick(selected.item)}
                           title="编辑"
-                          className="p-1.5 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-200/65"
+                          className="detail-icon-btn"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -1471,7 +1471,7 @@ export function App() {
                               : setConfirmId(selected.item.id)
                           }
                           title="删除"
-                          className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-slate-200/65"
+                          className="detail-icon-btn detail-icon-danger"
                         >
                           {confirmId === selected.item.id ? (
                             "确认删除"
@@ -1577,11 +1577,11 @@ export function App() {
                       {selected.item.contentPreview || "（该文件暂未提取到纯文本内容）"}
                     </div>
 
-                    <div className="space-y-2 pt-1">
-                      <div className="grid grid-cols-2 gap-2">
+                    <div className="detail-actions">
+                      <div className="detail-actions-row">
                         <button
                           onClick={() => api.revealInFolder(selected.item.path)}
-                          className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                          className="detail-action"
                         >
                           <FolderOpen className="w-3.5 h-3.5" />
                           定位文件夹
@@ -1590,7 +1590,7 @@ export function App() {
                           onClick={async () => {
                             await copyPart(selected.item.path, "文件完整路径");
                           }}
-                          className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-200/65 text-slate-800 text-xs hover:bg-slate-200"
+                          className="detail-action"
                         >
                           <Copy className="w-3.5 h-3.5" />
                           复制路径
@@ -1598,7 +1598,7 @@ export function App() {
                       </div>
                       <button
                         onClick={sendSelected}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-xs hover:bg-blue-100"
+                        className="detail-action detail-action-primary"
                       >
                         <Send className="w-3.5 h-3.5" />
                         VDI 投递
