@@ -6,6 +6,20 @@ out=${2:?Expected the output .dmg path}
 [[ "$app" == *.app && -d "$app" && ! -L "$app" && "$out" == *.dmg ]]
 name=$(basename "$app")
 codesign --verify --deep --strict "$app"
+# Changing the display name must not change the privacy identity. Verify the
+# signed bundle itself, not just the identity selected by the build runner.
+identity=io.github.fanfanle.flashfind
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" == "$identity" ]]
+if [[ -n "${APPLE_SIGNING_IDENTITY:-}" && "$APPLE_SIGNING_IDENTITY" != "-" ]]; then
+  [[ "${APPLE_TEAM_ID:-}" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple team ID" >&2; exit 1; }
+  codesign --verify --strict -R="anchor apple generic and identifier \"$identity\" and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$app"
+  if codesign -d -r- "$app" 2>&1 | grep -q 'designated => .*cdhash'; then
+    echo "The designated requirement is specific to this build" >&2
+    exit 1
+  fi
+else
+  echo "Temporary macOS signature. Privacy permissions may need to be granted again after updates." >&2
+fi
 
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp -d "$(dirname "$out")/.at-hand.XXXXXXXX")

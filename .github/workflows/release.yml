@@ -44,7 +44,7 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
-          MAC_NOTE="macOS 版尚未经过 Apple 公证。"
+          MAC_NOTE="macOS 版采用临时签名，尚未经过 Apple 公证。升级后可能需要重新授权录屏和辅助功能。"
           if [[ "$MAC_SIGNED" == true ]]; then
             MAC_NOTE="macOS 版已使用 Developer ID 签名并通过 Apple 公证。"
           fi
@@ -165,6 +165,7 @@ jobs:
         if: runner.os == 'macOS'
         id: apple
         env:
+          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -172,6 +173,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
+          if [[ -n "$EXPECTED_TEAM" && "$APPLE_TEAM_ID" != "$EXPECTED_TEAM" ]]; then
+            echo "::error::The configured macOS signing team changed or is missing."
+            exit 1
+          fi
           if [[ -z "$APPLE_CERTIFICATE$APPLE_CERTIFICATE_PASSWORD$APPLE_ID$APPLE_PASSWORD$APPLE_TEAM_ID" ]]; then
             echo "::warning::No Apple credentials. This release uses ad hoc signing without notarization."
             exit 0

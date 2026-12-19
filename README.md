@@ -132,6 +132,8 @@ npm run tauri:build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 如需正式签名与公证，在仓库 Actions Secrets 中配置 `APPLE_CERTIFICATE`（Base64 `.p12`）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`（参阅 [Tauri macOS 签名文档](https://v2.tauri.app/distribute/sign/macos/)）。
 
+macOS 通过[代码签名的指定要求](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)识别应用。临时签名随构建变化，录屏和辅助功能等权限可能需要重新授予。首次切换到 Developer ID 签名时也可能需要授权一次。后续版本请保持同一开发团队和 `io.github.fanfanle.flashfind` 标识。在 Actions Variables 中设置 `MACOS_SIGNING_TEAM_ID` 可锁定团队，避免凭据丢失后回退为临时签名。打包时会校验应用的实际签名和标识。
+
 ### 发布新版本
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 `src-tauri/tauri.conf.json` 中的 `version`；
 2. 更新 `.github/workflows/release.yml` 中的发布说明；

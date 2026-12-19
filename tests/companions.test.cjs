@@ -6,14 +6,14 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const ts = require("typescript");
 
 // Render the component with the real JSX runtime. No desktop process or image decoder is needed.
-function artwork(file = "Greeter") {
-  const source = readFileSync(path.join(__dirname, "../assets/" + file + ".tsx"), "utf8");
+function artwork(file = "assets/Greeter") {
+  const source = readFileSync(path.join(__dirname, "..", file + ".tsx"), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const library = {};
   new Function("exports", "require", outputText)(library, (id) => {
-    if (id === "./PocketStyles") return artwork("PocketStyles");
+    if (id === "./PocketStyles") return artwork("assets/PocketStyles");
     if (id.endsWith(".webp")) return { default: id };
     if (id.endsWith(".css")) return {};
     return require(id);
@@ -25,6 +25,29 @@ const { defaultShape, dockShapes, Greeter, companionPose, companionGroups, shape
 const sprites = ["cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera"];
 
 const expected = ["pocket", "bobo", "post", ...sprites];
+
+test("every companion has its own canopy geometry, even without color", () => {
+  const { createElement } = require("react");
+  const { Parachute } = artwork("src/components/Parachute");
+  const designs = new Set();
+  for (const shape of shapeKeys) {
+    const svg = renderToStaticMarkup(createElement(Parachute, { shape }));
+    assert.match(svg, /class="chute"/);
+    assert.match(svg, /aria-hidden="true"/);
+    const paths = Array.from(svg.matchAll(/ d="([^"]+)"/g), match => match[1]);
+    assert.ok(paths.length > 1, shape);
+    designs.add(paths.join(" "));
+  }
+  assert.equal(designs.size, shapeKeys.length);
+});
+
+test("renaming the launcher keeps the existing app and MSI upgrade identities", () => {
+  const config = require("../src-tauri/tauri.conf.json");
+  assert.equal(config.productName, "手边");
+  assert.equal(config.identifier, "io.github.fanfanle.flashfind");
+  assert.equal(config.bundle.windows.wix.upgradeCode, "835aceb1-8939-5cc5-9ee6-474016df4edf");
+  assert.ok(config.app.windows.every(win => win.title === config.productName));
+});
 
 test("pocket styles keep independent SVG references in picker and preview", () => {
   const { createElement } = require("react");
