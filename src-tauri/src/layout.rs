@@ -308,6 +308,7 @@ pub fn move_island(
     pet_percent: u16,
     parachute: bool,
     finished: bool,
+    release_at: Option<[f64; 2]>,
 ) -> Result<Option<Flight>, String> {
     if window.label() != "island" || !grab_x.is_finite() || !grab_y.is_finite() {
         return Err("无效的悬浮位置".into());
@@ -318,13 +319,22 @@ pub fn move_island(
         .ok_or("未找到屏幕")?;
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
-    let cursor = window.cursor_position().map_err(|e| e.to_string())?;
+    let [px, py] = match release_at {
+        Some([x, y]) if finished && x.is_finite() && y.is_finite() => [x, y],
+        _ => {
+            let cursor = window.cursor_position().map_err(|e| e.to_string())?;
+            [
+                (cursor.x - f64::from(area.position.x)) / scale,
+                (cursor.y - f64::from(area.position.y)) / scale,
+            ]
+        }
+    };
     // Read saved coordinates only when launching, never on every drag event.
     let pet = Shape::default().size(scale * f64::from(pet_percent.clamp(90, 150)) / 100.);
     let width = f64::from(area.size.width.saturating_sub(pet.width)) / scale;
     let height = f64::from(area.size.height.saturating_sub(pet.height)) / scale;
-    let x = ((cursor.x - f64::from(area.position.x)) / scale - grab_x).clamp(0., width);
-    let y = ((cursor.y - f64::from(area.position.y)) / scale - grab_y).clamp(0., height);
+    let x = (px - grab_x).clamp(0., width);
+    let y = (py - grab_y).clamp(0., height);
     if finished && !force && parachute && y <= 28. && height >= 180. && width >= 100. {
         let layout = saved(&window);
         let home_x = dock(0, area.size.width, pet.width, layout.dock_x);

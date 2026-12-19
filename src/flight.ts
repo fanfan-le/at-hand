@@ -7,6 +7,17 @@ export type Flight = {
   home: [number, number];
 };
 
+// Capture pointerup before an asynchronous native command can see a later
+// cursor position. WebView2 reports both values in logical screen pixels.
+export function workAreaRelease(
+  event: Pick<PointerEvent, "screenX" | "screenY">,
+  display: Screen & { availLeft?: number; availTop?: number },
+): [number, number] | null {
+  const { availLeft, availTop } = display;
+  if (availLeft == null || availTop == null) return null;
+  return [event.screenX - availLeft, event.screenY - availTop];
+}
+
 export function releaseAt(f: Flight, force: boolean, reduced: boolean) {
   const { width, height, start: [x, y] } = f;
   if (!force && !reduced && y <= 28 && height >= 180 && width >= 100) return null;

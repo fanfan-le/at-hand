@@ -10,11 +10,11 @@ import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 import { usePocket } from "../usePocket";
 import { previewDrop } from "../pocket";
 import { islandHover } from "../islandHover";
-import { summon } from "../launcher";
+import { isMac, summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
 
 import { reduceMotion, useFlight } from "./useFlight";
-import { releaseAt, type Flight } from "../flight";
+import { releaseAt, workAreaRelease, type Flight } from "../flight";
 import { CompanionFace } from "../../assets/CompanionFace";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
 import { readOpenMode, type OpenMode } from "../companionCare";
@@ -117,11 +117,13 @@ export function Island({
   }
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
-  function moveWindow(grabX: number, grabY: number, finished: boolean, force: boolean) {
+  function moveWindow(grabX: number, grabY: number, finished: boolean, e: React.PointerEvent) {
     cancelAnimationFrame(moveFrame.current);
+    const force = e.shiftKey;
+    const releaseAt = finished && !isMac ? workAreaRelease(e, screen) : null;
     const update = () => {
       const id = flight.epoch.current;
-      void invoke<Flight | null>("move_island", { grabX, grabY, force, finished, petPercent: dock.pet_percent, parachute: !reduceMotion() })
+      void invoke<Flight | null>("move_island", { grabX, grabY, force, finished, releaseAt, petPercent: dock.pet_percent, parachute: !reduceMotion() })
         .then(plan => { if (plan && id === flight.epoch.current) flight.start(plan); })
         .catch(() => { if (id === flight.epoch.current) flight.restore(); });
     };
@@ -143,7 +145,7 @@ export function Island({
     e.currentTarget.style.setProperty("--lean", (finished || reduceMotion() ? 0 : tilt) + "deg");
     setMoving(!finished);
     if (isTauriEnv()) {
-      moveWindow(point.x, point.y, finished, e.shiftKey);
+      moveWindow(point.x, point.y, finished, e);
     } else {
       const { width: w, height: h } = e.currentTarget.getBoundingClientRect();
       const width = Math.max(0, innerWidth - w), height = Math.max(0, innerHeight - h);

@@ -17,6 +17,15 @@ function loadApi(invoke, module = false) {
   return module ? exports : exports.api;
 }
 
+test("Windows pointerup keeps the release point as the mouse moves away on a scaled display", () => {
+  const { workAreaRelease } = helpers("flight");
+  const mouse = { screenX: -600, screenY: 52 };
+  const snapshot = workAreaRelease(mouse, { availLeft: -1440, availTop: 40, devicePixelRatio: 2 });
+  mouse.screenY = 520;
+  assert.deepEqual([...snapshot], [840, 12]);
+  assert.equal(workAreaRelease(mouse, {}), null);
+});
+
 test("pocket location requests preserve paths and leave ordinary file search in reveal mode", async () => {
   const calls = [];
   const api = loadApi(async (command, args) => calls.push([command, args.path, args.enterDirectory]));
