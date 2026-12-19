@@ -27,6 +27,7 @@ import {
   ChevronsRight,
   Search,
   Rewind,
+  Ellipsis,
   Sparkles,
   Briefcase,
 } from "lucide-react";
@@ -77,7 +78,8 @@ import type {
   UnifiedResult,
 } from "./types";
 
-import { Greeter } from "../assets/Greeter";
+import brandIcon from "../assets/icon.svg";
+import { useLauncherMotion } from "./useLauncherMotion";
 import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
 import { RecordMenu, type Target } from "./components/RecordMenu";
@@ -133,10 +135,6 @@ export function App() {
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(false);
   const [preview, setPreview] = useState(false);
-  const openPanel = useCallback((peek = false) => {
-    setPreview(peek);
-    setActive(true);
-  }, []);
   // Keep the queue mounted independently of the selected tab, even while the launcher is collapsed.
   const [vdiSelected, setVdiOpen] = useState(false);
   // Pocket temporarily replaces the current page. Escape restores the previous search or VDI draft.
@@ -270,7 +268,30 @@ export function App() {
       return true;
     }
   });
-  const launcher = useRef<HTMLDivElement>(null);
+  const { launcher, collapse: fold, cancelExit } = useLauncherMotion(
+    active, pocketOpen ? "pocket" : vdiOpen ? "vdi" : scope + detail, dock.shape, collapse,
+  );
+  const openPanel = useCallback((peek = false) => {
+    cancelExit();
+    setPreview(peek);
+    setActive(true);
+  }, [cancelExit]);
+  const moreTools = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!active) {
+      if (moreTools.current) moreTools.current.open = false;
+      return;
+    }
+    const dismiss = (e: Event) => {
+      if (moreTools.current && !moreTools.current.contains(e.target as Node)) moreTools.current.open = false;
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [active]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const notify = useCallback((msg: string) => {
@@ -925,6 +946,13 @@ export function App() {
         return;
       }
       if (!active) return;
+      if (moreTools.current?.open && e.key === "Escape") {
+        moreTools.current.open = false;
+        inputRef.current?.focus();
+        return;
+      }
+      // Return on the disclosure belongs to the menu, never the selected search result.
+      if (moreTools.current?.contains(e.target as Node) && e.key === "Enter") return;
       // Batch selection handles Escape and confirmation without firing row actions.
       if (batch) return;
       if (popup || desk) {
@@ -961,7 +989,7 @@ export function App() {
           setQuery("");
         } else if (format) changeScope("files");
         else if (filter !== "all") changeScope("all");
-        else collapse();
+        else fold();
       } else if (mod && key === "n") setEditingQuick(null);
       else if (mod && key === ",") setShowSettings(true);
       else if (mod && key === "k") {
@@ -1004,7 +1032,7 @@ export function App() {
     preview,
     vdiOpen,
     pocketOpen, pocketFilter,
-    collapse,
+    collapse, fold,
     vdiQuery,
     format,
     scope, vdiSelected,
@@ -1104,7 +1132,7 @@ export function App() {
           onKeyDownCapture={activatePreview} onInputCapture={activatePreview}>
           <header data-tauri-drag-region>
             <div className="brand" data-pocket-drop data-tauri-drag-region title="拖动窗口 · 拖文件或文件夹到这里暂存">
-              <Greeter shape={dock.shape} />
+              <img alt="手边" src={brandIcon} draggable={false} />
             </div>
             <div className="searchbar glass-search">
               <Search size={18} aria-hidden="true" />
@@ -1156,13 +1184,6 @@ export function App() {
                 <span>截图</span>
               </button>
               <button
-                onClick={() => void openReplay()}
-                title="回看刚才 30 秒闪过的屏幕画面（纯内存，需在工具箱 → 隐私开启）"
-                aria-label="30 秒回看"
-              >
-                <Rewind size={15} />
-              </button>
-              <button
                 className="add"
                 onClick={() => setEditingQuick(null)}
                 title={`添加常用内容 (${modifier}N)`}
@@ -1185,7 +1206,13 @@ export function App() {
                   {narrow ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
                 </button>
               )}
-              <button title="工具箱" aria-label="工具箱" onClick={()=>setDesk("便笺")}><LayoutGrid size={16}/></button>
+              <details ref={moreTools} className="more-tools">
+                <summary aria-label="更多工具" title="更多工具"><Ellipsis size={17}/></summary>
+                <div onClick={() => { if (moreTools.current) moreTools.current.open = false; }}>
+                  <button onClick={() => setDesk("便笺")}><LayoutGrid size={15}/>工具箱</button>
+                  <button onClick={() => void openReplay()} title="需先在工具箱的隐私设置开启"><Rewind size={15}/>30 秒回看</button>
+                </div>
+              </details>
               <button
                 onClick={() => setShowSettings(true)}
                 title={`偏好设置 (${modifier},)`}
@@ -1193,8 +1220,8 @@ export function App() {
               >
                 <Settings size={16} />
               </button>
-              <button className="dock-close" onClick={collapse} title="收起到悬浮入口 (Esc)" aria-label="收起">
-                收起 <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
+              <button className="dock-close" onClick={fold} title="收起到悬浮入口 (Esc)" aria-label="收起">
+                <span>收起</span> <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
               </button>
               {windowsDesktop && (
                 <button className="quit-app" title="退出手边（停止后台运行）" aria-label="退出手边" onClick={requestExit}>
@@ -1241,7 +1268,7 @@ export function App() {
               onClick={openVdi}
             >
               <Send size={13} />
-              VDI 投递
+              VDI<span className="vdi-suffix">投递</span>
             </button>
             <button className="pocket-entry" data-pocket-drop title={"灵宠随手口袋 · " + modifier + "6"}
               aria-label="灵宠随手口袋" aria-pressed={pocketOpen} onClick={openPocket}>
@@ -1261,7 +1288,7 @@ export function App() {
                   setFormat(e.target.value);
                 }}
               >
-                <option value="">{scope === "all" ? "文件格式" : "全部格式"}</option>
+                <option value="">{scope === "all" ? "格式" : "全部格式"}</option>
                 <optgroup label="常用格式">
                   <option value="pdf">PDF</option>
                   <option value="docx">Word</option>
@@ -1347,6 +1374,7 @@ export function App() {
           )}
           {vdi !== null && (
             <VdiPanel
+              shape={dock.shape}
               files={vdi}
               visible={vdiOpen}
               interactive={active && vdiOpen && !modal}

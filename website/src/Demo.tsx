@@ -1,5 +1,5 @@
 import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
-import { Greeter, dockShapes } from "../../assets/Greeter";
+import { Greeter, dockShapes, companionPose } from "../../assets/Greeter";
 import { useRef, useState } from "react";
 import {
   ArrowDown,
@@ -200,8 +200,8 @@ export function Demo({
           <div className="rest-hint">
             <span className="rest-tag">桌边静默态 · 零打扰</span>
             <p>
-              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。把鼠标移到黄色数字上，文件就会在灵宠身边展开。
-              桌面版单击可打开所在文件夹。网页试玩时，单击复制演示路径，点黄色数字展开或收起扇面，点「全部」打开口袋。
+              把文件拖到右侧的 <strong>{dockShapes[shape].name}</strong> 身上。悬停在黄色数字上，查看最近暂存的三项。
+              点击文件名可在桌面版定位原文件，网页试玩会复制演示路径。点击「随手口袋」查看全部。
             </p>
             <div className="rest-quick-drops">
               {pocketSamples.slice(0, 3).map((f) => (
@@ -242,11 +242,11 @@ export function Demo({
               aria-label="打开手边"
             >
               <span className="island-face">
-                <Greeter shape={shape} />
+                <Greeter shape={shape} pose={companionPose(shape, drag, pocket.length > 0)} />
               </span>
             </button>
             {pocket.length > 0 && (
-              <PocketOrbit count={pocket.length} recent={pocket.slice(-6).reverse()}
+              <PocketOrbit count={pocket.length} recent={pocket.slice(-3).reverse()}
                 remove={async (path) => setPocket((items) => items.filter((item) => item !== path))}
                 copy={(path) => navigator.clipboard.writeText(path)}
                 open={() => { setMode("pocket"); setRest(false); }}/>

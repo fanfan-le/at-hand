@@ -63,25 +63,6 @@ summary {
   --panel: linear-gradient(160deg, rgba(20, 29, 49, 0.8), rgba(10, 15, 27, 0.94));
   --border: rgba(148, 179, 232, 0.14);
   --muted-dark: #93a6c8;
-  /* Dark-mode reactive brand mark tokens (follow active companion palette). */
-  --brand-accent: var(--accent, #086889);
-  --brand-glow: var(--buddy-glow, #61efff);
-  --brand-bg-top: color-mix(in srgb, var(--accent, #086889) 34%, #132242);
-  --brand-bg-mid: #091126;
-  --brand-bg-bot: color-mix(in srgb, var(--accent, #086889) 42%, #182352);
-  --brand-aurora: var(--buddy-glow, #61efff);
-  --brand-aurora-op: 0.62;
-  --brand-rim-a: var(--buddy-glow, #b6efff);
-  --brand-rim-b: color-mix(in srgb, var(--buddy-glow, #61efff) 55%, #7a96ff);
-  --brand-shell-hi: color-mix(in srgb, var(--tint-base, #c0ecfa) 45%, #ffffff);
-  --brand-shell-mid: color-mix(in srgb, var(--tint-base, #c0ecfa) 75%, #99c6f8);
-  --brand-shell-low: color-mix(in srgb, var(--accent, #086889) 46%, #7d8fd6);
-  --brand-shell-stroke: #e3fbff;
-  --brand-visor-stroke: color-mix(in srgb, var(--buddy-glow, #61efff) 32%, #7488bb);
-  --brand-shelf-top: color-mix(in srgb, var(--accent, #086889) 62%, #1d4c86);
-  --brand-shelf-mid: color-mix(in srgb, var(--accent, #086889) 40%, #142857);
-  --brand-shelf-bot: #0e1538;
-  --brand-paw-shadow: #081739;
 }
 
 /* Ambient Cyber Backdrop */
@@ -203,14 +184,11 @@ summary {
   color: #f4f8ff;
   letter-spacing: -0.03em;
 }
-/* The brand icon and wordmark stay crisp and follow both theme polarity and companion palette. */
-.brand .brand-mark,
 .brand img {
   flex: none;
-  filter: drop-shadow(0 2px 9px color-mix(in srgb, var(--buddy-glow) 28%, transparent));
-  transition: filter 0.35s, transform 0.24s ease-out;
+  filter: drop-shadow(0 1px 2px #30120c22);
+  transition: transform 0.24s ease-out;
 }
-.brand:is(:hover, :focus-visible) .brand-mark,
 .brand:is(:hover, :focus-visible) img {
   transform: translateY(-2px) rotate(-5deg);
 }
@@ -1611,7 +1589,7 @@ h2 {
   }
 }
 
-/* 19-Companion Hologram Console */
+/* Companion picker */
 .companion-console {
   position: relative;
   border-radius: 26px;
@@ -1725,8 +1703,8 @@ h2 {
   background: rgba(4, 7, 15, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
-.buddy-grid.four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.buddy-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .buddy-grid.five {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1983,24 +1961,6 @@ h2 {
   --panel: linear-gradient(165deg, rgba(255, 255, 255, 0.96), color-mix(in srgb, var(--paper, #f2f7ff) 78%, white));
   --border: color-mix(in srgb, var(--accent, #086889) 16%, #d5e0ef);
   --muted-dark: #4f607a;
-  --brand-accent: var(--accent, #086889);
-  --brand-glow: var(--buddy-glow, #61efff);
-  --brand-bg-top: #ffffff;
-  --brand-bg-mid: var(--paper, #f0f8ff);
-  --brand-bg-bot: var(--wash, #dcf2fb);
-  --brand-aurora: var(--tint-base, #c0ecfa);
-  --brand-aurora-op: 0.72;
-  --brand-rim-a: var(--edge, #6eaac2);
-  --brand-rim-b: var(--accent, #086889);
-  --brand-shell-hi: #ffffff;
-  --brand-shell-mid: color-mix(in srgb, var(--tint-base, #c0ecfa) 55%, #e6f2ff);
-  --brand-shell-low: color-mix(in srgb, var(--accent, #086889) 34%, #9bb2db);
-  --brand-shell-stroke: color-mix(in srgb, var(--accent, #086889) 24%, #ffffff);
-  --brand-visor-stroke: color-mix(in srgb, var(--accent, #086889) 45%, #7a8fb8);
-  --brand-shelf-top: color-mix(in srgb, var(--accent, #086889) 82%, white);
-  --brand-shelf-mid: var(--accent, #086889);
-  --brand-shelf-bot: var(--alloy, #14243a);
-  --brand-paw-shadow: color-mix(in srgb, var(--accent, #086889) 45%, #1d2b44);
 }
 .site-shell[data-theme="light"] :is(button, a, summary):focus-visible {
   outline-color: var(--accent, #086889);
@@ -2039,9 +1999,6 @@ h2 {
 }
 .site-shell[data-theme="light"] .brand {
   color: #0f172a;
-}
-.site-shell[data-theme="light"] .brand .brand-mark {
-  filter: drop-shadow(0 3px 10px color-mix(in srgb, var(--accent, #086889) 22%, transparent));
 }
 .site-shell[data-theme="light"] .brand em {
   color: var(--accent, #086889);
@@ -2475,7 +2432,6 @@ h2 {
   .site-header nav {
     gap: 12px;
   }
-  .site-header .brand .brand-mark,
   .site-header .brand img {
     width: 34px;
     height: 34px;
@@ -2501,9 +2457,6 @@ h2 {
   .buddy-grid.five {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .buddy-grid.four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .companion-console,
   .download-shell {
     padding: 22px;
@@ -2523,7 +2476,6 @@ h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .brand:is(:hover, :focus-visible) .brand-mark,
   .brand:is(:hover, :focus-visible) img {
     transform: none;
   }

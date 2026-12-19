@@ -1,23 +1,12 @@
 /* Share one palette between desktop, settings, capture controls and the website demo. */
-[data-companion="peek"] { --accent: #086889; --tint-base: #c0ecfa; }
-[data-companion="nap"] { --accent: #544896; --tint-base: #dedaff; }
-[data-companion="dash"] { --accent: #b13f43; --tint-base: #ffdad1; }
-[data-companion="wish"] { --accent: #855511; --tint-base: #fff0af; }
-[data-companion="ball"] { --accent: #835224; --tint-base: #f5e2c4; }
-[data-companion="pill"] { --accent: #ab3c68; --tint-base: #ffdaea; }
-[data-companion="tab"] { --accent: #4e4da4; --tint-base: #d6d9ff; }
-[data-companion="panda"] { --accent: #28544c; --tint-base: #d5ede8; }
-[data-companion="fox"] { --accent: #b0411e; --tint-base: #ffceb9; }
-[data-companion="dino"] { --accent: #00745b; --tint-base: #b9f5db; }
-[data-companion="bot"] { --accent: #205bb4; --tint-base: #c5e2ff; }
-[data-companion="duck"] { --accent: #855906; --tint-base: #ffeb9f; }
-[data-companion="astro"] { --accent: #5a4399; --tint-base: #e0ceff; }
-[data-companion="whale"] { --accent: #087394; --tint-base: #c3f3ff; }
-[data-companion="jelly"] { --accent: #a02a77; --tint-base: #ffcfed; }
-[data-companion="ghost"] { --accent: #7251ad; --tint-base: #e4d7ff; }
-[data-companion="frog"] { --accent: #367420; --tint-base: #d7f5b1; }
-[data-companion="mushroom"] { --accent: #ad3546; --tint-base: #ffdad5; }
-[data-companion="shiba"] { --accent: #ac510e; --tint-base: #ffe1ad; }
+[data-companion="cloud"] { --accent: #36668c; --tint-base: #d6ebfa; }
+[data-companion="tide"] { --accent: #115682; --tint-base: #bde9ed; }
+[data-companion="axi"] { --accent: #af3e2a; --tint-base: #ffded1; }
+[data-companion="pixel"] { --accent: #593777; --tint-base: #ebdefa; }
+[data-companion="rabbit"] { --accent: #ac341d; --tint-base: #ffded4; }
+[data-companion="maple"] { --accent: #884122; --tint-base: #ffe3cc; }
+[data-companion="luna"] { --accent: #534aa2; --tint-base: #dfe4ff; }
+[data-companion="camera"] { --accent: #086966; --tint-base: #ffe5a5; }
 [data-companion] {
   --focus: var(--accent);
   --wash: color-mix(in srgb, var(--tint-base) 66%, white);

@@ -1,83 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-72 -72 800 800" width="1024" height="1024">
   <title>手边 · At Hand</title>
   <defs>
-    <linearGradient id="night" x2=".3" y2="1">
-      <stop stop-color="#182c50"/><stop offset=".64" stop-color="#091126"/><stop offset="1" stop-color="#233471"/>
+    <path id="tile" d="M184 0H472C537 0 568 5 597 26Q630 49 645 93C653 115 656 143 656 184V472C656 537 651 568 630 597Q607 630 563 645C541 653 513 656 472 656H184C119 656 88 651 59 630Q26 607 11 563C3 541 0 513 0 472V184C0 119 5 88 26 59Q49 26 93 11C115 3 143 0 184 0Z"/>
+    <clipPath id="mask"><use href="#tile"/></clipPath>
+    <linearGradient id="coral" x1=".2" y1="0" x2=".65" y2="1">
+      <stop stop-color="#ff594f"/><stop offset="1" stop-color="#ff625b"/>
     </linearGradient>
-    <radialGradient id="aurora" cx=".44" cy=".42" r=".58">
-      <stop stop-color="#04dafe" stop-opacity=".74"/><stop offset="1" stop-color="#1362da" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="rim" x1=".17" y1="0" x2=".7" y2="1">
-      <stop stop-color="#b6efff"/><stop offset=".4" stop-color="#398dce"/><stop offset=".7" stop-color="#303777"/><stop offset="1" stop-color="#7a96ff"/>
-    </linearGradient>
-    <linearGradient id="metal" x1=".15" y1=".16" x2=".68" y2=".98">
-      <stop stop-color="#fff"/><stop offset=".36" stop-color="#e5f6ff"/><stop offset=".7" stop-color="#99d2fc"/><stop offset="1" stop-color="#647bd3"/>
-    </linearGradient>
-    <linearGradient id="shell" x1=".25" y1=".12" x2=".88" y2=".87">
-      <stop stop-color="#fff"/><stop offset=".45" stop-color="#ebf9ff"/><stop offset=".74" stop-color="#a5ccfa"/><stop offset="1" stop-color="#707ed1"/>
-    </linearGradient>
-    <linearGradient id="glass" x1=".4" y1="0" x2=".58" y2="1">
-      <stop stop-color="#153152"/><stop offset=".42" stop-color="#060f24"/><stop offset="1" stop-color="#101d3b"/>
-    </linearGradient>
-    <linearGradient id="ice" x1=".2" y1="0" x2=".77" y2="1">
-      <stop stop-color="#f1ffff"/><stop offset=".35" stop-color="#6ffff8"/><stop offset=".74" stop-color="#00dbea"/><stop offset="1" stop-color="#2781fc"/>
-    </linearGradient>
-    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="20" x2="236">
-      <stop stop-color="#18befe"/><stop offset=".43" stop-color="#9fffff"/><stop offset="1" stop-color="#4d7dff"/>
-    </linearGradient>
-    <radialGradient id="shine">
-      <stop stop-color="#16fbfc" stop-opacity=".65"/><stop offset="1" stop-color="#14eaff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="light" x2=".08" y2="1">
-      <stop stop-color="#edffff"/><stop offset=".78" stop-color="#39fafa"/>
-    </linearGradient>
-    <linearGradient id="shelf" x2="0" y2="1">
-      <stop stop-color="#225996"/><stop offset=".4" stop-color="#142857"/><stop offset="1" stop-color="#0e1538"/>
-    </linearGradient>
-    <g id="eye">
-      <ellipse rx="29" ry="41" fill="url(#shine)"/>
-      <rect x="-11" y="-21" width="22" height="42" rx="11" fill="#43fff7"/>
-      <rect x="-9" y="-20" width="18" height="38" rx="9" fill="url(#light)"/>
-    </g>
-    <g id="paw">
-      <path fill="#081739" d="M-27 0Q-23-22 0-22T27 0Q28 23 0 23T-27 0Z"/>
-      <path fill="url(#metal)" d="M-23-3C-20-25 20-25 23-3C25 14 20 17 0 17S-25 14-23-3Z"/>
-      <path fill="none" d="M-15-8Q-10-15 1-15" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-      <path d="M-8 16V9M8 16V9" stroke="#415cac" stroke-width="3.5" stroke-linecap="round"/>
-    </g>
   </defs>
-  <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#night)"/>
-  <rect x="4" y="4" width="248" height="248" rx="60" fill="url(#aurora)" stroke="url(#rim)" stroke-width="3"/>
-  <!-- The tilted visor and asymmetrical horn echo the peeking companion. -->
-  <g transform="rotate(-9 131 132)">
-    <path fill="url(#metal)" d="M56 95C33 92 29 57 44 34C49 26 55 26 64 32Q93 53 91 77Z"/>
-    <path fill="#155b89" d="M53 45Q74 54 76 78L54 83Q44 68 53 45Z"/>
-    <g transform="translate(0 6)">
-      <path fill="url(#metal)" d="M157 69C154 48 172 24 196 20C214 18 215 70 192 84Z"/>
-      <path fill="#18699d" d="M173 66Q176 43 195 35Q202 60 187 73Z"/>
-      <path fill="url(#ice)" d="M174 65Q179 50 193 46Q191 61 184 69Z"/>
+  <g clip-path="url(#mask)">
+    <path fill="#fff" d="M0 0H656V656H0Z"/>
+    <path fill="#bd191d" d="M49 493C28 419 71 374 133 347C259 291 395 240 512 197Q548 181 576 193Q620 184 661 201V377Z"/>
+    <path fill="url(#coral)" d="M83 662C49 579 20 490 60 438Q77 411 137 388C278 324 463 257 557 236Q613 225 660 232V662Z"/>
+    <g transform="rotate(-21 551 310)" fill="#43d4d3" fill-rule="evenodd">
+      <path d="M502 247Q502 212 537 212H565Q600 212 600 247V366A49 49 0 0 1 502 366ZM572 364A21 21 0 1 0 530 364A21 21 0 1 0 572 364Z"/>
     </g>
-    <path d="M40 128C40 79 77 51 134 51C193 51 231 88 230 141C229 190 183 206 123 206C62 206 37 177 40 128Z" fill="url(#shell)" stroke="#e3fbff" stroke-width="2.5"/>
-    <path d="M113 60Q164 50 199 86Q169 61 113 60Z" fill="white" opacity=".8"/>
-    <path d="M206 107Q220 123 215 154" fill="none" stroke="#586ebb" stroke-width="13" stroke-linecap="round"/>
-    <path d="M207 110Q216 124 213 145" fill="none" stroke="#76ffff" stroke-width="6" stroke-linecap="round"/>
-    <path d="M50 128C52 88 87 71 131 71C174 71 201 94 201 131C201 168 166 183 118 183C70 183 47 159 50 128Z" fill="url(#glass)" stroke="#7488bb" stroke-width="4"/>
-    <path fill="#9beeff" opacity=".17" d="M60 124Q67 76 139 78Q97 88 60 124Z"/>
-    <use href="#eye" x="100" y="118"/>
-    <use href="#eye" x="159" y="118"/>
-    <g transform="translate(-1 3)">
-      <path fill="#061837" opacity=".6" d="M41 149Q67 116 103 148Q120 164 115 183Q76 192 54 176Z"/>
-      <path fill="url(#metal)" d="M34 159C48 127 85 127 102 150C121 178 100 196 73 196C41 196 25 183 34 159Z" stroke="#dffeff" stroke-width="2"/>
-      <g transform="translate(-4 5)">
-        <path d="M89 153C92 169 61 181 49 167C34 151 27 121 32 92C33 86 37 84 41 92Q55 128 89 153Z" fill="#395697" opacity=".8"/>
-        <path d="M89 147C93 163 63 174 49 159C36 144 28 116 32 89Q34 79 40 88Q54 122 87 143Z" fill="url(#ice)" stroke="#c9ffff" stroke-linejoin="round" stroke-width="3"/>
-        <path d="M38 94Q48 136 75 161Q89 156 87 146Q56 125 38 94Z" fill="#0088da" opacity=".52"/>
-        <path d="M39 105Q42 131 54 145" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
-      </g>
+    <g fill="#411e0c">
+      <circle cx="153" cy="515" r="12.5"/><circle cx="261" cy="485" r="12.5"/>
+      <path d="M193 528C202 547 237 539 236 514" fill="none" stroke="#411e0c" stroke-width="12" stroke-linecap="round"/>
     </g>
   </g>
-  <path fill="url(#shelf)" d="M23 202H233Q224 242 190 242H66Q31 242 23 202Z"/>
-  <path fill="none" d="M21 202H235" stroke="url(#edge)" stroke-width="7" stroke-linecap="round"/>
-  <use href="#paw" x="74" y="203"/>
-  <use href="#paw" x="181" y="203"/>
 </svg>

@@ -12,7 +12,9 @@ import { islandHover } from "../islandHover";
 import { summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
 
-import { Greeter } from "../../assets/Greeter";
+import { reduceMotion, useFlight } from "./useFlight";
+import { releaseAt, type Flight } from "../flight";
+import { CompanionFace } from "./CompanionFace";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
 import { readOpenMode, type OpenMode } from "../companionCare";
 
@@ -41,6 +43,7 @@ export function Island({
   previewFolders?: ReadonlySet<string>;
 }) {
   const dock = useDock();
+  const flight = useFlight(dock);
   const anchorSide = dockSide(dock);
   const side = anchorSide === "free" ? (dock.dock_x < 0.5 ? "left" : "right") : anchorSide;
   const [timing, setTiming] = useState<{ total: number; read: number; copy: number }>();
@@ -48,19 +51,21 @@ export function Island({
   const { snapshot: { count, paths, folders }, remove } = usePocket(true);
   const pocket = previewPaths?.length ?? count;
   const caught = usePocketCatch(pocket);
-  const recent = previewPaths ? previewPaths.slice(-6).reverse() : paths;
+  const recent = previewPaths ? previewPaths.slice(-3).reverse() : paths;
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
   const pocketPointer = useRef<((x: number, y: number) => void) | null>(null);
   const [orbitKey, resetOrbit] = useState(0);
   const browsing = useRef(false);
+  const frameRequest = useRef(0);
   const [openMode, setOpenMode] = useState(readOpenMode);
   const [mood, setMood] = useState<MoodNotice>();
   const [hint, setHint] = useState<UpdateHint>();
   const [tray, setTray] = useState<"pocket" | "update" | null>(null);
   const [greeting, setGreeting] = useState(0);
+  const [hovered, setHovered] = useState(false);
   const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState(false);
-  const grip = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(
+  const grip = useRef<{ id: number; x: number; y: number; startX: number; startY: number; lastX: number; time: number } | null>(
     null,
   );
   const moved = useRef(false);
@@ -74,18 +79,20 @@ export function Island({
   function trackDrop(active: boolean) {
     clearHover();
     resumeHover.current = performance.now() + 600;
+    if (active) flight.stop();
     setDrag(active);
   }
 
-  // Reserve desktop space only while the ring is open. The pet keeps its screen coordinates.
-  const expand = useCallback((expanded: boolean, pocketArc = false) => {
+  // Reserve desktop space only while the tray is open. The pet keeps its screen coordinates.
+  const expand = useCallback((expanded: boolean, fileTray = false) => {
     clearHover();
     browsing.current = expanded;
     if (!isTauriEnv()) return;
-    void invoke<[number, number]>("pocket_frame", { expanded, pocketArc }).then((next) => {
-      if (browsing.current === expanded) setOffset(next);
+    const id = ++frameRequest.current;
+    void invoke<[number, number]>("pocket_frame", { expanded, fileTray }).then((next) => {
+      if (id === frameRequest.current) setOffset(next);
     }).catch(() => {
-      if (expanded) resetOrbit((n) => n + 1);
+      if (expanded && id === frameRequest.current) resetOrbit((n) => n + 1);
     });
   }, []);
 
@@ -108,10 +115,13 @@ export function Island({
   }
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
-  function moveWindow(grabX: number, grabY: number, finished: boolean) {
+  function moveWindow(grabX: number, grabY: number, finished: boolean, force: boolean) {
     cancelAnimationFrame(moveFrame.current);
     const update = () => {
-      void invoke("move_island", { grabX, grabY, free: dock.free, finished }).catch(console.error);
+      const id = flight.epoch.current;
+      void invoke<Flight | null>("move_island", { grabX, grabY, force, finished, petPercent: dock.pet_percent, parachute: !reduceMotion() })
+        .then(plan => { if (plan && id === flight.epoch.current) flight.start(plan); })
+        .catch(() => { if (id === flight.epoch.current) flight.restore(); });
     };
     if (finished) update();
     else moveFrame.current = requestAnimationFrame(update);
@@ -125,21 +135,24 @@ export function Island({
     if (Math.hypot(e.screenX - point.startX, e.screenY - point.startY) >= 4) moved.current = true;
     if (!moved.current) return;
     if (finished) hover.release(e.screenX, e.screenY);
+    const tilt = Math.max(-14, Math.min(14, 12 * (e.screenX - point.lastX) / Math.max(8, e.timeStamp - point.time)));
+    point.lastX = e.screenX;
+    point.time = e.timeStamp;
+    e.currentTarget.style.setProperty("--lean", (finished || reduceMotion() ? 0 : tilt) + "deg");
     setMoving(!finished);
     if (isTauriEnv()) {
-      moveWindow(point.x, point.y, finished);
+      moveWindow(point.x, point.y, finished, e.shiftKey);
     } else {
-      const clamp = (n: number) => Math.max(0, Math.min(1, n));
-      const x = clamp((e.clientX - point.x + e.currentTarget.offsetWidth / 2) / window.innerWidth);
-      const y = clamp((e.clientY - point.y + e.currentTarget.offsetHeight / 2) / window.innerHeight);
-      if (!finished) return previewPosition(x, y);
-      const horizontal = Math.min(x, 1 - x) * innerWidth <= Math.min(y, 1 - y) * innerHeight;
-      const inner = (v: number) => Math.max(0.001, Math.min(0.999, v));
-      void setDock({
-        ...dock,
-        dock_x: dock.free ? x : horizontal ? Math.round(x) : inner(x),
-        dock_y: dock.free ? y : horizontal ? inner(y) : Math.round(y),
-      });
+      const { width: w, height: h } = e.currentTarget.getBoundingClientRect();
+      const width = Math.max(0, innerWidth - w), height = Math.max(0, innerHeight - h);
+      const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
+      const x = clamp(e.clientX - point.x, width), y = clamp(e.clientY - point.y, height);
+      if (!finished) return previewPosition((x+w/2)/innerWidth, (y+h/2)/innerHeight);
+      const plan: Flight = { width, height, start: [x,y], pet: [w,h],
+        home: [clamp(dock.dock_x * innerWidth - w/2, width), clamp(dock.dock_y * innerHeight - h/2, height)] };
+      const next = releaseAt(plan, e.shiftKey, reduceMotion());
+      if (!next) flight.start(plan);
+      else void setDock({ ...dock, ...next });
     }
   }
 
@@ -150,7 +163,7 @@ export function Island({
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const feedback = listen<string>("pocket-feedback", ({ payload }) => setMood({ mood: "catch", text: payload }));
-    const close = listen("pocket-close", () => resetOrbit((n) => n + 1));
+    const close = listen("pocket-close", () => { flight.stop(); resetOrbit((n) => n + 1); });
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
       setOpenMode(payload);
@@ -167,6 +180,7 @@ export function Island({
     const updates = listen<UpdateHint>("update-hint", ({ payload }) => setHint(payload));
     void updates.then(sync);
     const greet = listen("greet", () => {
+      flight.stop(false);
       setGreeting((n) => n + 1);
       void sync();
     });
@@ -204,7 +218,7 @@ export function Island({
   }, [mood]);
 
   return (
-    <div className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
+    <div ref={flight.root} className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
       style={{
         "--pet-scale": dock.pet_percent / 100,
         ...(isTauriEnv() ? { left: offset[0], top: offset[1] } : {}),
@@ -223,10 +237,18 @@ export function Island({
         }
       }}
     >
+      <svg className="chute" viewBox="0 0 154 114" aria-hidden="true">
+       <defs><linearGradient id="cloth" x2=".2" y2="1"><stop stopColor="#ff8672"/><stop offset=".9" stopColor="#ef413a"/></linearGradient></defs>
+       <path d="M6 58L62 108M38 59L65 108M116 59L89 108M148 58L92 108" stroke="#624138" fill="none" strokeWidth="1.6"/>
+       <path d="M4 60C7-13 146-13 150 60Q134 52 116 60Q78 48 38 60Q23 51 4 60" fill="url(#cloth)"/>
+       <path d="M23 55C28 18 59 5 77 5C54 12 46 29 38 60Q31 56 23 55M131 55C126 18 95 5 77 5C100 12 108 29 116 60Q123 56 131 55" fill="#fff2d3"/>
+       <g fill="#572029"><circle cx="67" cy="34" r="2.4"/><circle cx="87" cy="34" r="2.4"/></g><path d="M73 38q4 5 8 0" stroke="#582829" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
+       </svg>
       <button
         className="island"
         onContextMenu={(e) => {
           e.preventDefault();
+          flight.stop();
           openPocket();
         }}
         data-drag={drag}
@@ -235,27 +257,30 @@ export function Island({
         data-shape={dock.shape}
         data-side={side}
         onPointerEnter={(event) => {
+          setHovered(true);
           if (performance.now() < resumeHover.current) return;
-          if (browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
+          if (flight.flying || browsing.current || event.pointerType !== "mouse" || event.buttons || openMode === "click" || drag || moving || grip.current || mood?.text) return;
           hover.enter(event.screenX, event.screenY, openMode, () => {
             if (!grip.current && !browsing.current) onOpen(openMode === "preview");
           });
         }}
-        onPointerLeave={hover.leave}
+        onPointerLeave={() => { setHovered(false); hover.leave(); }}
         onPointerDown={(e) => {
           clearHover();
           if (!e.isPrimary || e.button !== 0) return;
           if (browsing.current) resetOrbit((n) => n + 1);
-          moved.current = false;
           const rect = e.currentTarget.getBoundingClientRect();
+          moved.current = flight.stop(false);
           grip.current = {
             id: e.pointerId,
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
+            lastX: e.screenX, time: e.timeStamp,
             startX: e.screenX,
             startY: e.screenY,
           };
           e.currentTarget.setPointerCapture(e.pointerId);
+          if (moved.current) move(e, false);
         }}
         onPointerMove={(e) => {
           if (grip.current) move(e, false);
@@ -271,7 +296,8 @@ export function Island({
           cancelAnimationFrame(moveFrame.current);
           grip.current = null;
           setMoving(false);
-          if (!isTauriEnv()) previewPosition(dock.dock_x, dock.dock_y);
+          e.currentTarget.style.removeProperty("--lean");
+          flight.restore();
         }}
         onKeyDown={(e) => {
           // Enable explicit keyboard activation, even after a drag that emitted no click.
@@ -287,7 +313,7 @@ export function Island({
             onOpen();
           }
         }}
-        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动灵宠调整位置`}
+        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动调整位置，顶部松手开伞，按住 Shift 停靠`}
         aria-label={pocket > 0 ? `打开手边，灵宠叼住 ${pocket} 项` : "打开手边"}
       >
         {drag && <span className="island-drop-hint" role="status">松开暂存</span>}
@@ -295,7 +321,8 @@ export function Island({
           <span className="island-queue" aria-hidden="true">{remaining}</span>
         )}
         <span className="island-face">
-          <Greeter key={greeting} shape={dock.shape} />
+          <CompanionFace key={greeting} shape={dock.shape} hovered={hovered} moving={moving || flight.flying}
+            drag={drag} caught={caught} loaded={pocket > 0} happy={mood?.mood === "happy"} />
         </span>
         {timing && !drag ? (
           <span
@@ -313,13 +340,13 @@ export function Island({
           </span>
         ) : null}
       </button>
-      {hint?.version && tray !== "pocket" && !moving && !timing && !mood?.text
+      {hint?.version && tray !== "pocket" && !moving && !flight.flying && !timing && !mood?.text
         && (tray === "update" || (!drag && !remaining)) && (
         <CompanionUpdate key={orbitKey + "-" + hint.version} hint={hint} expand={expandUpdate}
           offsetY={offset[1]} reverse={dock.dock_x < 0.5} hasPocket={pocket > 0} />
       )}
-      {/* Keep an expanded ring mounted during drag so the native target stays under the pointer. */}
-      {pocket > 0 && tray !== "update" && !moving && !timing && !mood?.text && (
+      {/* Keep an expanded tray mounted during drag so the native target stays under the pointer. */}
+      {pocket > 0 && tray !== "update" && !moving && !flight.flying && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
           pointer={pocketPointer} receiving={drag}
           remove={(path) => (onRemove ?? remove)([path])}

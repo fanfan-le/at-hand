@@ -1,0 +1,59 @@
+// Logical work-area coordinates of the pet's top left, excluding the temporary canopy.
+export type Flight = {
+  width: number;
+  height: number;
+  pet: [number, number];
+  start: [number, number];
+  home: [number, number];
+};
+
+export function releaseAt(f: Flight, force: boolean, reduced: boolean) {
+  const { width, height, start: [x, y] } = f;
+  if (!force && !reduced && y <= 28 && height >= 180 && width >= 100) return null;
+  const dx = Math.min(x, width - x), dy = Math.min(y, height - y);
+  const free = !force && Math.min(dx, dy) > 22;
+  return {
+    free,
+    dock_x: !free && dx <= dy ? Number(x > width / 2) : (x + f.pet[0] / 2) / (width + f.pet[0]),
+    dock_y: !free && dx > dy ? Number(y > height / 2) : (y + f.pet[1] / 2) / (height + f.pet[1]),
+  };
+}
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// Sample by elapsed time so skipped frames cannot change the landing position.
+export function descent(f: Flight) {
+  const { start, home, pet, width, height } = f;
+  const inset = Math.min(width / 2, pet[0] * 0.46);
+  const left = Math.max(inset, Math.min(width - inset, start[0]));
+  const lift = pet[1] * 1.06;
+  const drift = Math.min(54, left - inset, width - left - inset, height * 0.14);
+  const glide = Math.max(1300, Math.min(2650, (height - lift) * 4.7));
+  const land = 520 + glide, back = land + 460, duration = back + 740;
+  function sample(time: number) {
+    const pi = Math.PI;
+    if (time < 520) {
+      const t = time / 520, spread = smooth(Math.min(1, t * 1.38));
+      const wave = Math.sin(pi * t);
+      return { x: mix(start[0], left, spread), y: mix(start[1], lift, spread) - 5 * Math.sin(3*pi*t) * wave,
+        tilt: 5 * wave, squash: -0.06 * wave, open: spread * (1 + 0.075 * Math.sin(3*pi*t)) };
+    }
+    if (time < land) {
+      const t = (time - 520) / glide;
+      const swing = Math.sin(2*pi*t) * Math.sin(pi*t);
+      return { x: left + drift * swing, y: mix(lift, height, t - 0.075 * Math.sin(2*pi*t)),
+        tilt: -11 * swing, squash: 0, open: 1 };
+    }
+    if (time < back) {
+      const t = (time - land) / 460;
+      return { x: left, y: height - 8 * Math.sin(pi*t) ** 4, tilt: 0,
+        squash: 0.21 * Math.sin(t*3.5*pi) * Math.exp(-3*t) * (1-t), open: 1 - smooth(Math.min(1, t*1.52)) };
+    }
+    if (time >= duration) return { x: home[0], y: home[1], tilt: 0, squash: 0, open: 0 };
+    const t = smooth((time - back) / 740), arc = Math.sin(pi*t);
+    return { x: mix(left, home[0], t), y: mix(height, home[1], t) - arc * Math.min(55, home[1] * 0.4),
+      tilt: 8 * arc * Math.sign(home[0] - left), squash: 0, open: 0 };
+  }
+  return { duration, sample };
+}

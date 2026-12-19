@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isTauriEnv } from "./api";
 
-import { dockShapes } from "../assets/Greeter";
+import { dockShapes, savedShape } from "../assets/Greeter";
 export { dockShapes };
 export interface Dock {
   shape: keyof typeof dockShapes;
@@ -13,7 +13,7 @@ export interface Dock {
   dock_y: number;
   free: boolean;
 }
-export const defaultDock: Dock = { shape: "peek", pet_percent: 110, dock_x: 1, dock_y: 0.5, free: false };
+export const defaultDock: Dock = { shape: "cloud", pet_percent: 110, dock_x: 1, dock_y: 0.5, free: false };
 export const sides = { left: "左侧", right: "右侧", top: "顶部", bottom: "底部", free: "自由摆放" };
 export type Side = keyof typeof sides;
 
@@ -41,13 +41,13 @@ const storageKey = "at-hand-dock";
 function previewDock(): Dock {
   try {
     const value = JSON.parse(localStorage.getItem(storageKey) || "null");
+    const shape = savedShape(value?.shape);
     if (
-      value &&
-      Object.prototype.hasOwnProperty.call(dockShapes, value.shape) &&
+      shape &&
       Number.isFinite(value.dock_x) &&
       Number.isFinite(value.dock_y)
     )
-      return { ...value, pet_percent: Number.isFinite(value.pet_percent)
+      return { ...value, shape, pet_percent: Number.isFinite(value.pet_percent)
         ? Math.max(90, Math.min(150, value.pet_percent)) : defaultDock.pet_percent };
   } catch {
     /* Private browsing may disable local storage. */

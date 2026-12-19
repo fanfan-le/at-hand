@@ -32,8 +32,13 @@ int main(void) {
         assert([surface.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]);
         assert(surface.trackingAreas.firstObject.options & NSTrackingActiveAlways);
         assert([surface hitTest:NSMakePoint(30,30)] == nil);
-        [window setContentSize:NSMakeSize(248,264)];
-        assert(NSEqualSizes(surface.frame.size, window.contentView.bounds.size));
+        // Growing for the canopy, returning home and opening the list must keep the drop surface aligned.
+        for (NSValue *value in @[[NSValue valueWithSize:NSMakeSize(156,166)],
+                                 [NSValue valueWithSize:NSMakeSize(81,79)],
+                                 [NSValue valueWithSize:NSMakeSize(365,208)]]) {
+            [window setContentSize:value.sizeValue];
+            assert(NSEqualSizes(surface.frame.size, window.contentView.bounds.size));
+        }
 
         // Even a non-key window must report CSS coordinates after the pocket expands.
         NSTrackingAreaOptions tracking = surface.trackingAreas.firstObject.options;
@@ -41,7 +46,7 @@ int main(void) {
         assert(tracking & NSTrackingMouseEnteredAndExited);
         assert(tracking & NSTrackingInVisibleRect);
         NSEvent *movement = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
-            location:NSMakePoint(98,240) modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
+            location:NSMakePoint(98,184) modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
             context:nil eventNumber:0 clickCount:0 pressure:0];
         [surface mouseMoved:movement];
         assert(NSEqualPoints(cursor, NSMakePoint(98,24)));

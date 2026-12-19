@@ -665,55 +665,53 @@ test("companion care enforces configurable pocket limits and rolls weekly local 
   assert.equal(s2.savedChars, 200);
 });
 
-// Mirror the smallest available native work area for each orientation, including corner docking.
-test("pocket fans inward on every edge without clipping file, remove or feedback controls", () => {
-  const { pocketArc } = helpers("../assets/pocketArc");
-  for (const side of ["left", "right", "top", "bottom"]) {
-    const acrossX = side === "top" || side === "bottom";
-    const stage = { left: 0, top: 0, width: acrossX ? 264 : 248, height: acrossX ? 228 : 264 };
-    for (const [width, height] of [[61, 59], [81, 79], [88, 86], [111, 108]]) for (const position of [0, 0.25, 0.5, 0.75, 1]) {
-      const left = (stage.width - width) * (acrossX ? position : Number(side === "right"));
-      const top = (stage.height - height) * (acrossX ? Number(side === "bottom") : position);
-      for (let n = 1; n <= 6; n++) {
-        const arc = pocketArc(side, n, { left, top, width, height }, stage);
-        assert.equal(arc.items.length, n);
-        assert.equal(arc.bridge.split(" ").length, n + 1);
-        assert.doesNotMatch(arc.contour + arc.bridge, /NaN|undefined/);
-        arc.items.forEach(({ x, y }, i) => {
-          const dx = x - arc.cx, dy = y - arc.cy;
-          assert.ok(Math.abs(Math.hypot(dx, dy) - arc.radius) < 0.01);
-          assert.ok(({ left: dx, right: -dx, top: dy, bottom: -dy })[side] > 0);
-          const prev = arc.items[i - 1];
-          if (prev) assert.ok(Math.hypot(x - prev.x, y - prev.y) >= 44);
-          const width = n === 1 ? 72 : 42;
-          const height = n === 1 ? 56 : 42;
-          assert.ok(left + x >= width / 2 && left + x + width / 2 <= stage.width);
-          assert.ok(top + y >= height / 2 && top + y + height / 2 <= stage.height);
-          const { remove, copy } = arc.items[i];
-          assert.ok(Math.hypot(remove.x - copy.x, remove.y - copy.y) >= 26 - 1e-6);
-          for (const action of [remove, copy]) {
-            const ax = left + x + action.x, ay = top + y + action.y;
-            assert.ok(ax >= 10 && ax <= stage.width - 10);
-            assert.ok(ay >= 10 && ay <= stage.height - 10);
-          }
-          for (const labelWidth of [48, 92, 126]) {
-            const caption = arc.caption(i, labelWidth, 28);
-            assert.ok(caption.maxWidth <= labelWidth && caption.maxWidth >= Math.min(64, labelWidth));
-            const w = caption.maxWidth / 2;
-            const cx = arc.cx + caption.left, cy = arc.cy + caption.top;
-            assert.ok(left + cx >= w + 3 && left + cx <= stage.width - w - 3);
-            assert.ok(top + cy >= 17 && top + cy <= stage.height - 17);
-            // The nearest edge stays by the hovered file, even for long names at a corner.
-            const gapX = Math.abs(cx - x) - w - width / 2;
-            const gapY = Math.abs(cy - y) - 14 - height / 2;
-            assert.ok(Math.max(gapX, gapY) >= 4 && Math.max(gapX, gapY) <= 24);
-            assert.ok(Math.min(gapX, gapY) <= 0);
-            for (const action of [copy, remove]) {
-              assert.ok(Math.abs(cx - x - action.x) >= w + 14 || Math.abs(cy - y - action.y) >= 28);
-            }
-          }
-        });
-      }
+test("the quick list stays inside the expanded native frame at either edge and every scale", () => {
+  const { pocketTray } = helpers("../assets/pocketTray");
+  for (const [width,height] of [[67,65],[81,79],[111,108]]) {
+    const stage = { left: 0, top: 0, width: width+284, height: 208 };
+    for (const left of [0,284]) for (const top of [0,51,208-height]) for (let n=1;n<=6;n++) {
+      const pos = pocketTray({ left, top, width, height },stage,n);
+      assert.ok(pos && left+pos.left>=0 && top+pos.top>=0);
+      assert.ok(left+pos.left+pos.width<=stage.width && top+pos.top+pos.height<=stage.height);
+      assert.ok(pos.width >= 250 && pos.height >= 46+42*Math.min(n,3));
+      assert.equal(left ? pos.left+pos.width : pos.left-width,0);
+    }
+  }
+});
+
+test("parachute uses logical pixels, returns exactly and leaves normal edge docking accessible", () => {
+  const { releaseAt, descent } = helpers("flight");
+  for (const [w,h] of [[67,65],[81.5,79],[111,108]]) for (const x of [0,223.5,978]) {
+    const f = {width:978,height:610,pet:[w,h],start:[x,0],home:[175.5,341.25]};
+    assert.equal(releaseAt(f,false,false),null);
+    assert.equal(releaseAt(f,false,true).free,false);
+    assert.equal(releaseAt(f,true,false).free,false);
+    const { duration,sample } = descent(f);
+    assert.equal(sample(0).x,x);
+    assert.equal(sample(0).open,0);
+    assert.equal(sample(600).open,1);
+    for (let t=0;t<duration;t+=13) {
+      const pose = sample(t);
+      assert.ok(pose.x>=0 && pose.x<=978 && pose.y>=0 && pose.y<=610, JSON.stringify(pose));
+    }
+    assert.equal(sample(duration+100).x,175.5);
+    assert.equal(sample(duration).y,341.25);
+    assert.equal(sample(duration).open,0);
+    assert.equal(releaseAt({...f,start:[280,310]},false,false).free,true);
+    assert.equal(releaseAt({...f,start:[970,310]},false,false).dock_x,1);
+  }
+});
+
+test("narrow screens keep a scrollable tray above or below a centered large pet", () => {
+  const { pocketTray } = helpers("../assets/pocketTray");
+  for (const height of [320, 400, 480]) {
+    const stage = {left: -160, top: 20, width: 320, height};
+    for (const y of [0, (height - 108) / 2, height - 108]) {
+      const pet = {left: -55.5, top: stage.top + y, width: 111, height: 108};
+      const tray = pocketTray(pet, stage, 3);
+      assert.ok(tray && tray.height >= 80 && tray.width >= 200);
+      assert.ok(y + tray.top >= 0 && y + tray.top + tray.height <= height);
+      assert.ok(tray.top >= pet.height || tray.top + tray.height <= 0);
     }
   }
 });

@@ -1,69 +1,65 @@
 import "./companion.css";
-import atlas from "./companion-atlas.png";
+import rhinos from "./rhinos.webp";
+import friends from "./friends.webp";
 
-// Keys are stored by both the Rust client and the web preview. Only the artwork changes.
-export const stoneFriends = {
-  peek: { name: "探头小犀", note: "挥挥手，打个招呼", cell: 0, light: "#61efff", signal: "wave" },
-  nap: { name: "瞌睡小犀", note: "把忙碌调成静音", cell: 1, light: "#cbacff", signal: "sleep" },
-  dash: { name: "飞递小犀", note: "有一封信给你", cell: 2, light: "#ff906d", signal: "flight" },
-  wish: { name: "星愿小犀", note: "给你留一颗星", cell: 3, light: "#ffda71", signal: "star" },
+// Rows in each sheet share three columns: portrait, approach and successful catch.
+const stoneFriends = {
+  cloud: { name: "云朵犀", note: "困了就趴一会儿，有文件叫我", style: "毛绒", row: 0, light: "#84b9e1" },
+  tide: { name: "潮汐犀", note: "乘浪而来，用角托住你的文件", style: "国风", row: 1, light: "#328abb" },
+  axi: { name: "阿犀", note: "文件交给我，保证抱紧", style: "手绘漫画", row: 2, light: "#f27054" },
 };
 
-export const techFriends = {
-  tab: { name: "星星猫", note: "夜色里的小雷达", cell: 6, light: "#ad94ff", signal: "star" },
-  dino: { name: "薄荷龙", note: "背上长着薄荷晶", cell: 9, light: "#66eeb2", signal: "leaf" },
-  bot: { name: "蓝莓机甲", note: "调到你的频道", cell: 10, light: "#61caff", signal: "wave" },
-  astro: { name: "小宇航员", note: "从月球向你问好", cell: 12, light: "#bba6ff", signal: "star" },
-  jelly: { name: "樱花水母", note: "触须里藏着极光", cell: 14, light: "#ffa9ed", signal: "bubble" },
+const otherFriends = {
+  pixel: { name: "邮差猫", note: "黄围巾一飘，信就送到", style: "像素", row: 0, light: "#efae18" },
+  rabbit: { name: "飞兔", note: "护目镜戴好，起跳接住", style: "热血漫画", row: 1, light: "#f66239" },
+  maple: { name: "小栗", note: "睡在尾巴里，听到你来就醒", style: "羊毛毡", row: 2, light: "#cd7948" },
+  luna: { name: "月水母", note: "带着弯月，轻轻卷起文件", style: "水彩", row: 3, light: "#9689ea" },
+  camera: { name: "咔嚓", note: "快门一响，文件收好", style: "黏土", row: 4, light: "#24a6a4" },
 };
 
-export const animeFriends = {
-  ball: { name: "橡果团子", note: "森林里的温柔小精灵", cell: 4, light: "#e8ba75", signal: "leaf" },
-  pill: { name: "星糖魔兔", note: "挥挥魔杖点亮灵感", cell: 5, light: "#ff99c7", signal: "star" },
-  panda: { name: "墨竹侠熊", note: "背着斗笠行侠仗义", cell: 7, light: "#79dfbf", signal: "leaf" },
-  fox: { name: "红叶灵狐", note: "尾巴藏着绯红狐火", cell: 8, light: "#ff8e52", signal: "flight" },
-  duck: { name: "闪电黄鸭", note: "元气满满电量拉满", cell: 11, light: "#ffdb59", signal: "star" },
-};
-
-export const pixelFriends = {
-  whale: { name: "像素蓝姆", note: "8-bit 勇者上线护航", cell: 13, light: "#60d9ff", signal: "bubble" },
-  ghost: { name: "像素黑猫", note: "戴着巫师帽施个魔法", cell: 15, light: "#ccb5ff", signal: "star" },
-  frog: { name: "像素青蛙", note: "捧着草莓等你开工", cell: 16, light: "#bcf36f", signal: "leaf" },
-  mushroom: { name: "像素波菇", note: "叮！经验值加一", cell: 17, light: "#ff8979", signal: "star" },
-  shiba: { name: "像素忍柴", note: "疾风忍术速递到位", cell: 18, light: "#ffb458", signal: "wave" },
-};
-
-export const companions = { ...techFriends, ...animeFriends, ...pixelFriends };
-export const dockShapes = { ...stoneFriends, ...companions };
+export const dockShapes = { ...stoneFriends, ...otherFriends };
 export type Shape = keyof typeof dockShapes;
+export const shapeKeys = Object.keys(dockShapes) as Shape[];
+export const companionGroups = [
+  { label: "石犀伙伴", keys: Object.keys(stoneFriends) as Shape[] },
+  { label: "个性伙伴", keys: Object.keys(otherFriends) as Shape[] },
+];
 
-// The final atlas cell is transient drag feedback. Never persist it as a preference.
-const courier = { cell: 19, light: "#51f9ec", signal: "flight" };
-type Props = {
-  /** Stable preference key, or the delivery drone while dragging files. */
-  shape: Shape | "courier";
+// Match the native aliases in layout.rs so a browser preview also retains its saved coordinates.
+const legacyShapes: Record<string, Shape> = {
+  peek: "cloud", nap: "cloud", dash: "tide", wish: "axi",
+  tab: "pixel", ghost: "pixel", shiba: "pixel",
+  pill: "rabbit", duck: "rabbit", frog: "rabbit",
+  ball: "maple", panda: "maple", fox: "maple", mushroom: "maple",
+  whale: "luna", jelly: "luna", astro: "luna",
+  bot: "camera", dino: "camera",
 };
 
-// Keep the glow and the greeting independent of the sprite, so the shell never stretches.
-export function Greeter({ shape }: Props) {
-  const { cell, light, signal } = shape === "courier" ? courier : dockShapes[shape];
-  const column = cell % 4;
-  const row = Math.floor(cell / 4);
+export function savedShape(key: unknown): Shape | undefined {
+  if (typeof key !== "string") return;
+  if (Object.prototype.hasOwnProperty.call(legacyShapes, key)) return legacyShapes[key];
+  if (Object.prototype.hasOwnProperty.call(dockShapes, key)) return key as Shape;
+}
+
+type Pose = "portrait" | "action" | "carrying";
+
+export function companionPose(shape: Shape, approaching: boolean, loaded: boolean, sleeping = false): Pose {
+  if (approaching) return shape === "cloud" ? "carrying" : "action";
+  if (loaded) return "carrying";
+  return sleeping && shape === "cloud" ? "action" : "portrait";
+}
+
+export function Greeter({ shape, pose = "portrait" }: { shape: Shape; pose?: Pose }) {
+  const column = { portrait: 0, action: 1, carrying: 2 }[pose];
+  const stone = shape in stoneFriends;
+  const rows = stone ? 3 : 5;
   return (
-    <span className="greeter" data-signal={signal} style={{ color: light }} aria-hidden="true">
+    <span className="greeter" data-pet={shape} data-pose={pose} aria-hidden="true">
       <span className="companion-sprite" style={{
-        backgroundImage: "url(" + atlas + ")",
-        backgroundPosition: (column * 100) / 3 + "% " + row * 25 + "%",
+        backgroundImage: "url(" + (stone ? rhinos : friends) + ")",
+        backgroundSize: "300% " + rows * 100 + "%",
+        backgroundPosition: column * 50 + "% " + dockShapes[shape].row * 100 / (rows - 1) + "%",
       }} />
-      <svg className="companion-signal" viewBox="0 0 100 100" fill="none"
-        stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-        {signal === "wave" && <path d="M7 35l-5-3m11-4-6-8m14 2-3-10" />}
-        {signal === "sleep" && <path d="M9 31h8l-8 8h8M19 15h12L19 27h12" />}
-        {signal === "flight" && <path d="M3 30l21-10-5 18-5-8-11 0 11 0 10-10" />}
-        {signal === "star" && <path fill="currentColor" stroke="none" d="M15 9l3 11 10 3-10 3-3 11-3-11-10-3 10-3zM32 4l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" />}
-        {signal === "bubble" && <><circle cx="12" cy="28" r="5" /><circle cx="22" cy="15" r="3" /></>}
-        {signal === "leaf" && <path d="M6 31Q3 17 22 14Q24 29 6 31L17 21" />}
-      </svg>
     </span>
   );
 }

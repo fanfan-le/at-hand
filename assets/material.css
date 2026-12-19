@@ -94,13 +94,12 @@
   }
 }
 
-/* The hit area stays on this monitor. Only the face slides under the edge. */
+/* The complete silhouette fits the same drop target on every edge. */
 .island {
   display: grid;
   place-items: center;
   --iw: 74px;
   --ih: 72px;
-  --slide: 44%;
   width: var(--iw);
   height: var(--ih);
   padding: 0;
@@ -116,48 +115,25 @@
   place-items: center;
   width: calc(var(--iw) - 6px);
   height: calc(var(--ih) - 6px);
-  transform: translateX(var(--slide));
   pointer-events: none;
 }
-/* All cells share one decoded, transparent texture. The viewport clips only artwork. */
-.greeter {
-  position: relative;
+.greeter, .companion-motion, .companion-sprite {
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  isolation: isolate;
 }
-.companion-sprite, .companion-signal {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
+.greeter { position: relative; isolation: isolate; }
+.companion-motion { transform-origin: 50% 72%; }
 .companion-sprite {
-  background-size: 400% 500%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 2px 2px #07132e38);
+  filter: drop-shadow(0 1px 1px #13274438);
 }
-.companion-signal {
-  opacity: 0;
-  filter: drop-shadow(0 1px 1px #081936bb);
+.greeter[data-pet="pixel"] .companion-sprite {
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 1px #fff6c2a6) drop-shadow(0 1px 1px #13274438);
 }
-.island .companion-sprite {
-  filter: drop-shadow(0 0 1px #d6f6ff) drop-shadow(0 3px 3px #09193855);
-}
-.island[data-side="left"] .island-face { transform: translateX(calc(-1 * var(--slide))); }
-.island[data-side="left"] .greeter { transform: scaleX(-1); }
-.island[data-side="bottom"] .island-face { transform: translateY(var(--slide)); }
-.island[data-side="top"] .island-face { transform: translateY(calc(-1 * var(--slide))); }
-.island[data-side="top"] .greeter { transform: rotate(-90deg); }
-.island[data-side="bottom"] .greeter { transform: rotate(90deg); }
-/* Keep the same crop and the same pet throughout the gesture. */
-.island[data-drag=true] .companion-sprite {
-  filter: drop-shadow(0 0 4px var(--glow, #8be7ff));
-}
-.island[data-shape="pill"] { --iw: 70px; --ih: 68px; }
-.island[data-shape="tab"] { --iw: 68px; --ih: 66px; }
+.island[data-drag=true] .companion-sprite { filter: drop-shadow(0 0 3px var(--glow)); }
 .island:focus-visible { outline: none; }
 .island:focus-visible .island-face {
   outline: 2px solid var(--focus);
@@ -165,91 +141,12 @@
   border-radius: 24px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Only the artwork moves, leaving the stationary click target and drag coordinates intact. */
-  /* Nod within the clipped cell, preserving each side's reflection and rotation. */
-  .island[data-caught=true] .greeter {
-    animation: pocket-nod 480ms ease-out;
-  }
   .island[data-caught=true] ~ .pocket-orbit .orbit-count {
     animation: pocket-pop 420ms 60ms ease-out;
-  }
-  @keyframes pocket-nod {
-    32% { translate: 0 3px; scale: 1.02 .94; }
-    64% { translate: 0 -2px; scale: .99 1.03; }
   }
   @keyframes pocket-pop {
     35% { scale: 1.12; }
     68% { scale: .97; }
-  }
-  .island[data-mood="catch"] .companion-sprite {
-    animation: companion-catch 520ms cubic-bezier(.22,1.28,.36,1) !important;
-  }
-  .island[data-mood="happy"] .companion-sprite {
-    animation: companion-happy 680ms ease-in-out !important;
-  }
-  @keyframes companion-catch {
-    0% { transform: scale(0.92) rotate(-6deg); }
-    45% { transform: scale(1.12) translateY(-5px) rotate(5deg); }
-    100% { transform: none; }
-  }
-  @keyframes companion-happy {
-    0%, 100% { transform: none; }
-    30% { transform: translateY(-6px) rotate(-4deg) scale(1.06); }
-    65% { transform: translateY(-3px) rotate(4deg) scale(1.03); }
-  }
-  /* Idle motion stays inside the rotated artwork, never moving the window or its hit area. */
-  .island:not(:active)[data-drag="false"] .companion-sprite {
-    transform-origin: 54% 70%;
-    animation: companion-peek 7.2s ease-in-out infinite;
-  }
-  .island:not(:active)[data-drag="false"] [data-signal="sleep"] .companion-sprite {
-    animation: companion-doze 5.6s ease-in-out infinite;
-  }
-  .island:not(:active)[data-drag="false"] :is([data-signal="flight"],[data-signal="bubble"]) .companion-sprite {
-    animation: companion-float 4.8s ease-in-out infinite;
-  }
-  .island[data-drag="false"]:not(:hover,:focus-visible,:active) .companion-signal {
-    animation: greet-once 1.4s .16s backwards, quiet-signal 12s 2s ease-out infinite;
-  }
-  @keyframes companion-peek {
-    0%, 100% { transform: none; }
-    24% { transform: translate(-1px,-2px) rotate(-2deg); }
-    46%, 74% { transform: none; }
-    84% { transform: translate(-5px,-1px) rotate(-6deg); }
-    92% { transform: translate(-3px,0) rotate(1deg); }
-  }
-  @keyframes companion-doze {
-    0%, 100% { transform: none; }
-    52% { transform: translate(-1px,2px) rotate(3deg); }
-  }
-  @keyframes companion-float {
-    0%, 100% { transform: translateY(1px); }
-    48% { transform: translate(-3px,-3px) rotate(-3deg); }
-    78% { transform: translate(-1px,-1px) rotate(1deg); }
-  }
-  @keyframes quiet-signal {
-    0%, 76%, 100% { opacity: 0; }
-    76% { transform: translateY(3px); }
-    82%, 87% { opacity: .82; }
-    95%, 100% { opacity: 0; transform: var(--flight,translate(-3px,-3px)); }
-  }
-  :is(.island,.dock-options button,.friends button):is(:hover,:focus-visible) .companion-signal,
-  .companion-stage .companion-signal {
-    animation: greet-again 1.35s ease-out;
-  }
-  .greeter[data-signal="flight"] { --flight: translate(8px,-12px); }
-  .greeter:is([data-signal="bubble"],[data-signal="sleep"]) { --flight: translateY(-15px); }
-  .greeter[data-signal="star"] { --flight: rotate(16deg); }
-  .greeter[data-signal="leaf"] { --flight: rotate(-12deg); }
-  @keyframes greet-once {
-    0%, 100% { opacity: 0; }
-    24%, 65% { opacity: 1; }
-    100% { transform: var(--flight, translate(-3px,-3px)); }
-  }
-  @keyframes greet-again {
-    0% { transform: translateY(4px); }
-    20%, 58% { opacity: 1; }
-    100% { opacity: 0; transform: var(--flight, translate(-3px,-3px)); }
   }
 }
 .island:active {
@@ -273,7 +170,6 @@
   color: #10428f;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .launcher,
   .demo {
     animation: unfold 160ms ease-out;
     transform-origin: right center;

@@ -561,6 +561,11 @@ pub fn run() {
                         }
                     });
 
+                #[cfg(target_os = "macos")]
+                {
+                    tray_builder = tray_builder.icon_templated(tauri::include_image!("icons/tray.png"));
+                }
+                #[cfg(not(target_os = "macos"))]
                 if let Some(icon) = app.default_window_icon().cloned() {
                     tray_builder = tray_builder.icon(icon);
                 }
@@ -632,6 +637,7 @@ pub fn run() {
             get_active_context,
             layout::resize_launcher,
             layout::move_island,
+            layout::flight_frame,
             layout::pocket_frame,
             #[cfg(windows)]
             chat_drop::pocket_drop_mode,

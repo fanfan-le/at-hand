@@ -8,52 +8,28 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
     #[default]
-    Peek,
-    Nap,
-    Dash,
-    Wish,
-    Ball,
-    Pill,
-    Tab,
-    Panda,
-    Fox,
-    Dino,
-    Bot,
-    Duck,
-    Astro,
-    Whale,
-    Jelly,
-    Ghost,
-    Frog,
-    Mushroom,
-    Shiba,
+    #[serde(alias = "peek", alias = "nap")]
+    Cloud,
+    #[serde(alias = "dash")]
+    Tide,
+    #[serde(alias = "wish")]
+    Axi,
+    #[serde(alias = "tab", alias = "ghost", alias = "shiba")]
+    Pixel,
+    #[serde(alias = "pill", alias = "duck", alias = "frog")]
+    Rabbit,
+    #[serde(alias = "ball", alias = "panda", alias = "fox", alias = "mushroom")]
+    Maple,
+    #[serde(alias = "whale", alias = "jelly", alias = "astro")]
+    Luna,
+    #[serde(alias = "bot", alias = "dino")]
+    Camera,
 }
 
 impl Shape {
-    // Match the visible control rather than leaving a large invisible hit area.
+    // All eight companions share the same logical hit target, regardless of pose.
     fn size(self, scale: f64) -> PhysicalSize<u32> {
-        let (w, h): (f64, f64) = match self {
-            Self::Peek
-            | Self::Nap
-            | Self::Dash
-            | Self::Wish
-            | Self::Ball
-            | Self::Panda
-            | Self::Fox
-            | Self::Dino
-            | Self::Bot
-            | Self::Duck
-            | Self::Whale
-            | Self::Jelly
-            | Self::Ghost
-            | Self::Frog
-            | Self::Mushroom
-            | Self::Shiba
-            | Self::Astro => (74., 72.),
-            Self::Pill => (70., 68.),
-            Self::Tab => (68., 66.),
-        };
-        PhysicalSize::new((w * scale).round() as u32, (h * scale).round() as u32)
+        PhysicalSize::new((74. * scale).round() as u32, (72. * scale).round() as u32)
     }
 }
 
@@ -225,9 +201,9 @@ pub fn place_island(win: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-// Leave the original companion exactly in place while making room for a transient file ring.
+// Leave the original companion exactly in place while making room for a transient file tray.
 // Work in monitor coordinates so the window never grows into the neighbouring display.
-fn ring_axis(origin: i32, extent: u32, pet: u32, frame: u32, position: i32, inward: bool) -> i32 {
+fn tray_axis(origin: i32, extent: u32, pet: u32, frame: u32, position: i32, inward: bool) -> i32 {
     let extra = frame.saturating_sub(pet) as i32;
     let offset = if !inward {
         extra / 2
@@ -244,7 +220,7 @@ fn ring_axis(origin: i32, extent: u32, pet: u32, frame: u32, position: i32, inwa
 pub fn pocket_frame(
     window: WebviewWindow,
     expanded: bool,
-    pocket_arc: bool,
+    file_tray: bool,
 ) -> Result<(f64, f64), String> {
     if window.label() != "island" {
         return Err("不是悬浮窗口".into());
@@ -259,14 +235,11 @@ pub fn pocket_frame(
     let pet = layout.pet_size(scale);
     let x = dock(area.position.x, area.size.width, pet.width, layout.dock_x);
     let y = dock(area.position.y, area.size.height, pet.height, layout.dock_y);
-    // The file arc and update actions keep their original hit sizes even on the smallest pet.
-    let horizontal = pocket_arc && !layout.free && layout.dock_x > 0. && layout.dock_x < 1.;
-    let (width, height) = if !pocket_arc {
-        (316_f64.max(f64::from(pet.width) / scale + 230.), 240.)
-    } else if horizontal {
-        (264., 228.)
+    // Leave room for three files, the full-list action and a short status line.
+    let (width, height) = if file_tray {
+        (f64::from(pet.width) / scale + 284., 208.)
     } else {
-        (248., 264.)
+        (316_f64.max(f64::from(pet.width) / scale + 230.), 240.)
     };
     let size = if expanded {
         PhysicalSize::new(
@@ -276,21 +249,21 @@ pub fn pocket_frame(
     } else {
         pet
     };
-    let left = ring_axis(
+    let left = tray_axis(
         area.position.x,
         area.size.width,
         pet.width,
         size.width,
         x,
-        !horizontal,
+        true,
     );
-    let top = ring_axis(
+    let top = tray_axis(
         area.position.y,
         area.size.height,
         pet.height,
         size.height,
         y,
-        horizontal,
+        false,
     );
     window
         .set_position(PhysicalPosition::new(left, top))
@@ -299,50 +272,170 @@ pub fn pocket_frame(
     Ok(((x - left) as f64 / scale, (y - top) as f64 / scale))
 }
 
-// Only the island can reposition itself. Use physical cursor coordinates to avoid
-// accumulating CSS rounding errors and persist just once when the user lets go.
+// Distances are measured from the visible pet, independent of the pointer grab point.
+fn release_edge(x: f64, y: f64, width: f64, height: f64, force: bool) -> (f64, f64, bool) {
+    let dx = x.min(width - x);
+    let dy = y.min(height - y);
+    if !force && dx.min(dy) > 22. {
+        (x, y, true)
+    } else if dx <= dy {
+        (if x < width / 2. { 0. } else { width }, y, false)
+    } else {
+        (x, if y < height / 2. { 0. } else { height }, false)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Flight {
+    width: f64,
+    height: f64,
+    start: [f64; 2],
+    home: [f64; 2],
+    pet: [f64; 2],
+}
+
+// The flight uses logical coordinates relative to this monitor. Save only normal releases.
 #[tauri::command]
 pub fn move_island(
     window: WebviewWindow,
     grab_x: f64,
     grab_y: f64,
-    free: bool,
+    force: bool,
+    pet_percent: u16,
+    parachute: bool,
     finished: bool,
-) -> Result<(), String> {
+) -> Result<Option<Flight>, String> {
     if window.label() != "island" || !grab_x.is_finite() || !grab_y.is_finite() {
-        return Err("无效的悬浮球位置".into());
+        return Err("无效的悬浮位置".into());
     }
-    let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? else {
-        return Ok(());
-    };
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("未找到屏幕")?;
     let area = monitor.work_area();
-    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let scale = monitor.scale_factor();
     let cursor = window.cursor_position().map_err(|e| e.to_string())?;
-    let height = area.size.height.max(1) as f64;
-    let center = cursor.y - area.position.y as f64 - grab_y * monitor.scale_factor()
-        + size.height as f64 / 2.;
-    let width = area.size.width.max(1) as f64;
-    let center_x = cursor.x - area.position.x as f64 - grab_x * monitor.scale_factor()
-        + size.width as f64 / 2.;
-    let (dock_x, dock_y) = snap(
-        center_x / width,
-        center / height,
-        width,
-        height,
-        !finished || free,
-    );
-    let y = dock(area.position.y, area.size.height, size.height, dock_y);
-    let x = dock(area.position.x, area.size.width, size.width, dock_x);
+    // Read saved coordinates only when launching, never on every drag event.
+    let pet = Shape::default().size(scale * f64::from(pet_percent.clamp(90, 150)) / 100.);
+    let width = f64::from(area.size.width.saturating_sub(pet.width)) / scale;
+    let height = f64::from(area.size.height.saturating_sub(pet.height)) / scale;
+    let x = ((cursor.x - f64::from(area.position.x)) / scale - grab_x).clamp(0., width);
+    let y = ((cursor.y - f64::from(area.position.y)) / scale - grab_y).clamp(0., height);
+    if finished && !force && parachute && y <= 28. && height >= 180. && width >= 100. {
+        let layout = saved(&window);
+        let home_x = dock(0, area.size.width, pet.width, layout.dock_x);
+        let home_y = dock(0, area.size.height, pet.height, layout.dock_y);
+        return Ok(Some(Flight {
+            width,
+            height,
+            start: [x, y],
+            home: [f64::from(home_x) / scale, f64::from(home_y) / scale],
+            pet: [f64::from(pet.width) / scale, f64::from(pet.height) / scale],
+        }));
+    }
+    let (x, y, free) = if finished {
+        release_edge(x, y, width, height, force)
+    } else {
+        (x, y, true)
+    };
+    let left = (x * scale).round() as i32;
+    let top = (y * scale).round() as i32;
+    if window.outer_size().map_err(|e| e.to_string())? != pet {
+        window.set_size(pet).map_err(|e| e.to_string())?;
+    }
     window
-        .set_position(PhysicalPosition::new(x, y))
+        .set_position(PhysicalPosition::new(
+            area.position.x + left,
+            area.position.y + top,
+        ))
         .map_err(|e| e.to_string())?;
     if finished {
+        let fraction = |pos: i32, extent: u32, size: u32| {
+            if pos == 0 {
+                0.
+            } else if pos as u32 + size >= extent {
+                1.
+            } else {
+                (f64::from(pos) + f64::from(size) / 2.) / f64::from(extent)
+            }
+        };
         persist(&window, |layout| {
-            layout.dock_y = dock_y;
-            layout.dock_x = dock_x;
+            layout.free = free;
+            layout.dock_x = fraction(left, area.size.width, pet.width);
+            layout.dock_y = fraction(top, area.size.height, pet.height);
         })?;
     }
-    Ok(())
+    Ok(None)
+}
+
+fn flight_axis(
+    pos: f64,
+    extent: u32,
+    size: f64,
+    scale: f64,
+    canopy: bool,
+    vertical: bool,
+) -> (i32, u32, f64) {
+    let length = ((size * scale).round() as u32).min(extent);
+    let margin = if vertical { 1.10 } else { 0.92 };
+    let extra = if canopy {
+        (size * scale * margin).ceil() as u32
+    } else {
+        0
+    };
+    let frame = length.saturating_add(extra).min(extent);
+    let anchor = ((pos * scale).round() as u32).min(extent - length);
+    let space = frame - length;
+    let offset = if vertical { space } else { space.div_ceil(2) };
+    let start = anchor.saturating_sub(offset).min(extent - frame);
+    (start as i32, frame, f64::from(anchor - start) / scale)
+}
+
+// Only reserve canopy space while it is open. Clamp the window, not the pet inside it.
+#[tauri::command]
+pub fn flight_frame(
+    window: WebviewWindow,
+    x: f64,
+    y: f64,
+    pet: [f64; 2],
+    bounds: [f64; 2],
+    canopy: bool,
+) -> Result<[f64; 2], String> {
+    if window.label() != "island"
+        || !x.is_finite()
+        || !y.is_finite()
+        || !pet.iter().all(|n| (60.0..=114.0).contains(n))
+    {
+        return Err("无效的飞行位置".into());
+    }
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("未找到屏幕")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    // A changed work area invalidates the trajectory. Restore from the saved anchor.
+    if !bounds
+        .iter()
+        .zip([area.size.width, area.size.height])
+        .all(|(logical, physical)| (logical * scale - f64::from(physical)).abs() <= 1.)
+    {
+        return Err("屏幕可用区域已变化".into());
+    }
+    let (left, w, dx) = flight_axis(x, area.size.width, pet[0], scale, canopy, false);
+    let (top, h, dy) = flight_axis(y, area.size.height, pet[1], scale, canopy, true);
+    let size = PhysicalSize::new(w, h);
+    if window.outer_size().map_err(|e| e.to_string())? != size {
+        window.set_size(size).map_err(|e| e.to_string())?;
+    }
+    window
+        .set_position(PhysicalPosition::new(
+            area.position.x + left,
+            area.position.y + top,
+        ))
+        .map_err(|e| e.to_string())?;
+    Ok([dx, dy])
 }
 
 // Reopen at the saved anchor, centered on the same point for both panel sizes.
@@ -397,10 +490,10 @@ mod tests {
         for start in [-1920, 0, 1920] {
             for pos in [start, start + 742, start + 1766] {
                 for inward in [true, false] {
-                    let edge = ring_axis(start, 1920, 154, 553, pos, inward);
+                    let edge = tray_axis(start, 1920, 154, 553, pos, inward);
                     assert!(edge >= start && edge + 553 <= start + 1920);
                     assert!(edge <= pos && pos + 154 <= edge + 553);
-                    assert_eq!(ring_axis(start, 1920, 154, 154, pos, inward), pos);
+                    assert_eq!(tray_axis(start, 1920, 154, 154, pos, inward), pos);
                 }
             }
         }
@@ -433,6 +526,43 @@ mod tests {
     }
 
     #[test]
+    fn canopy_never_shifts_the_pet_at_fractional_dpi_or_screen_edges() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            for size in [64.8, 81.4, 111.] {
+                for extent in [100, 1920] {
+                    for pos in [0., 23.5, 401.25, 1920.] {
+                        for vertical in [true, false] {
+                            let (home, _, _) =
+                                flight_axis(pos, extent, size, scale, false, vertical);
+                            let (start, frame, offset) =
+                                flight_axis(pos, extent, size, scale, true, vertical);
+                            assert!(start >= 0 && start as u32 + frame <= extent);
+                            assert_eq!(start + (offset * scale).round() as i32, home);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn edge_snap_uses_visible_bounds_and_respects_forced_docking() {
+        assert_eq!(
+            release_edge(401., 320., 1200., 800., false),
+            (401., 320., true)
+        );
+        assert_eq!(
+            release_edge(1181., 279., 1200., 800., false),
+            (1200., 279., false)
+        );
+        assert_eq!(
+            release_edge(340., 763., 1200., 800., true),
+            (340., 800., false)
+        );
+        assert_eq!(release_edge(26., 2., 1200., 800., true), (26., 0., false));
+    }
+
+    #[test]
     fn snap_and_free_positions_follow_shape_size() {
         assert_eq!(snap(0.1, 0.5, 1600., 900., false), (0., 0.5));
         assert_eq!(snap(0.9, 0.5, 1600., 900., false), (1., 0.5));
@@ -440,8 +570,8 @@ mod tests {
         assert_eq!(snap(-0.1, 0.5, 1600., 900., true), (0., 0.5));
         assert_eq!(snap(0.2, 0.25, 1600., 900., false), (0.2, 0.));
         assert_eq!(snap(0.5, 0.95, 1600., 900., false), (0.5, 1.));
-        assert_eq!(Shape::Tab.size(1.5), PhysicalSize::new(102, 99));
-        assert_eq!(dock(-1000, 1000, Shape::Pill.size(1.).width, 1.), -70);
+        assert_eq!(Shape::Pixel.size(1.5), PhysicalSize::new(111, 108));
+        assert_eq!(dock(-1000, 1000, Shape::Rabbit.size(1.).width, 1.), -74);
     }
 
     #[test]
@@ -467,10 +597,45 @@ mod tests {
     }
 
     #[test]
+    fn legacy_companions_keep_position_and_scale() {
+        for (old, new) in [
+            ("peek", "cloud"),
+            ("nap", "cloud"),
+            ("dash", "tide"),
+            ("wish", "axi"),
+            ("tab", "pixel"),
+            ("ghost", "pixel"),
+            ("shiba", "pixel"),
+            ("pill", "rabbit"),
+            ("duck", "rabbit"),
+            ("frog", "rabbit"),
+            ("ball", "maple"),
+            ("panda", "maple"),
+            ("fox", "maple"),
+            ("mushroom", "maple"),
+            ("whale", "luna"),
+            ("jelly", "luna"),
+            ("astro", "luna"),
+            ("bot", "camera"),
+            ("dino", "camera"),
+        ] {
+            let layout: Layout = serde_json::from_value(serde_json::json!({
+                "shape": old, "free": true, "dock_x": 0.25, "dock_y": 0.75, "pet_percent": 130
+            }))
+            .unwrap();
+            assert_eq!(serde_json::to_value(layout.shape).unwrap(), new);
+            assert!(layout.free);
+            assert_eq!(
+                (layout.dock_x, layout.dock_y, layout.pet_percent),
+                (0.25, 0.75, 130)
+            );
+        }
+    }
+
+    #[test]
     fn every_companion_round_trips() {
         for name in [
-            "peek", "nap", "dash", "wish", "ball", "pill", "tab", "panda", "fox", "dino", "bot",
-            "duck", "astro", "whale", "jelly", "ghost", "frog", "mushroom", "shiba",
+            "cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);
@@ -481,9 +646,9 @@ mod tests {
     fn upgrade_preserves_size_without_restoring_the_top_capsule() {
         let old = r#"{"width":864,"height":540,"x":0.5,"y":0}"#;
         let layout: Layout = serde_json::from_str(old).unwrap();
-        assert!(matches!(layout.shape, Shape::Peek));
+        assert!(matches!(layout.shape, Shape::Cloud));
         let saved: Layout = serde_json::from_str(r#"{"shape":"ball"}"#).unwrap();
-        assert!(matches!(saved.shape, Shape::Ball));
+        assert!(matches!(saved.shape, Shape::Maple));
         assert_eq!(
             (layout.width, layout.height, layout.dock_y),
             (864., 540., 0.5)

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   ArrowDown,
   ArrowUpRight,
@@ -22,9 +22,10 @@ import {
   Sun,
   Terminal,
 } from "lucide-react";
+import pocketLogo from "../../assets/icon.svg";
 import { Demo } from "./Demo";
 import { Ambient } from "./Ambient";
-import { Greeter, animeFriends, dockShapes, pixelFriends, stoneFriends, techFriends } from "../../assets/Greeter";
+import { Greeter, dockShapes, companionGroups, shapeKeys } from "../../assets/Greeter";
 
 type SiteTheme = "light" | "dark";
 const THEME_STORAGE_KEY = "at-hand-site-theme";
@@ -56,7 +57,7 @@ const telemetry = [
   ["~7.5 MB", "Rust 原生安装包"],
   ["0 B", "云端文件上传与遥测"],
   ["≤ 18 MiB", "30 秒纯内存回看上限"],
-  ["19 位", "石犀 / 科技 / 动漫 / 像素伙伴"],
+  [shapeKeys.length + " 位", "石犀与个性伙伴"],
 ] as const;
 
 const commitments = [
@@ -84,121 +85,10 @@ function trackSpotlight(e: PointerEvent<HTMLElement>) {
   e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
 }
 
-// Theme-aware brand mark: adapts backdrop, glow, and accents to light/dark mode and active companion.
-function BrandMark() {
-  const uid = useId().replace(/:/g, "");
-  const id = (name: string) => `${uid}-${name}`;
-  return (
-    <svg className="brand-mark" width="38" height="38" viewBox="0 0 256 256" aria-hidden="true">
-      <defs>
-        <linearGradient id={id("bg")} x2=".3" y2="1">
-          <stop stopColor="var(--brand-bg-top)" />
-          <stop offset=".62" stopColor="var(--brand-bg-mid)" />
-          <stop offset="1" stopColor="var(--brand-bg-bot)" />
-        </linearGradient>
-        <radialGradient id={id("aurora")} cx=".44" cy=".42" r=".58">
-          <stop stopColor="var(--brand-aurora)" stopOpacity="var(--brand-aurora-op)" />
-          <stop offset="1" stopColor="var(--brand-accent)" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={id("rim")} x1=".17" y1="0" x2=".7" y2="1">
-          <stop stopColor="var(--brand-rim-a)" />
-          <stop offset=".45" stopColor="var(--brand-accent)" />
-          <stop offset="1" stopColor="var(--brand-rim-b)" />
-        </linearGradient>
-        <linearGradient id={id("metal")} x1=".15" y1=".16" x2=".68" y2=".98">
-          <stop stopColor="#fff" />
-          <stop offset=".36" stopColor="var(--brand-shell-hi)" />
-          <stop offset=".74" stopColor="var(--brand-shell-mid)" />
-          <stop offset="1" stopColor="var(--brand-shell-low)" />
-        </linearGradient>
-        <linearGradient id={id("shell")} x1=".25" y1=".12" x2=".88" y2=".87">
-          <stop stopColor="#fff" />
-          <stop offset=".46" stopColor="var(--brand-shell-hi)" />
-          <stop offset=".76" stopColor="var(--brand-shell-mid)" />
-          <stop offset="1" stopColor="var(--brand-shell-low)" />
-        </linearGradient>
-        <linearGradient id={id("glass")} x1=".4" y1="0" x2=".58" y2="1">
-          <stop stopColor="#1b2b48" />
-          <stop offset=".45" stopColor="#091124" />
-          <stop offset="1" stopColor="var(--alloy, #101d3b)" />
-        </linearGradient>
-        <linearGradient id={id("ice")} x1=".2" y1="0" x2=".77" y2="1">
-          <stop stopColor="#f8ffff" />
-          <stop offset=".38" stopColor="var(--brand-glow)" />
-          <stop offset=".76" stopColor="var(--brand-accent)" />
-          <stop offset="1" stopColor="var(--brand-accent)" />
-        </linearGradient>
-        <linearGradient id={id("edge")} gradientUnits="userSpaceOnUse" x1="20" x2="236">
-          <stop stopColor="var(--brand-accent)" />
-          <stop offset=".46" stopColor="var(--brand-glow)" />
-          <stop offset="1" stopColor="var(--brand-accent)" />
-        </linearGradient>
-        <radialGradient id={id("shine")}>
-          <stop stopColor="var(--brand-glow)" stopOpacity=".65" />
-          <stop offset="1" stopColor="var(--brand-glow)" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={id("light")} x2=".08" y2="1">
-          <stop stopColor="#ffffff" />
-          <stop offset=".78" stopColor="var(--brand-glow)" />
-        </linearGradient>
-        <linearGradient id={id("shelf")} x2="0" y2="1">
-          <stop stopColor="var(--brand-shelf-top)" />
-          <stop offset=".45" stopColor="var(--brand-shelf-mid)" />
-          <stop offset="1" stopColor="var(--brand-shelf-bot)" />
-        </linearGradient>
-        <g id={id("eye")}>
-          <ellipse rx="29" ry="41" fill={`url(#${id("shine")})`} />
-          <rect x="-11" y="-21" width="22" height="42" rx="11" fill="var(--brand-glow)" />
-          <rect x="-9" y="-20" width="18" height="38" rx="9" fill={`url(#${id("light")})`} />
-        </g>
-        <g id={id("paw")}>
-          <path fill="var(--brand-paw-shadow)" d="M-27 0Q-23-22 0-22T27 0Q28 23 0 23T-27 0Z" />
-          <path fill={`url(#${id("metal")})`} d="M-23-3C-20-25 20-25 23-3C25 14 20 17 0 17S-25 14-23-3Z" />
-          <path fill="none" d="M-15-8Q-10-15 1-15" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-          <path d="M-8 16V9M8 16V9" stroke="var(--brand-accent)" strokeWidth="3.5" strokeLinecap="round" />
-        </g>
-      </defs>
-      <rect x="4" y="4" width="248" height="248" rx="60" fill={`url(#${id("bg")})`} />
-      <rect x="4" y="4" width="248" height="248" rx="60" fill={`url(#${id("aurora")})`} stroke={`url(#${id("rim")})`} strokeWidth="4" />
-      <g transform="rotate(-9 131 132)">
-        <path fill={`url(#${id("metal")})`} d="M56 95C33 92 29 57 44 34C49 26 55 26 64 32Q93 53 91 77Z" />
-        <path fill="var(--brand-accent)" d="M53 45Q74 54 76 78L54 83Q44 68 53 45Z" />
-        <g transform="translate(0 6)">
-          <path fill={`url(#${id("metal")})`} d="M157 69C154 48 172 24 196 20C214 18 215 70 192 84Z" />
-          <path fill="var(--brand-accent)" d="M173 66Q176 43 195 35Q202 60 187 73Z" />
-          <path fill={`url(#${id("ice")})`} d="M174 65Q179 50 193 46Q191 61 184 69Z" />
-        </g>
-        <path d="M40 128C40 79 77 51 134 51C193 51 231 88 230 141C229 190 183 206 123 206C62 206 37 177 40 128Z" fill={`url(#${id("shell")})`} stroke="var(--brand-shell-stroke)" strokeWidth="2.5" />
-        <path d="M113 60Q164 50 199 86Q169 61 113 60Z" fill="white" opacity=".8" />
-        <path d="M206 107Q220 123 215 154" fill="none" stroke="var(--brand-accent)" strokeWidth="13" strokeLinecap="round" />
-        <path d="M207 110Q216 124 213 145" fill="none" stroke="var(--brand-glow)" strokeWidth="6" strokeLinecap="round" />
-        <path d="M50 128C52 88 87 71 131 71C174 71 201 94 201 131C201 168 166 183 118 183C70 183 47 159 50 128Z" fill={`url(#${id("glass")})`} stroke="var(--brand-visor-stroke)" strokeWidth="4" />
-        <path fill="var(--brand-glow)" opacity=".18" d="M60 124Q67 76 139 78Q97 88 60 124Z" />
-        <use href={`#${id("eye")}`} x="100" y="118" />
-        <use href={`#${id("eye")}`} x="159" y="118" />
-        <g transform="translate(-1 3)">
-          <path fill="#061837" opacity=".48" d="M41 149Q67 116 103 148Q120 164 115 183Q76 192 54 176Z" />
-          <path fill={`url(#${id("metal")})`} d="M34 159C48 127 85 127 102 150C121 178 100 196 73 196C41 196 25 183 34 159Z" stroke="#fff" strokeWidth="2" />
-          <g transform="translate(-4 5)">
-            <path d="M89 153C92 169 61 181 49 167C34 151 27 121 32 92C33 86 37 84 41 92Q55 128 89 153Z" fill="var(--brand-accent)" opacity=".72" />
-            <path d="M89 147C93 163 63 174 49 159C36 144 28 116 32 89Q34 79 40 88Q54 122 87 143Z" fill={`url(#${id("ice")})`} stroke="#fff" strokeLinejoin="round" strokeWidth="3" />
-            <path d="M38 94Q48 136 75 161Q89 156 87 146Q56 125 38 94Z" fill="var(--brand-accent)" opacity=".45" />
-            <path d="M39 105Q42 131 54 145" fill="none" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" />
-          </g>
-        </g>
-      </g>
-      <path fill={`url(#${id("shelf")})`} d="M23 202H233Q224 242 190 242H66Q31 242 23 202Z" />
-      <path fill="none" d="M21 202H235" stroke={`url(#${id("edge")})`} strokeWidth="7" strokeLinecap="round" />
-      <use href={`#${id("paw")}`} x="74" y="203" />
-      <use href={`#${id("paw")}`} x="181" y="203" />
-    </svg>
-  );
-}
-
 function Brand() {
   return (
     <a href="#top" className="brand">
-      <BrandMark />
+      <img src={pocketLogo} width={38} height={38} alt="" />
       <span>
         手边 <em>At Hand</em>
       </span>
@@ -324,7 +214,7 @@ function focusDemo() {
 export default function App() {
   const mac = /Mac/.test(navigator.platform);
   const [theme, setTheme] = useState<SiteTheme>(readInitialTheme);
-  const [shape, choose] = useState<keyof typeof dockShapes>("peek");
+  const [shape, choose] = useState<keyof typeof dockShapes>("cloud");
   const [manifest, setManifest] = useState<Manifest>();
   const [failed, setFailed] = useState(false);
   const [moodIdx, setMoodIdx] = useState(0);
@@ -401,18 +291,7 @@ export default function App() {
   }, []);
 
   const selectedBuddy = dockShapes[shape];
-  const stoneKeys = Object.keys(stoneFriends) as (keyof typeof stoneFriends)[];
-  const techKeys = Object.keys(techFriends) as (keyof typeof techFriends)[];
-  const animeKeys = Object.keys(animeFriends) as (keyof typeof animeFriends)[];
-  const pixelKeys = Object.keys(pixelFriends) as (keyof typeof pixelFriends)[];
-  const seriesLabel =
-    shape in stoneFriends
-      ? "石犀系列 · 4 位"
-      : shape in techFriends
-        ? "科技伙伴 · 5 位"
-        : shape in animeFriends
-          ? "动漫国风伙伴 · 5 位"
-          : "复古像素伙伴 · 5 位";
+
 
   return (
     <div
@@ -432,7 +311,7 @@ export default function App() {
               交互体验
             </a>
             <a href="#features">核心能力</a>
-            <a href="#companions">19 位伙伴</a>
+            <a href="#companions">{shapeKeys.length} 位伙伴</a>
             <a href="#privacy">隐私架构</a>
             <button
               type="button"
@@ -491,9 +370,9 @@ export default function App() {
             </a>
           </div>
 
-          <div className="hero-buddy-bar" aria-label="快捷切换演示伙伴光效">
-            <span>点选伙伴即时切换全站主题：</span>
-            {(["peek", "ball", "pill", "fox", "whale", "frog", "jelly"] as const).map((key) => (
+          <div className="hero-buddy-bar" aria-label="切换演示伙伴">
+            <span>切换伙伴与主题</span>
+            {shapeKeys.map((key) => (
               <button
                 key={key}
                 aria-pressed={shape === key}
@@ -622,10 +501,10 @@ export default function App() {
       <section id="companions" className="wrap section-block reveal">
         <div className="companion-console" onPointerMove={trackSpotlight}>
           <div className="console-left">
-            <span className="section-tag">19 COMPANIONS · GLOBAL THEME ENGINE</span>
+            <span className="section-tag">{shapeKeys.length} COMPANIONS · GLOBAL THEME ENGINE</span>
             <h2>选一位伙伴，整套界面随之变色</h2>
             <p>
-              4 位石犀 + 5 位科技伙伴 + 5 位动漫国风 + 5 位复古像素，共用同一套高精度图集与主题引擎。拖入文件时，送货无人机会即时飞来接应。
+              拖来一份文件，看邮差猫叼起信封、飞兔一跃接住，或让月水母用触手轻轻卷住它。
             </p>
 
             <div className="holo-stage">
@@ -639,85 +518,32 @@ export default function App() {
               <div className="holo-meta">
                 <span className="holo-series">
                   <i style={{ background: selectedBuddy.light }} />
-                  {seriesLabel}
+                  {selectedBuddy.style}
                 </span>
                 <h3>{selectedBuddy.name}</h3>
                 <p>「{selectedBuddy.note}」</p>
                 <a href="#demo" className="text-link" onClick={focusDemo}>
-                  回到顶部看「{selectedBuddy.name}」HUD <ArrowUpRight size={14} />
+                  试试「{selectedBuddy.name}」 <ArrowUpRight size={14} />
                 </a>
               </div>
             </div>
           </div>
 
           <div className="console-right friends">
-            <div className="buddy-group">
-              <span className="buddy-label">石犀四款</span>
-              <div className="buddy-grid four" role="group" aria-label="石犀伙伴">
-                {stoneKeys.map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={shape === key}
-                    data-companion={key}
-                    onClick={() => choose(key)}
-                  >
-                    <Greeter shape={key} />
-                    <span>{dockShapes[key].name}</span>
-                  </button>
-                ))}
+            {companionGroups.map(({ label, keys }) => (
+              <div key={label} className="buddy-group">
+                <span className="buddy-label">{label}</span>
+                <div className={keys.length === 3 ? "buddy-grid three" : "buddy-grid five"} role="group" aria-label={label}>
+                  {keys.map(key => (
+                    <button key={key} aria-pressed={shape === key} data-companion={key}
+                      onClick={() => choose(key)}>
+                      <Greeter shape={key} />
+                      <span>{dockShapes[key].name}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-
-            <div className="buddy-group">
-              <span className="buddy-label">科技伙伴 · 五款</span>
-              <div className="buddy-grid five" role="group" aria-label="科技伙伴">
-                {techKeys.map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={shape === key}
-                    data-companion={key}
-                    onClick={() => choose(key)}
-                  >
-                    <Greeter shape={key} />
-                    <span>{dockShapes[key].name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="buddy-group">
-              <span className="buddy-label">动漫国风 · 五款</span>
-              <div className="buddy-grid five" role="group" aria-label="动漫国风伙伴">
-                {animeKeys.map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={shape === key}
-                    data-companion={key}
-                    onClick={() => choose(key)}
-                  >
-                    <Greeter shape={key} />
-                    <span>{dockShapes[key].name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="buddy-group">
-              <span className="buddy-label">复古像素 · 五款</span>
-              <div className="buddy-grid five" role="group" aria-label="复古像素伙伴">
-                {pixelKeys.map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={shape === key}
-                    data-companion={key}
-                    onClick={() => choose(key)}
-                  >
-                    <Greeter shape={key} />
-                    <span>{dockShapes[key].name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>

@@ -14,7 +14,7 @@ import { version } from "../../package.json";
 import { api, isTauriEnv, withPicker } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
-import { Greeter, stoneFriends, techFriends, animeFriends, pixelFriends } from "../../assets/Greeter";
+import { Greeter, companionGroups, shapeKeys } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
 import type { AppSettings, IndexStats, UpdateState } from "../types";
@@ -231,7 +231,7 @@ export const SettingsModal: React.FC<Props> = ({
                 <Greeter key={floating.shape} shape={floating.shape} />
               </div>
               <div aria-live="polite">
-                <small>悬浮伙伴　/　{String(dockShapes[floating.shape].cell + 1).padStart(2, "0")} · {Object.keys(dockShapes).length}</small>
+                <small>悬浮伙伴　/　{String(shapeKeys.indexOf(floating.shape) + 1).padStart(2, "0")} · {shapeKeys.length}</small>
                 <h3>{dockShapes[floating.shape].name}</h3>
                 <span>{dockShapes[floating.shape].note}</span>
               </div>
@@ -246,44 +246,21 @@ export const SettingsModal: React.FC<Props> = ({
               <button type="button" disabled={saving || floating.pet_percent === defaultDock.pet_percent}
                 onClick={() => setFloating({ ...floating, pet_percent: defaultDock.pet_percent })}>默认大小</button>
             </div>
-            <span className="companion-group-label">石犀系列</span>
-            <div role="group" aria-label="石犀伙伴" className="stone-options">
-              {(Object.keys(stoneFriends) as (keyof typeof stoneFriends)[]).map(shape => (
-                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
-                  aria-label={stoneFriends[shape].name} title={stoneFriends[shape].note}
-                  onClick={() => setFloating({ ...floating, shape })}>
-                  <Greeter shape={shape} />
-                  <strong>{stoneFriends[shape].name}</strong>
-                </button>
-              ))}
-            </div>
-            <span className="companion-group-label">科技伙伴</span>
-            <div role="group" aria-label="科技伙伴" className="companion-group">
-              {(Object.keys(techFriends) as (keyof typeof techFriends)[]).map(shape => (
-                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
-                  onClick={() => setFloating({ ...floating, shape })}>
-                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
-                </button>
-              ))}
-            </div>
-            <span className="companion-group-label">动漫国风伙伴</span>
-            <div role="group" aria-label="动漫国风伙伴" className="companion-group">
-              {(Object.keys(animeFriends) as (keyof typeof animeFriends)[]).map(shape => (
-                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
-                  onClick={() => setFloating({ ...floating, shape })}>
-                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
-                </button>
-              ))}
-            </div>
-            <span className="companion-group-label">复古像素伙伴</span>
-            <div role="group" aria-label="复古像素伙伴" className="companion-group">
-              {(Object.keys(pixelFriends) as (keyof typeof pixelFriends)[]).map(shape => (
-                <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
-                  onClick={() => setFloating({ ...floating, shape })}>
-                  <Greeter shape={shape} /><span>{dockShapes[shape].name}</span>
-                </button>
-              ))}
-            </div>
+            {companionGroups.map(({ label, keys }) => (
+              <React.Fragment key={label}>
+                <span className="companion-group-label">{label}</span>
+                <div role="group" aria-label={label} className="companion-group">
+                  {keys.map(shape => (
+                    <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
+                      aria-label={dockShapes[shape].name} title={dockShapes[shape].note}
+                      onClick={() => setFloating({ ...floating, shape })}>
+                      <Greeter shape={shape} />
+                      <strong>{dockShapes[shape].name}</strong>
+                    </button>
+                  ))}
+                </div>
+              </React.Fragment>
+            ))}
             <div role="group" aria-label="悬浮位置">
               {(Object.keys(sides) as Side[]).map(side => (
                 <button key={side} aria-pressed={dockSide(floating) === side}
@@ -292,7 +269,7 @@ export const SettingsModal: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            <p>{floating.free ? "拖到屏幕任意位置，松手后停在原处。" : "拖动换边，松手贴近最近的屏幕边缘。把微信/桌面文件拖到灵宠身上，它会叼住文件并显示角标。"}</p>
+            <p>拖到空白处自由摆放，靠近边缘自动停靠。顶部松手开伞，按住 Shift 松手可直接停靠。</p>
             <div className="companion-care-box">
               <div className="companion-week-line">
                 <strong>{dockShapes[floating.shape].name} · 本周陪伴</strong>

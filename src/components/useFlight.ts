@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from "react";
+import { animate } from "animejs";
+import { invoke } from "@tauri-apps/api/core";
+import { isTauriEnv } from "../api";
+import { descent, type Flight } from "../flight";
+import { previewPosition, type Dock } from "../dock";
+
+export const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// A flight never saves a position. Re-grabbing transfers ownership back to the drag handler.
+export function useFlight(dock: Dock) {
+  const root = useRef<HTMLDivElement>(null);
+  const epoch = useRef(0);
+  const animation = useRef<ReturnType<typeof animate>>();
+  const [flying, setFlying] = useState(false);
+  const anchor = useRef(dock);
+  anchor.current = dock;
+
+  function restore() {
+    if (isTauriEnv()) {
+      void invoke("pocket_frame", { expanded: false, fileTray: false }).catch(console.error);
+    } else previewPosition(anchor.current.dock_x, anchor.current.dock_y);
+  }
+
+  function stop(reset = true) {
+    ++epoch.current;
+    const active = animation.current;
+    if (!active) return false;
+    active.cancel();
+    animation.current = undefined;
+    setFlying(false);
+    const node = root.current;
+    if (node) {
+      node.style.transform = "";
+      node.style.removeProperty("--swing");
+      node.style.removeProperty("--squash");
+      node.style.removeProperty("--open");
+      delete node.dataset.flying;
+    }
+    if (reset) restore();
+    return true;
+  }
+
+  function start(f: Flight) {
+    const el = root.current;
+    if (!el || reduceMotion()) return restore();
+    const id = ++epoch.current;
+    const { duration, sample } = descent(f);
+    const density = window.devicePixelRatio;
+    const clock = { ms: 0 };
+    let pending = false;
+    el.dataset.flying = "true";
+    setFlying(true);
+    animation.current = animate(clock, {
+      ms: duration, duration, ease: "linear", frameRate: 60,
+      onUpdate() {
+        if (pending || epoch.current !== id) return;
+        if (density !== window.devicePixelRatio) { stop(); return; }
+        const frame = sample(clock.ms);
+        el.style.setProperty("--open", String(frame.open));
+        el.style.setProperty("--swing", frame.tilt + "deg");
+        el.style.setProperty("--squash", String(frame.squash));
+        if (!isTauriEnv()) {
+          previewPosition((frame.x + f.pet[0] / 2) / innerWidth, (frame.y + f.pet[1] / 2) / innerHeight);
+          return;
+        }
+        // Bound outstanding IPC even when the window manager is slower than the display.
+        pending = true;
+        invoke<[number, number]>("flight_frame", {
+          x: frame.x, y: frame.y, pet: f.pet,
+          bounds: [f.width + f.pet[0], f.height + f.pet[1]],
+          canopy: clock.ms < duration - 740,
+        }).then(([x, y]) => {
+          if (epoch.current === id) el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+        }).catch(() => { if (epoch.current === id) stop(); }).finally(() => { pending = false; });
+      },
+      onComplete() { if (epoch.current === id) stop(); },
+    });
+  }
+
+  useEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const reset = () => stop();
+    media.addEventListener("change", reset);
+    // Tauri itself resizes the island twice per flight. Only browser viewport changes cancel it.
+    if (!isTauriEnv()) window.addEventListener("resize", reset);
+    return () => {
+      media.removeEventListener("change", reset);
+      window.removeEventListener("resize", reset);
+      stop(false);
+    };
+  }, []);
+  return { root, flying, epoch, start, stop, restore };
+}

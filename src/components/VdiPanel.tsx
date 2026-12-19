@@ -14,10 +14,11 @@ import { api, isTauriEnv, withPicker } from "../api";
 
 import { pendingPaths, withoutPaths, type Outcome } from "../vdiQueue";
 import { overPocket, previewDrop } from "../pocket";
-import { Greeter } from "../../assets/Greeter";
+import { Greeter, companionPose, type Shape } from "../../assets/Greeter";
 import { VdiBrowser, Inbox, basename, EntryIcon } from "./VdiBrowser";
 
 interface Props {
+  shape: Shape;
   /** Hide inactive content without discarding directory or delivery state. */
   visible: boolean;
   /** Ignore keyboard shortcuts behind Settings or in a collapsed window. */
@@ -61,6 +62,7 @@ interface ClearedBatch {
   count: number;
 }
 export function VdiPanel({
+  shape,
   files,
   visible,
   interactive,
@@ -353,7 +355,7 @@ export function VdiPanel({
               <Inbox key={folder} folder={folder} />
             ) : !files.length ? (
               <button className="vdi-empty" onClick={() => choose(false)}>
-                <Greeter shape="courier" />
+                <Greeter shape={shape} pose={companionPose(shape, incoming || over, false)} />
                 <strong>拖到这里，加入清单</strong>
                 <span>拖文件夹到灵宠可暂存</span>
               </button>

@@ -879,8 +879,6 @@ textarea:focus-visible {
   pointer-events: none;
 }
 .island[data-drag=true] ~ .pocket-orbit .orbit-count { visibility: hidden; }
-.island-dock[data-shape="pill"] { --pet-base: 70px; }
-.island-dock[data-shape="tab"] { --pet-base: 68px; }
 .island-dock > button.island { --iw: inherit; --ih: inherit; }
 .browser-stage .island-dock {
   position: fixed;
@@ -1069,4 +1067,19 @@ textarea:focus-visible {
   align-items: center;
   gap: 4px;
   color: #364b6e;
+}
+.island-dock > .chute {
+  display: none;
+  position: absolute;
+  width: 170%;
+  left: -35%;
+  top: -94%;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  transform: rotate(calc(-0.5 * var(--swing, 0deg))) scale(var(--open, 0));
+}
+.island-dock[data-flying] > .chute { display: block; }
+.island-dock .island-face {
+  transform-origin: 50% 78%;
+  transform: rotate(var(--swing, var(--lean, 0deg))) scale(calc(1 + var(--squash, 0)),calc(1 - var(--squash, 0)));
 }
