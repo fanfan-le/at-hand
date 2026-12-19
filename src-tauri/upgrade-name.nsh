@@ -37,10 +37,30 @@ Var MigratingName
 ; only that ID. Repair only a byte-for-byte match for our own empty link.
 !macro RepairSharedLink NAME
   ${If} ${FileExists} "$DESKTOP\${NAME}.lnk"
-    nsExec::Exec '"$SYSDIR\fc.exe" /B "$PLUGINSDIR\empty.lnk" "$DESKTOP\${NAME}.lnk"'
-    Pop $R1
-    ${If} $R1 == 0
-      System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\ready.lnk", w "$DESKTOP\${NAME}.lnk", i 0) i.r1'
+    ClearErrors
+    FileOpen $R1 "$DESKTOP\${NAME}.lnk" r
+    ${IfNot} ${Errors}
+      FileSeek $R1 0 END $R2
+      FileSeek $R1 0 SET
+      ${If} $R2 == $R3
+      ${AndIf} $R3 > 0
+        FileSeek $R4 0 SET
+        ${DoWhile} $R2 > 0
+          FileReadByte $R1 $R5
+          FileReadByte $R4 $R6
+          ${If} ${Errors}
+          ${OrIf} $R5 != $R6
+            ${Break}
+          ${EndIf}
+          IntOp $R2 $R2 - 1
+        ${Loop}
+        FileClose $R1
+        ${If} $R2 == 0
+          System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\ready.lnk", w "$DESKTOP\${NAME}.lnk", i 0) i.r1'
+        ${EndIf}
+      ${Else}
+        FileClose $R1
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -65,11 +85,18 @@ Var MigratingName
     !insertmacro IsShortcutTarget "$PLUGINSDIR\ready.lnk" "$INSTDIR\flashfind.exe"
     Pop $R0
     ${If} $R0 = 1
+      ClearErrors
+      FileOpen $R4 "$PLUGINSDIR\empty.lnk" r
+      ${If} ${Errors}
+        Return
+      ${EndIf}
+      FileSeek $R4 0 END $R3
       Sleep 350
       !insertmacro RepairSharedLink "手边"
       ${If} $MigratingName = 1
         !insertmacro RepairSharedLink "${PREVIOUS_NAME}"
       ${EndIf}
+      FileClose $R4
       Sleep 350
     ${EndIf}
   FunctionEnd
