@@ -1,5 +1,6 @@
 import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
-import { Greeter, dockShapes, companionPose } from "../../assets/Greeter";
+import { CompanionFace } from "../../assets/CompanionFace";
+import { dockShapes } from "../../assets/Greeter";
 import { useRef, useState } from "react";
 import {
   ArrowDown,
@@ -242,7 +243,7 @@ export function Demo({
               aria-label="打开手边"
             >
               <span className="island-face">
-                <Greeter shape={shape} pose={companionPose(shape, drag, pocket.length > 0)} />
+                <CompanionFace shape={shape} drag={drag} caught={caught} loaded={pocket.length > 0}/>
               </span>
             </button>
             {pocket.length > 0 && (
@@ -272,26 +273,14 @@ export function Demo({
             setRest(true);
           }
         }}
-        onPointerMove={(event) => {
-          if (
-            event.pointerType !== "mouse" ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          )
-            return;
-          const card = event.currentTarget;
-          const bounds = card.getBoundingClientRect();
-          card.style.setProperty("--mx", event.clientX - bounds.left + "px");
-          card.style.setProperty("--my", event.clientY - bounds.top + "px");
-        }}
       >
-        <div className="demo-beam" aria-hidden="true" />
         <div className="demo-head">
           <div className="demo-dots" aria-hidden="true">
             <i />
             <i />
             <i />
           </div>
-          <Greeter shape={shape} />
+          <CompanionFace shape={shape} caught={caught}/>
           <strong>手边 · At Hand</strong>
           <span className="hud-chip">LOCAL · OFFLINE</span>
           <button
@@ -314,7 +303,7 @@ export function Demo({
               setStatus("");
             }}
           >
-            <Sparkles size={14} /> 上下文速查
+            <Sparkles size={14} /> <span>速查</span>
           </button>
           <button
             role="tab"
@@ -325,7 +314,7 @@ export function Demo({
               setStatus("");
             }}
           >
-            <Scissors size={14} /> 截屏 · Diff · 30s 回看
+            <Scissors size={14} /> <span>截图与回看</span>
           </button>
           <button
             role="tab"
@@ -336,7 +325,7 @@ export function Demo({
               setStatus("");
             }}
           >
-            <Briefcase size={14} /> 灵宠随手口袋
+            <Briefcase size={14} /> <span>随手口袋</span>
             {pocket.length > 0 && <em className="tab-pill">{pocket.length}/10</em>}
           </button>
         </div>

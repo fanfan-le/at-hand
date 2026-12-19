@@ -71,7 +71,7 @@
 .vdi-target {
   position: relative;
   border-left: 1px solid var(--line);
-  background: linear-gradient(150deg, var(--paper), #f8fafd);
+  background: var(--canvas);
 }
 .vdi-heading strong { display: inline-flex; gap: 7px; align-items: center; }
 .vdi-heading strong::before {
@@ -82,7 +82,7 @@
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--wash);
 }
-.vdi-panel .vdi-empty .greeter {
+.vdi-panel .vdi-empty .companion-motion {
   width: auto;
   height: min(54%, 86px);
   aspect-ratio: 1;
@@ -99,7 +99,7 @@
 @container frame (width < 600px) {
   .vdi-heading strong::before { display: none; }
   .vdi-panel .vdi-empty strong { font-size: 13px; }
-  .vdi-panel .vdi-empty .greeter { height: min(42%, 44px); }
+  .vdi-panel .vdi-empty .companion-motion { height: min(42%, 44px); }
 }
 /* Give OS drags the same target as internal drags without intercepting pointer events. */
 .vdi-drop-hint {
@@ -111,13 +111,13 @@
   pointer-events: none;
   padding: 10px;
   text-align: center;
-  background: color-mix(in srgb, var(--paper) 94%, transparent);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--accept-soft) 94%, transparent);
+  color: var(--accept);
   font-weight: 600;
   border-radius: 10px;
-  border: 1px dashed var(--accent);
+  border: 1px dashed var(--accept);
 }
-.vdi-target[data-over=true] { box-shadow: inset 0 0 0 2px var(--accent); }
+.vdi-target[data-over=true] { box-shadow: inset 0 0 0 2px var(--accept); }
 .vdi-heading { height: 26px; flex-shrink: 0; }
 .vdi-heading strong { margin-right: auto; }
 .vdi-target .vdi-heading { white-space: nowrap; }
@@ -163,7 +163,7 @@
   flex-direction: column;
   justify-content: center;
   color: var(--accent);
-  background: radial-gradient(ellipse at 50% 37%, var(--wash), transparent 65%), #ffffffcb;
+  background: var(--paper);
   min-height: 0;
   border: 1px dashed var(--edge);
 }
@@ -175,7 +175,8 @@
   pointer-events: none;
   border-radius: 10px;
   z-index: 2;
-  background: var(--wash);
+  background: var(--accept-soft);
+  color: var(--accept);
   font-weight: 600;
 }
 .vdi-ghost {
@@ -229,7 +230,7 @@
 .vdi-panel .vdi-modes button { white-space: nowrap; }
 .vdi-panel .vdi-modes button[aria-pressed="true"] {
   background: var(--alloy);
-  color: var(--glow);
+  color: white;
   font-weight: 600;
 }
 .vdi-footer .primary-glass { white-space: nowrap; flex: none; }

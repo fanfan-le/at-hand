@@ -1,15 +1,8 @@
 /* Shared by the desktop webview and the interactive demo. */
 :root {
   color-scheme: light;
-  --ink: #171d2b;
-  --muted: #48546a;
-  --accent: #064fae;
-  --line: rgb(47 69 111 / 14%);
-  --lens: linear-gradient(155deg, #ffffffdb, #ffffff77 48%, #f7fbffd6);
-  --rim:
-    inset 0 1px 1px #fff, inset 0 -1px 1px #ffffffaa, inset 1px 0 2px #ffffff99, 0 1px 2px #19418914,
-    0 5px 15px #1739710c;
-  --focus: #176ddd;
+  --lens: var(--quiet);
+  --rim: 0 1px 3px #49362212;
   --surface: #ffffffa8;
 }
 .glass-search {
@@ -27,7 +20,7 @@
 .glass-search:focus-within {
   box-shadow:
     var(--rim),
-    0 0 0 2px #2780eea3;
+    0 0 0 2px var(--edge);
 }
 .glass-search input {
   color: var(--ink);
@@ -39,18 +32,15 @@
   user-select: text;
 }
 .glass-search input::placeholder {
-  color: #58657b;
+  color: var(--muted);
   font-size: 14px;
 }
 .primary-glass {
   color: white;
   font-weight: 600;
   border-radius: 99px;
-  background: linear-gradient(165deg, #1269de, #005acd 70%, #195cd6);
-  box-shadow:
-    inset 0 1px 1px #ffffff8c,
-    inset 0 -1px 2px #1145ba4d,
-    0 3px 8px #0b4bcb29;
+  background: var(--action);
+  box-shadow: none;
   transition:
     transform 0.18s,
     filter 0.18s;
@@ -159,15 +149,15 @@
   gap: 3px;
   padding: 6px 9px;
   border-radius: 8px;
-  background: #e8f0fe;
-  color: #174ca0;
+  background: var(--paper);
+  color: var(--accent);
   font-weight: 600;
   font-size: 13px;
   white-space: nowrap;
 }
 .dock-close:hover {
-  background: #d8e8ff;
-  color: #10428f;
+  background: var(--wash);
+  color: var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .demo {

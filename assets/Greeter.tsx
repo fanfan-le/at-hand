@@ -1,4 +1,5 @@
 import "./companion.css";
+import { BoboPocket, PostPocket } from "./PocketStyles";
 import rhinos from "./rhinos.webp";
 import friends from "./friends.webp";
 
@@ -17,10 +18,19 @@ const otherFriends = {
   camera: { name: "咔嚓", note: "快门一响，文件收好", style: "黏土", row: 4, light: "#24a6a4" },
 };
 
-export const dockShapes = { ...stoneFriends, ...otherFriends };
+export const defaultShape = "pocket";
+const pockets = {
+  pocket: { name: "小口袋", note: "拉链轻轻一晃，帮你收好文件", style: "珊瑚红", light: "#ff5c53" },
+  bobo: { name: "啵啵口袋", note: "柠檬糖扣，收好后弹两下", style: "葡萄果冻", light: "#a272fc" },
+  post: { name: "飞信口袋", note: "扑扇小翅膀，把文件当信收", style: "复古漫画", light: "#ffc039" },
+};
+export const dockShapes = {
+  ...pockets, ...stoneFriends, ...otherFriends,
+};
 export type Shape = keyof typeof dockShapes;
 export const shapeKeys = Object.keys(dockShapes) as Shape[];
 export const companionGroups = [
+  { label: "手边口袋", keys: Object.keys(pockets) as Shape[] },
   { label: "石犀伙伴", keys: Object.keys(stoneFriends) as Shape[] },
   { label: "个性伙伴", keys: Object.keys(otherFriends) as Shape[] },
 ];
@@ -50,6 +60,13 @@ export function companionPose(shape: Shape, approaching: boolean, loaded: boolea
 }
 
 export function Greeter({ shape, pose = "portrait" }: { shape: Shape; pose?: Pose }) {
+  if (shape === "pocket" || shape === "bobo" || shape === "post") {
+    return (
+      <span className="greeter" data-pet={shape} data-pose={pose} aria-hidden="true">
+        {shape === "bobo" ? <BoboPocket/> : shape === "post" ? <PostPocket/> : <PocketArt pose={pose}/>}
+      </span>
+    );
+  }
   const column = { portrait: 0, action: 1, carrying: 2 }[pose];
   const stone = shape in stoneFriends;
   const rows = stone ? 3 : 5;
@@ -61,5 +78,45 @@ export function Greeter({ shape, pose = "portrait" }: { shape: Shape; pose?: Pos
         backgroundPosition: column * 50 + "% " + dockShapes[shape].row * 100 / (rows - 1) + "%",
       }} />
     </span>
+  );
+}
+
+// The approved desktop silhouette and the website illustration share the same face and zipper.
+export function PocketArt({ pose = "portrait", hero = false }: { pose?: Pose; hero?: boolean }) {
+  const loaded = hero || pose === "carrying";
+  const open = pose === "action";
+  const transform = hero ? "translate(1 35) rotate(-10 230 190) scale(3.4)" : "rotate(-10 70 70)";
+  return (
+    <svg className={hero ? "hero-pocket" : "companion-sprite"} aria-hidden="true"
+      viewBox={hero ? "0 0 500 445" : "0 0 140 140"}>
+      <g transform={transform}>
+        <path fill="#bb211e" transform={open ? "translate(0 -10)" : undefined}
+          d="M17 46Q16 36 27 35L109 31Q123 31 124 43L128 70H17Z"/>
+      </g>
+      {loaded && <g transform={hero ? undefined : "translate(3 4) scale(.24)"}>
+        <g transform="translate(190 123) rotate(-14)">
+          <rect x="-65" y="-53" width="132" height="97" rx="14" fill="#ffd074"/>
+          <path d="M-40-28H10M-40-8H38M-40 12H25" stroke="#b57220" strokeWidth="8" strokeLinecap="round"/>
+        </g>
+        <g transform="translate(324 82) rotate(13)">
+          <rect x="-53" y="-46" width="103" height="92" rx="11" fill="#e2f2ee"/>
+          <path d="M-46 22L-12-10L5 5L18-9L43 19V29H-46" fill="#45b8ac"/>
+          <circle cx="19" cy="-23" r="9" fill="#ff8d58"/>
+        </g>
+      </g>}
+      <g transform={transform}>
+        <rect x="11" y="42" width="118" height="66" rx="21" fill="#ff5c53"/>
+        <g transform="translate(51 74)" fill="#432215">
+          <g className="pocket-eyes"><circle cx="-15" r="3.8"/><circle cx="15" r="3.8"/></g>
+          <path d="M-6 7Q0 15 6 7" stroke="#432215" strokeWidth="3.6" strokeLinecap="round" fill="none"/>
+        </g>
+        <g transform="rotate(-15 107 41)">
+          <g className="pocket-pull">
+            <rect x="99" y="36" width="15" height="29" rx="7" fill="#39d6d2"/>
+            <circle cx="106" cy="58" r="3.4" fill="#cc332c"/>
+          </g>
+        </g>
+      </g>
+    </svg>
   );
 }

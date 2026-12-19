@@ -1545,7 +1545,7 @@ export function App() {
                       </div>
                     ) : (
                       showOriginal && (
-                        <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 font-mono text-xs text-blue-800 whitespace-pre-wrap break-all select-text">
+                        <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 font-mono text-xs text-accent whitespace-pre-wrap break-all select-text">
                           {selected.item.value}
                         </div>
                       )

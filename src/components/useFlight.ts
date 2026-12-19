@@ -32,9 +32,9 @@ export function useFlight(dock: Dock) {
     const node = root.current;
     if (node) {
       node.style.transform = "";
-      node.style.removeProperty("--swing");
-      node.style.removeProperty("--squash");
-      node.style.removeProperty("--open");
+      for (const variable of ["--swing", "--squash", "--open", "--smoke", "--spread", "--pet-opacity", "--pop"]) {
+        node.style.removeProperty(variable);
+      }
       delete node.dataset.flying;
     }
     if (reset) restore();
@@ -45,10 +45,11 @@ export function useFlight(dock: Dock) {
     const el = root.current;
     if (!el || reduceMotion()) return restore();
     const id = ++epoch.current;
-    const { duration, sample } = descent(f);
+    const { duration, back, jump, sample } = descent(f);
     const density = window.devicePixelRatio;
     const clock = { ms: 0 };
     let pending = false;
+    let parked: "landing" | "home" | undefined;
     el.dataset.flying = "true";
     setFlying(true);
     animation.current = animate(clock, {
@@ -60,6 +61,16 @@ export function useFlight(dock: Dock) {
         el.style.setProperty("--open", String(frame.open));
         el.style.setProperty("--swing", frame.tilt + "deg");
         el.style.setProperty("--squash", String(frame.squash));
+        const position = clock.ms < back ? undefined : clock.ms < jump ? "landing" : "home";
+        if (position) {
+          el.style.setProperty("--pet-opacity", String(frame.opacity));
+          el.style.setProperty("--pop", String(frame.scale));
+          el.style.setProperty("--smoke", String(frame.smoke));
+          el.style.setProperty("--spread", String(frame.spread));
+          // Animate the smoke locally. Move the native window only once per stationary phase.
+          if (parked === position) return;
+          parked = position;
+        }
         if (!isTauriEnv()) {
           previewPosition((frame.x + f.pet[0] / 2) / innerWidth, (frame.y + f.pet[1] / 2) / innerHeight);
           return;
@@ -69,7 +80,7 @@ export function useFlight(dock: Dock) {
         invoke<[number, number]>("flight_frame", {
           x: frame.x, y: frame.y, pet: f.pet,
           bounds: [f.width + f.pet[0], f.height + f.pet[1]],
-          canopy: clock.ms < duration - 740,
+          canopy: clock.ms < back,
         }).then(([x, y]) => {
           if (epoch.current === id) el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
         }).catch(() => { if (epoch.current === id) stop(); }).finally(() => { pending = false; });

@@ -1,4 +1,23 @@
 /* Share one palette between desktop, settings, capture controls and the website demo. */
+/* Only the interactive accent and its washes follow the selected companion. */
+:root, [data-companion="pocket"] {
+  --accent: #ab3027;
+  --action: #cf382e;
+  --tint-base: #ffe0d9;
+}
+:root {
+  --ink: #302925;
+  --muted: #655c57;
+  --quiet: #f5f3f1;
+  --canvas: #fffcf9;
+  --divider: #e8e2dd;
+  --accept: #086561;
+  --accept-soft: #dcf6f0;
+}
+.pocket-eyes { transform-box: fill-box; transform-origin: center; }
+.pocket-pull { transform-box: fill-box; transform-origin: 50% 12%; }
+[data-companion="bobo"] { --accent: #6737a5; --tint-base: #eadbff; }
+[data-companion="post"] { --accent: #21477a; --tint-base: #ffe9a1; }
 [data-companion="cloud"] { --accent: #36668c; --tint-base: #d6ebfa; }
 [data-companion="tide"] { --accent: #115682; --tint-base: #bde9ed; }
 [data-companion="axi"] { --accent: #af3e2a; --tint-base: #ffded1; }
@@ -7,14 +26,30 @@
 [data-companion="maple"] { --accent: #884122; --tint-base: #ffe3cc; }
 [data-companion="luna"] { --accent: #534aa2; --tint-base: #dfe4ff; }
 [data-companion="camera"] { --accent: #086966; --tint-base: #ffe5a5; }
-[data-companion] {
+[data-companion]:not([data-companion="pocket"]) { --action: var(--accent); }
+:root, [data-companion] {
   --focus: var(--accent);
   --wash: color-mix(in srgb, var(--tint-base) 66%, white);
   --paper: color-mix(in srgb, var(--tint-base) 23%, white);
   --edge: color-mix(in srgb, var(--accent) 44%, white);
-  --line: color-mix(in srgb, var(--accent) 16%, #fafafa);
+  --line: var(--divider);
   --glow: color-mix(in srgb, var(--accent) 25%, var(--tint-base));
-  --alloy: color-mix(in srgb, var(--accent) 12%, #101726);
-  --tint: var(--wash);
+  --alloy: color-mix(in srgb, var(--accent) 18%, #211d1b);
+  --action-hover: color-mix(in srgb, var(--action) 88%, black);
   accent-color: var(--accent);
 }
+
+/* Keep the three poses legible even when animation is paused or reduced. */
+.pocket-left, .pocket-right, .pocket-knob { transform-box: fill-box; }
+.pocket-left { transform-origin: 90% 80%; }
+.pocket-right { transform-origin: 10% 80%; }
+.pocket-knob { transform-origin: center; }
+.greeter[data-pose="action"] .pocket-rear { transform: translateY(-13px); }
+.greeter[data-pose="action"] .pocket-front { transform: translateY(8px); }
+.greeter[data-pose="action"] .pocket-knob { transform: translateX(-9px); }
+.greeter[data-pose="action"] .pocket-smile,
+.greeter[data-pose="carrying"] .pocket-body .pocket-eyes { opacity: 0; }
+.greeter[data-pose="action"] .pocket-oh,
+.greeter[data-pose="carrying"] :is(.pocket-joy, .pocket-papers) { opacity: 1; }
+.greeter[data-pose="carrying"] .pocket-knob { transform: translateX(-12px); }
+.greeter[data-pose="carrying"] .pocket-papers { transform: translateY(4px); }

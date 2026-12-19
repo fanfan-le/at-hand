@@ -715,3 +715,21 @@ test("narrow screens keep a scrollable tray above or below a centered large pet"
     }
   }
 });
+
+test("magic return switches locations while invisible and never crosses intervening windows", () => {
+  const { descent } = helpers("flight");
+  const f = {width:1000,height:500,pet:[81,79],start:[425,2],home:[937.25,210.5]};
+  const { back, jump, duration, sample } = descent(f);
+  for (const t of [jump-1,jump,jump+1]) {
+    assert.equal(sample(t).opacity,0);
+    assert.ok(sample(t).smoke < .01);
+  }
+  for (const time of [back+130,jump+150]) assert.ok(sample(time).smoke>.9);
+  for (let t=back;t<duration;t+=7) {
+    const frame = sample(t);
+    assert.deepEqual([frame.x,frame.y],t<jump ? [425,500] : f.home);
+    assert.ok(frame.opacity>=0 && frame.opacity<=1 && frame.smoke>=0 && frame.smoke<=1);
+  }
+  const end = sample(duration+1);
+  assert.deepEqual([end.x,end.y,end.opacity,end.smoke,end.scale],[...f.home,1,0,1]);
+});

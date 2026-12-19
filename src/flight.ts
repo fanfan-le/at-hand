@@ -30,30 +30,41 @@ export function descent(f: Flight) {
   const lift = pet[1] * 1.06;
   const drift = Math.min(54, left - inset, width - left - inset, height * 0.14);
   const glide = Math.max(1300, Math.min(2650, (height - lift) * 4.7));
-  const land = 520 + glide, back = land + 460, duration = back + 740;
+  const land = 520 + glide, back = land + 460;
+  const jump = back + 440, duration = jump + 550;
+  const normal = { smoke: 0, spread: 0, opacity: 1, scale: 1 };
   function sample(time: number) {
     const pi = Math.PI;
     if (time < 520) {
       const t = time / 520, spread = smooth(Math.min(1, t * 1.38));
       const wave = Math.sin(pi * t);
-      return { x: mix(start[0], left, spread), y: mix(start[1], lift, spread) - 5 * Math.sin(3*pi*t) * wave,
+      return { ...normal, x: mix(start[0], left, spread), y: mix(start[1], lift, spread) - 5 * Math.sin(3*pi*t) * wave,
         tilt: 5 * wave, squash: -0.06 * wave, open: spread * (1 + 0.075 * Math.sin(3*pi*t)) };
     }
     if (time < land) {
       const t = (time - 520) / glide;
       const swing = Math.sin(2*pi*t) * Math.sin(pi*t);
-      return { x: left + drift * swing, y: mix(lift, height, t - 0.075 * Math.sin(2*pi*t)),
+      return { ...normal, x: left + drift * swing, y: mix(lift, height, t - 0.075 * Math.sin(2*pi*t)),
         tilt: -11 * swing, squash: 0, open: 1 };
     }
     if (time < back) {
       const t = (time - land) / 460;
-      return { x: left, y: height - 8 * Math.sin(pi*t) ** 4, tilt: 0,
+      return { ...normal, x: left, y: height - 8 * Math.sin(pi*t) ** 4, tilt: 0,
         squash: 0.21 * Math.sin(t*3.5*pi) * Math.exp(-3*t) * (1-t), open: 1 - smooth(Math.min(1, t*1.52)) };
     }
-    if (time >= duration) return { x: home[0], y: home[1], tilt: 0, squash: 0, open: 0 };
-    const t = smooth((time - back) / 740), arc = Math.sin(pi*t);
-    return { x: mix(left, home[0], t), y: mix(height, home[1], t) - arc * Math.min(55, home[1] * 0.4),
-      tilt: 8 * arc * Math.sign(home[0] - left), squash: 0, open: 0 };
+    if (time >= duration) return { ...normal, x: home[0], y: home[1], tilt: 0, squash: 0, open: 0 };
+    // Jump only during the invisible interval. Both puffs fit inside a pet-sized window.
+    const arriving = time >= jump;
+    const t = arriving ? (time - jump) / (duration - jump) : (time - back) / (jump - back);
+    const ease = (from: number, to: number) => smooth(Math.max(0, Math.min(1, (t - from) / (to - from))));
+    const opacity = arriving ? ease(0.12, 0.44) : 1 - ease(0.08, 0.39);
+    const pop = arriving ? 0.12 * Math.sin(Math.PI * ease(0.3, 0.87)) : 0;
+    return {
+      x: arriving ? home[0] : left, y: arriving ? home[1] : height,
+      tilt: (arriving ? -12 : 14) * (1 - opacity), open: 0, squash: 0,
+      opacity, scale: 0.26 + 0.74 * opacity + pop,
+      smoke: ease(0, 0.25) * (1 - ease(0.34, 0.93)), spread: 1 - (1 - t) ** 2,
+    };
   }
-  return { duration, sample };
+  return { duration, back, jump, sample };
 }

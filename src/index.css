@@ -32,7 +32,7 @@ body,
   overflow: hidden;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  border: 1px solid #cad3e1;
+  border: 1px solid var(--line);
   background: #fff;
   box-shadow: inset 0 1px 0 white;
 }
@@ -83,7 +83,7 @@ textarea:focus-visible {
 .secondary,
 .back,
 .preview {
-  color: #40516d;
+  color: var(--muted);
   padding: 6px 8px;
   border-radius: 10px;
   gap: 5px;
@@ -101,14 +101,14 @@ textarea:focus-visible {
   gap: 3px;
   font-size: 13px;
   color: var(--accent);
-  background: #eaf2ff;
+  background: var(--wash);
 }
 .tools .dock-close:hover {
-  background: #d6e7ff;
+  background: var(--wash);
 }
 .tools .capture,
 .tools .add {
-  color: #233e61;
+  color: var(--ink);
 }
 .tools .add {
   margin-right: 5px;
@@ -128,7 +128,7 @@ textarea:focus-visible {
 .back:hover,
 .secondary:hover {
   color: var(--accent);
-  background: #eef3fb;
+  background: var(--wash);
 }
 .launcher .glass-search {
   gap: 9px;
@@ -138,16 +138,16 @@ textarea:focus-visible {
   height: 38px;
   border: 1px solid #e0e6ef;
   border-radius: 10px;
-  color: #687995;
+  color: var(--muted);
   box-shadow: none;
-  background: #f6f8fb;
+  background: var(--quiet);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 .launcher .glass-search:focus-within {
   background: white;
   color: var(--accent);
-  border-color: #8ab6fa;
+  border-color: var(--edge);
   box-shadow: 0 0 0 3px #2176f510;
 }
 .launcher .glass-search input {
@@ -155,10 +155,10 @@ textarea:focus-visible {
   line-height: 1.4;
   font-weight: 500;
   letter-spacing: 0;
-  caret-color: #1774ea;
+  caret-color: var(--accent);
 }
 .launcher .glass-search input::placeholder {
-  color: #6b778d;
+  color: var(--muted);
   font-size: 15px;
   font-weight: 400;
 }
@@ -171,7 +171,7 @@ textarea:focus-visible {
   font-weight: 500;
   font-size: 11px;
   line-height: 1.45;
-  color: #53647b;
+  color: var(--muted);
   padding: 1px 4px;
   border: 1px solid #b7c5d457;
   border-radius: 5px;
@@ -186,7 +186,7 @@ textarea:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 .launcher nav button {
-  color: #536077;
+  color: var(--muted);
   padding: 5px 11px;
   font-size: 13px;
   font-weight: 500;
@@ -196,16 +196,15 @@ textarea:focus-visible {
 }
 .launcher nav button:hover {
   color: var(--accent);
-  background: #f3f6fa;
+  background: var(--quiet);
 }
 .launcher nav [aria-pressed="true"] {
-  color: #1257ba;
+  color: var(--accent);
   font-weight: 600;
-  background: #eaf2ff;
+  background: var(--wash);
 }
 .launcher nav .vdi-entry {
   margin-left: 5px;
-  color: var(--accent);
 }
 .launcher nav .vdi-entry svg {
   flex-shrink: 0;
@@ -216,7 +215,7 @@ textarea:focus-visible {
   width: 87px;
   padding-inline: 6px;
   font-size: 12px;
-  color: #475b74;
+  color: var(--muted);
   font-weight: 500;
   background: transparent;
   border-radius: 8px;
@@ -263,12 +262,12 @@ textarea:focus-visible {
   border-radius: 10px;
 }
 .result:hover {
-  background: #eef4fc;
+  background: var(--wash);
 }
 .result[aria-selected="true"] {
-  background: #eaf2ff;
-  color: #143463;
-  box-shadow: inset 0 0 0 1px #dceaff;
+  background: var(--wash);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .result strong {
   font-size: 14px;
@@ -277,7 +276,7 @@ textarea:focus-visible {
   letter-spacing: 0.05px;
 }
 .result .subtitle {
-  color: #5a6c82;
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   margin-top: 3px;
@@ -299,9 +298,7 @@ textarea:focus-visible {
   --tint: #eee9ff;
 }
 .result[aria-selected="true"] .type-icon {
-  color: white;
-  background: #286bec;
-  box-shadow: 0 2px 4px #245cc426;
+  box-shadow: 0 1px 2px #49280a14;
 }
 .type-icon.sheet {
   --tone: #0d7551;
@@ -330,7 +327,7 @@ textarea:focus-visible {
   --tint: #ccf2ef;
 }
 .kind-label {
-  color: #586780;
+  color: var(--muted);
   font-size: 12px;
   max-width: 72px;
   overflow: hidden;
@@ -362,7 +359,7 @@ textarea:focus-visible {
   white-space: nowrap;
   padding: 0;
   font-size: 11px;
-  color: #61728a;
+  color: var(--muted);
   background: none;
   border: none;
 }
@@ -379,7 +376,7 @@ textarea:focus-visible {
 }
 .detail {
   padding: 20px;
-  background: #f7f9fc;
+  background: var(--quiet);
   overflow-wrap: anywhere;
   border-left: 1px solid var(--line);
 }
@@ -394,7 +391,7 @@ textarea:focus-visible {
   color: var(--muted);
 }
 .clip-preview button:is(:hover, [aria-pressed="true"]) {
-  background: #eaf2ff;
+  background: var(--wash);
   color: var(--accent);
 }
 .clip-preview .clip-delete:is(:hover, :focus) {
@@ -466,7 +463,7 @@ textarea:focus-visible {
   padding: 7px 12px;
   border-radius: 11px;
   border: 1px solid var(--line);
-  background: #eaf2ff;
+  background: var(--wash);
   color: var(--accent);
   font-size: 12.5px;
   font-weight: 550;
@@ -480,7 +477,7 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 .detail-action:hover {
-  background: #dcebff;
+  background: var(--wash);
   border-color: var(--accent);
 }
 .detail-action-primary {
@@ -507,7 +504,7 @@ textarea:focus-visible {
   font-size: 12px;
 }
 .detail-icon-btn:hover {
-  background: #eaf2ff;
+  background: var(--wash);
   color: var(--accent);
 }
 .detail-icon-btn.detail-icon-danger:hover {
@@ -542,13 +539,13 @@ textarea:focus-visible {
   margin-top: 3px;
   padding: 5px 10px;
   border-radius: 8px;
-  background: #e9f2ff;
+  background: var(--wash);
   color: var(--accent);
   font-size: 12px;
 }
 .launcher footer {
   border-top: 1px solid var(--line);
-  background: #f8fafd;
+  background: var(--quiet);
   padding: 0 11px;
   height: 46px;
   gap: 10px;
@@ -580,7 +577,7 @@ textarea:focus-visible {
   z-index: 80;
   border-radius: 17px;
   background: #ffffffed;
-  color: #143769;
+  color: var(--ink);
   padding: 9px 17px;
   font-size: 12px;
   box-shadow:
@@ -593,13 +590,13 @@ textarea:focus-visible {
 }
 .frame [role="dialog"] > div {
   border-radius: 22px;
-  background: #f8fafd;
+  background: var(--quiet);
   box-shadow:
     0 18px 48px #14264e40,
     inset 0 1px 2px white;
 }
 .frame [role="dialog"] :is(input, textarea)::placeholder {
-  color: #5c6b82;
+  color: var(--muted);
 }
 .frame [role="dialog"] input:focus-visible,
 .frame [role="dialog"] select:focus-visible {
@@ -642,7 +639,7 @@ textarea:focus-visible {
 .quick-modal form > div:last-child {
   position: sticky;
   bottom: -16px;
-  background: #f1f6ff;
+  background: var(--wash);
   padding-bottom: 12px;
   margin-bottom: -14px;
 }
@@ -833,10 +830,7 @@ textarea:focus-visible {
 }
 
 .browser-stage {
-  background:
-    radial-gradient(ellipse 90% 100% at 4% -15%, #fcfdff99 0 73%, #ffffffa8 73.2%, transparent 73.6%),
-    radial-gradient(ellipse 75% 97% at 95% 118%, #99c9f1ba 0 77%, #ffffff66 77.3%, transparent 77.8%),
-    linear-gradient(139deg, #d2e6f6, #cadbf6 42%, #b0d2fc 65%, #f0f6ff);
+  background: linear-gradient(135deg, #faebe3, #f6f0e9 48%, #dcebe6);
   overflow: hidden;
 }
 /* Simulate work-area docking when opening the desktop client in Vite. */
@@ -849,7 +843,7 @@ textarea:focus-visible {
   top: clamp(0px, calc(var(--dock-y, 50%) - var(--panel-height) / 2), calc(100vh - var(--panel-height)));
   width: var(--panel-width);
   height: var(--panel-height);
-  box-shadow: 0 18px 54px #183a7733;
+  box-shadow: 0 18px 54px #533c2f26;
 }
 .browser-stage .frame[data-wide="true"] {
   --panel-height: min(100vh, 540px);
@@ -872,7 +866,7 @@ textarea:focus-visible {
   z-index: 6;
   padding: 3px 0;
   border-radius: 12px;
-  background: #0758c9;
+  background: var(--accept);
   color: white;
   font: 650 11px/1.2 system-ui, sans-serif;
   text-align: center;
@@ -881,6 +875,7 @@ textarea:focus-visible {
 .island[data-drag=true] ~ .pocket-orbit .orbit-count { visibility: hidden; }
 .island-dock > button.island { --iw: inherit; --ih: inherit; }
 .browser-stage .island-dock {
+  background: transparent;
   position: fixed;
   left: clamp(0px, calc(var(--dock-x, 100%) - var(--iw) / 2), calc(100vw - var(--iw)));
   top: clamp(0px, calc(var(--dock-y, 50%) - var(--ih) / 2), calc(100vh - var(--ih)));
@@ -890,7 +885,7 @@ textarea:focus-visible {
 .dock-options button { color: var(--accent); }
 .dock-options [role="group"] button {
   display: flex; align-items: center; justify-content: center; flex: 1; gap: 7px;
-  font-size: 13px; height: 34px; background: #f5f7fb; color: var(--muted); border-radius: 9px;
+  font-size: 13px; height: 34px; background: var(--quiet); color: var(--muted); border-radius: 9px;
 }
 .dock-options [aria-label="悬浮位置"] button:last-child { flex: 1.5; white-space: nowrap; }
 .dock-options p { color: var(--muted); }
@@ -907,9 +902,9 @@ textarea:focus-visible {
   padding: 7px 8px;
   border-radius: 8px;
   color: var(--ink);
-  background: #f4f7fb;
+  background: var(--quiet);
 }
-.shot-keys .key-list button:is(:hover,[aria-pressed="true"]) { background: #e2eeff; }
+.shot-keys .key-list button:is(:hover,[aria-pressed="true"]) { background: var(--wash); }
 .shot-keys kbd { font-family: inherit; font-size: 12px; color: var(--accent); }
 .shot-keys [role="alert"] { color: #b32244; }
 .vdi-shortcut {
@@ -952,7 +947,7 @@ textarea:focus-visible {
 .vdi-history span { overflow-wrap: anywhere; }
 
 .launcher nav .vdi-entry[data-boost="true"] {
-  background: #e2eeff;
+  background: var(--wash);
   color: var(--accent);
 }
 /* Separate the current app hint from the tab indicator and the first result. */
@@ -1023,8 +1018,8 @@ textarea:focus-visible {
   margin-top: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: #f3f7ff;
-  border: 1px solid #d6e4fa;
+  background: var(--quiet);
+  border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1035,7 +1030,7 @@ textarea:focus-visible {
   justify-content: space-between;
   gap: 4px 10px;
   font-size: 12px;
-  color: #1c3a67;
+  color: var(--ink);
 }
 .companion-care-controls {
   display: flex;
@@ -1049,13 +1044,13 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #364b6e;
+  color: var(--muted);
 }
 .companion-care-controls input,
 .companion-care-controls select {
   padding: 3px 7px;
   border-radius: 7px;
-  border: 1px solid #c5d6f0;
+  border: 1px solid var(--edge);
   background: white;
   font-size: 12px;
 }
@@ -1066,7 +1061,7 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #364b6e;
+  color: var(--muted);
 }
 .island-dock > .chute {
   display: none;
@@ -1081,5 +1076,21 @@ textarea:focus-visible {
 .island-dock[data-flying] > .chute { display: block; }
 .island-dock .island-face {
   transform-origin: 50% 78%;
-  transform: rotate(var(--swing, var(--lean, 0deg))) scale(calc(1 + var(--squash, 0)),calc(1 - var(--squash, 0)));
+  opacity: var(--pet-opacity, 1);
+  transform: scale(var(--pop, 1)) rotate(var(--swing, var(--lean, 0deg))) scale(calc(1 + var(--squash, 0)),calc(1 - var(--squash, 0)));
 }
+.magic-puff {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: var(--smoke, 0);
+  filter: drop-shadow(0 1px 2px #412e2144);
+}
+.puff-cloud, .puff-stars { transform-origin: 50px 50px; }
+.puff-cloud {
+  transform: translateY(calc(14px - 23px * var(--spread, 0))) scale(calc(.38 + .72 * var(--spread, 0)));
+}
+.puff-stars { transform: scale(calc(.46 + .64 * var(--spread, 0))) rotate(calc(14deg * var(--spread, 0))); }

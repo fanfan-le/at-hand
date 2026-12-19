@@ -1,8 +1,5 @@
-/* Stable coral actions, quieter surfaces tinted by the chosen companion. */
+/* Keep surfaces neutral; selection and primary actions share one companion. */
 .frame .launcher {
-  --ink: #2f2a28;
-  --muted: #766d68;
-  --line: #4e2c1817;
   background: #fffefd;
   color: var(--ink);
   border-color: #52311f20;
@@ -53,14 +50,14 @@
 .launcher .tools .quit-app:is(:hover,:focus-visible) { color: #a6241c; background: #ffe7e0; }
 .frame .launcher nav { height: 44px; padding-bottom: 8px; }
 .launcher nav .scope-icon { display: inline-flex; }
-.frame .launcher nav button[aria-pressed=true] { color: #b73429; background: #ffe8e2; font-weight: 650; }
-.frame .launcher nav .pocket-entry b { color: #0c615f; background: #c6f4ee; }
+.frame .launcher nav button[aria-pressed=true] { color: var(--accent); background: var(--wash); font-weight: 650; }
+.frame .launcher nav .pocket-entry b { color: var(--accept); background: var(--accept-soft); }
 .frame .launcher nav button[aria-pressed]:hover { background: var(--wash); color: var(--accent); }
 .frame .result:hover { background: var(--paper); }
 .frame .result[aria-selected=true] { background: var(--wash); color: var(--ink); box-shadow: none; }
 .frame .result[aria-selected=true] .type-icon { color: var(--tone); background: var(--tint); }
 .frame .result .subtitle { color: var(--muted); }
-.frame .detail { background: #fcfbfa; border-color: var(--line); }
+.frame .detail { background: var(--canvas); border-color: var(--line); }
 @container frame (width < 700px) {
   .launcher nav :is(.scope-icon,.vdi-suffix) { display: none; }
   .frame .launcher nav { height: 37px; padding-bottom: 6px; }
@@ -108,7 +105,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 26%, white);
 }
 .frame .detail-action {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--wash) 72%, white), var(--wash));
+  background: var(--wash);
   border-color: color-mix(in srgb, var(--accent) 30%, white);
   color: var(--accent);
   box-shadow:
@@ -130,29 +127,15 @@
   box-shadow: inset 0 1px 2px #00000024;
 }
 .frame .detail-action-primary {
-  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent) 72%);
-  border-color: var(--accent);
+  background: var(--action);
+  border-color: var(--action);
+  box-shadow: none;
   color: white;
-  box-shadow:
-    inset 0 1px 1px #ffffff66,
-    0 3px 9px color-mix(in srgb, var(--accent) 24%, transparent);
 }
-.frame .detail-action-primary:hover {
-  background: linear-gradient(
-    165deg,
-    color-mix(in srgb, var(--accent) 96%, white),
-    color-mix(in srgb, var(--accent) 86%, black) 78%
-  );
-  border-color: color-mix(in srgb, var(--accent) 86%, black);
+.frame .detail-action-primary:is(:hover,:active) {
   color: white;
-  box-shadow:
-    inset 0 1px 1px #ffffff66,
-    0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent);
-}
-.frame .detail-action-primary:active {
-  background: color-mix(in srgb, var(--accent) 82%, black);
-  border-color: color-mix(in srgb, var(--accent) 82%, black);
-  color: white;
+  background: var(--action-hover);
+  border-color: var(--action-hover);
 }
 @media (prefers-reduced-motion: no-preference) {
   .frame .detail-action:hover { transform: translateY(-0.5px); }
@@ -174,12 +157,11 @@
   color: #b32244;
 }
 .launcher footer {
-  background: linear-gradient(to right, #fbfcfe, var(--paper));
+  background: var(--canvas);
   border-color: var(--line);
 }
-.frame .primary-glass { background: #df4036; box-shadow: none; border-radius: 10px; }
-.frame :is([role=dialog], .detail) :is(.text-blue-700,.text-blue-800) { color: var(--accent); }
-.frame [role=dialog] :is(.bg-blue-50,.bg-blue-100) { background: var(--wash); border-color: var(--line); }
+.frame .primary-glass { background: var(--action); box-shadow: none; border-radius: 10px; }
+
 
 /* The preview and swatches share the draft. Saving remains the only way to change the desktop. */
 .companion-picker .companion-stage {
@@ -193,10 +175,10 @@
   gap: 18px;
   color: var(--ink);
   border-radius: 14px;
-  background: linear-gradient(120deg,var(--wash),var(--paper));
+  background: var(--wash);
 }
 .companion-stage .companion-podium { width: 98px; flex: none; }
-.companion-stage .greeter { width: 76px; height: 76px; margin: auto; scale: var(--preview-scale, 1); }
+.companion-stage .companion-motion { width: 76px; height: 76px; margin: auto; scale: var(--preview-scale, 1); }
 .companion-picker .pet-size-control {
   gap: 12px;
   margin: 12px 0;
@@ -239,8 +221,8 @@
   color: var(--ink);
   font-size: 13px;
   white-space: nowrap;
-  background: linear-gradient(150deg, #f8fafd 25%, var(--paper));
-  border: 1px solid #e6ebf3;
+  background: var(--paper);
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 .companion-picker [role=group] .greeter { width: 50px; height: 50px; }
@@ -258,10 +240,22 @@
   .frame .companion-picker { padding: 9px; }
   .companion-picker .companion-stage { height: 86px; gap: 10px; padding-inline: 10px; }
   .companion-stage .companion-podium { width: 72px; }
-  .companion-stage .greeter { width: 60px; height: 60px; }
+  .companion-stage .companion-motion { width: 60px; height: 60px; }
   .companion-stage h3 { margin: 1px 0; font-size: 17px; }
   .companion-picker [role=group] .greeter { width: 40px; height: 40px; }
   .companion-picker .companion-group[role=group] button { height: 68px; }
+}
+/* Keep the first row and its labels clear of the fixed settings footer. */
+@container frame (420px <= width < 590px) {
+  .frame .settings-content { padding-top: 6px; }
+  .frame .companion-picker { padding-top: 5px; }
+  .companion-picker .companion-stage { height: 78px; margin-bottom: 6px; }
+  .companion-picker .pet-size-control { margin: 6px 0; }
+  .companion-picker .companion-group-label { margin: 6px 0 3px; }
+  .companion-picker .companion-group[role=group][data-count="3"] button {
+    height: 48px;
+    flex-direction: row;
+  }
 }
 /* Give the release its own surface between the toolbar and search scopes. */
 .update-banner {

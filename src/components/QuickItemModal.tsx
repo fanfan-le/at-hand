@@ -118,7 +118,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
                 disabled={saving}
                 value={kind}
                 onChange={(e) => { setError(""); setKind(e.target.value as QuickKind); }}
-                className="w-full rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 text-slate-950 focus:outline-none focus:border-accent"
               >
                 {KIND_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -132,7 +132,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
           {website && (
             <div className="site-field">
               <label htmlFor="quick-address" className="block text-slate-600 mb-1">网址</label>
-              <div className="flex items-center gap-2 rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 focus-within:border-blue-500">
+              <div className="flex items-center gap-2 rounded-lg bg-white/85 border border-slate-300 px-2.5 py-2 focus-within:border-accent">
                 <Globe size={19} className="text-slate-500 shrink-0" />
                 <input id="quick-address" required autoFocus inputMode="url" autoComplete="off"
                   disabled={saving} value={value} placeholder={currentKindMeta.placeholder}
@@ -153,7 +153,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={website ? (host ? `留空则使用 ${host}` : "例如 研发控制台、项目文档") : "例如 会议地址、开票信息、报价回复"}
-              className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
+              className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-accent"
             />
           </div>
 
@@ -170,7 +170,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={currentKindMeta.placeholder}
-                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 font-mono text-slate-950 focus:outline-none focus:border-blue-500 resize-none"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 font-mono text-slate-950 focus:outline-none focus:border-accent resize-none"
               />
             </div>
           )}
@@ -184,7 +184,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="例如 开发, 测试, AI"
-                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-accent"
               />
               <div className="tag-suggestions" aria-label="常用标签">
                 {["开发", "测试", "生产", "AI", "工作", "常用"].map(tag =>
@@ -199,7 +199,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="补充用途说明（可选）"
-                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-blue-500"
+                className="w-full rounded-lg bg-white/85 border border-slate-300 px-3 py-2 text-slate-950 focus:outline-none focus:border-accent"
               />
             </div>
           </div>

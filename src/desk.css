@@ -296,17 +296,15 @@
 
 /* The pocket remains discoverable even before the first successful drop. */
 .launcher nav .pocket-entry {
-  color: var(--accent);
-  background: var(--wash);
   flex-shrink: 0;
 }
 /* The source row holds pointer capture, so the two destinations cannot use :hover. */
 .launcher:has(.vdi-ghost) [data-pocket-drop] {
-  outline: 2px dashed var(--accent);
+  outline: 2px dashed var(--accept);
   outline-offset: 1px;
   border-radius: 9px;
 }
-.launcher:has(.vdi-ghost) .brand { outline-color: var(--glow); }
+.launcher:has(.vdi-ghost) .brand { outline-color: var(--accept); }
 .launcher:has(.vdi-ghost[data-pocket="true"]) [data-pocket-drop] { outline-style: solid; }
 .pocket-entry b {
   min-width: 17px;
@@ -375,7 +373,9 @@
   position: absolute;
   inset: 10px;
   pointer-events: none;
-  border-color: var(--accent);
+  color: var(--accept);
+  background: var(--accept-soft);
+  border-color: var(--accept);
   font-size: 16px;
   font-weight: 600;
 }

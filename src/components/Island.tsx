@@ -14,7 +14,7 @@ import { api, isTauriEnv } from "../api";
 
 import { reduceMotion, useFlight } from "./useFlight";
 import { releaseAt, type Flight } from "../flight";
-import { CompanionFace } from "./CompanionFace";
+import { CompanionFace } from "../../assets/CompanionFace";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
 import { readOpenMode, type OpenMode } from "../companionCare";
 
@@ -61,6 +61,7 @@ export function Island({
   const [mood, setMood] = useState<MoodNotice>();
   const [hint, setHint] = useState<UpdateHint>();
   const [tray, setTray] = useState<"pocket" | "update" | null>(null);
+  const [hidden, setHidden] = useState(false);
   const [greeting, setGreeting] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -163,7 +164,7 @@ export function Island({
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const feedback = listen<string>("pocket-feedback", ({ payload }) => setMood({ mood: "catch", text: payload }));
-    const close = listen("pocket-close", () => { flight.stop(); resetOrbit((n) => n + 1); });
+    const close = listen("pocket-close", () => { setHidden(true); flight.stop(); resetOrbit((n) => n + 1); });
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
       setOpenMode(payload);
@@ -181,6 +182,7 @@ export function Island({
     void updates.then(sync);
     const greet = listen("greet", () => {
       flight.stop(false);
+      setHidden(false);
       setGreeting((n) => n + 1);
       void sync();
     });
@@ -244,6 +246,22 @@ export function Island({
        <path d="M23 55C28 18 59 5 77 5C54 12 46 29 38 60Q31 56 23 55M131 55C126 18 95 5 77 5C100 12 108 29 116 60Q123 56 131 55" fill="#fff2d3"/>
        <g fill="#572029"><circle cx="67" cy="34" r="2.4"/><circle cx="87" cy="34" r="2.4"/></g><path d="M73 38q4 5 8 0" stroke="#582829" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
        </svg>
+      {flight.flying && (
+        <svg className="magic-puff" viewBox="0 0 100 100" aria-hidden="true">
+          <g className="puff-cloud" fill="white" stroke="var(--edge)" strokeWidth="1.2">
+            <path d="M26 73C6 73 5 45 20 42C15 32 28 18 40 24C47 9 73 17 71 32C87 28 97 49 85 59C94 73 74 86 63 77C52 91 32 86 26 73Z"/>
+            <path d="M17 59Q24 73 39 66Q46 80 60 70Q73 77 83 64Q82 81 63 77C52 91 32 86 26 73Q16 72 17 59Z"
+              fill="var(--wash)" stroke="none"/>
+          </g>
+          <g className="puff-stars" fill="#ffc34e" stroke="#ac620b" strokeWidth=".8">
+            <path d="M24 9Q25 19 34 20Q25 22 24 32Q22 22 13 20Q22 19 24 9M79 56Q80 64 87 65Q80 67 79 75Q77 67 70 65Q77 64 79 56"/>
+            <g fill="white" stroke="var(--accent)">
+              <circle cx="75" cy="20" r="5"/><circle cx="85" cy="31" r="2.5"/>
+              <circle cx="16" cy="66" r="3"/><circle cx="25" cy="77" r="4"/>
+            </g>
+          </g>
+        </svg>
+      )}
       <button
         className="island"
         onContextMenu={(e) => {
@@ -321,7 +339,7 @@ export function Island({
           <span className="island-queue" aria-hidden="true">{remaining}</span>
         )}
         <span className="island-face">
-          <CompanionFace key={greeting} shape={dock.shape} hovered={hovered} moving={moving || flight.flying}
+          <CompanionFace key={greeting} paused={hidden} shape={dock.shape} hovered={hovered} moving={moving || flight.flying}
             drag={drag} caught={caught} loaded={pocket > 0} happy={mood?.mood === "happy"} />
         </span>
         {timing && !drag ? (

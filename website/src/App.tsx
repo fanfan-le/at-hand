@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUpRight,
@@ -16,6 +16,9 @@ import {
   Monitor,
   Moon,
   Paperclip,
+  Search,
+  Clipboard,
+  Send,
   Scissors,
   ShieldCheck,
   Sparkles,
@@ -24,8 +27,8 @@ import {
 } from "lucide-react";
 import pocketLogo from "../../assets/icon.svg";
 import { Demo } from "./Demo";
-import { Ambient } from "./Ambient";
-import { Greeter, dockShapes, companionGroups, shapeKeys } from "../../assets/Greeter";
+import { CompanionFace } from "../../assets/CompanionFace";
+import { Greeter, defaultShape, dockShapes, companionGroups, shapeKeys } from "../../assets/Greeter";
 
 type SiteTheme = "light" | "dark";
 const THEME_STORAGE_KEY = "at-hand-site-theme";
@@ -57,7 +60,7 @@ const telemetry = [
   ["~7.5 MB", "Rust 原生安装包"],
   ["0 B", "云端文件上传与遥测"],
   ["≤ 18 MiB", "30 秒纯内存回看上限"],
-  [shapeKeys.length + " 位", "石犀与个性伙伴"],
+  [shapeKeys.length + " 位", "桌边伙伴"],
 ] as const;
 
 const commitments = [
@@ -78,13 +81,6 @@ const commitments = [
   },
 ] as const;
 
-function trackSpotlight(e: PointerEvent<HTMLElement>) {
-  if (e.pointerType !== "mouse") return;
-  const rect = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-  e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
-}
-
 function Brand() {
   return (
     <a href="#top" className="brand">
@@ -102,7 +98,7 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
 
   return (
     <section id="downloads" className="wrap section-block reveal">
-      <div className="download-shell" onPointerMove={trackSpotlight}>
+      <div className="download-shell">
         <div className="download-intro">
           <span className="section-tag">FREE &amp; OPEN SOURCE · MACOS / WINDOWS</span>
           <h2>把「手边」放到你的桌边</h2>
@@ -130,7 +126,7 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
           {platforms.map(([key, name, arch, Icon]) => {
             const file = manifest?.ready && manifest.files?.[key];
             return (
-              <div key={key} className="platform-card" onPointerMove={trackSpotlight}>
+              <div key={key} className="platform-card">
                 <span className="platform-icon">
                   <Icon size={20} />
                 </span>
@@ -212,9 +208,8 @@ function focusDemo() {
 }
 
 export default function App() {
-  const mac = /Mac/.test(navigator.platform);
   const [theme, setTheme] = useState<SiteTheme>(readInitialTheme);
-  const [shape, choose] = useState<keyof typeof dockShapes>("cloud");
+  const [shape, choose] = useState<keyof typeof dockShapes>(defaultShape);
   const [manifest, setManifest] = useState<Manifest>();
   const [failed, setFailed] = useState(false);
   const [moodIdx, setMoodIdx] = useState(0);
@@ -299,20 +294,17 @@ export default function App() {
       className="site-shell"
       data-theme={theme}
       data-companion={shape}
-      style={{ "--buddy-glow": selectedBuddy.light } as CSSProperties}
     >
-      <Ambient />
-
       <header className="site-header">
         <div className="wrap header-inner">
           <Brand />
           <nav>
             <a href="#demo" onClick={focusDemo}>
-              交互体验
+              在线体验
             </a>
             <a href="#features">核心能力</a>
             <a href="#companions">{shapeKeys.length} 位伙伴</a>
-            <a href="#privacy">隐私架构</a>
+            <a href="#privacy">隐私</a>
             <button
               type="button"
               className="theme-toggle"
@@ -335,40 +327,27 @@ export default function App() {
 
       <main className="hero">
         <div className="wrap hero-inner">
-          <div className="hero-eyebrow">
-            <a href="#downloads" className="hero-pill">
-              <span className="pulse-dot" />
-              <span>
-                {manifest?.ready ? `${manifest.version} 已发布` : "手边桌面版"} · 拖到灵宠暂存文件 ·
-                悬停查看口袋 · 一键复制路径
-              </span>
-              <ArrowUpRight size={13} />
-            </a>
-            <span className="hero-kbd">
-              <kbd>{mac ? "⌥ Option" : "Alt"}</kbd> + <kbd>Space</kbd> 随叫随到
-            </span>
+          <div className="hero-intro">
+            <div>
+              <h1>常用的东西，<br/>都在手边。</h1>
+              <p className="hero-sub">
+                找回刚复制的文字，暂存跨窗口的文件。<br/>
+                按下快捷键，接着做刚才的事。
+              </p>
+              <div className="hero-actions">
+                <a href="#downloads" className="btn-glow"><Download size={17}/> 免费下载</a>
+                <a href="#demo" className="btn-glass" onClick={focusDemo}>试用一下 <ArrowUpRight size={16}/></a>
+              </div>
+            </div>
+            <div className="hero-artwork"><CompanionFace shape="pocket" hero/></div>
           </div>
-
-          <h1>
-            趴在桌边的
-            <br />
-            <em>离线全能工作搭子。</em>
-          </h1>
-
-          <p className="hero-sub">
-            把文件拖给灵宠静默叼住、一键复制路径或拼图；按当前软件自动切换速查；
-            <br className="desktop-br" />
-            截图顺手吸色、两张钉图卷帘/像素 Diff、30 秒纯内存报错回看——Rust 原生驱动，文件与截图在本机处理。
-          </p>
-
-          <div className="hero-actions">
-            <a href="#downloads" className="btn-glow">
-              <Download size={17} /> 免费下载桌面版
-            </a>
-            <a href="#demo" className="btn-glass" onClick={focusDemo}>
-              直接在线试玩 <ArrowDown size={15} />
-            </a>
-          </div>
+          <ul className="hero-features">
+            <li><Search/>本地搜索</li>
+            <li><Clipboard/>剪贴板历史</li>
+            <li><Scissors/>截图识字</li>
+            <li><Briefcase/>随手暂存</li>
+            <li><Send/>VDI 投递</li>
+          </ul>
 
           <div className="hero-buddy-bar" aria-label="切换演示伙伴">
             <span>切换伙伴与主题</span>
@@ -407,7 +386,7 @@ export default function App() {
 
         <div className="bento-grid">
           {/* Card 1: Featured Capture Pipeline */}
-          <article className="bento-card span-2" onPointerMove={trackSpotlight}>
+          <article className="bento-card span-2">
             <div className="bento-copy">
               <div className="bento-label">
                 <Scissors size={16} /> 截屏全链路 · 吸色 / Diff / 30 秒时光机
@@ -439,7 +418,7 @@ export default function App() {
           </article>
 
           {/* Card 2: Companion Pocket */}
-          <article className="bento-card" onPointerMove={trackSpotlight}>
+          <article className="bento-card">
             <div className="bento-label">
               <Briefcase size={16} /> 灵宠随手口袋 · 叼住即挂起
             </div>
@@ -457,7 +436,7 @@ export default function App() {
           </article>
 
           {/* Card 3: Context Awareness */}
-          <article className="bento-card" onPointerMove={trackSpotlight}>
+          <article className="bento-card">
             <div className="bento-label">
               <Sparkles size={16} /> 上下文自动变身 · 纯本地识别
             </div>
@@ -476,7 +455,7 @@ export default function App() {
           </article>
 
           {/* Card 4: Companion Care & Micro-Emotions */}
-          <article className="bento-card span-2 care-bento" onPointerMove={trackSpotlight}>
+          <article className="bento-card span-2 care-bento">
             <div className="bento-copy">
               <div className="bento-label">
                 <Heart size={16} /> 陪伴感与微情绪 · 柔和护眼
@@ -499,20 +478,18 @@ export default function App() {
       </section>
 
       <section id="companions" className="wrap section-block reveal">
-        <div className="companion-console" onPointerMove={trackSpotlight}>
+        <div className="companion-console">
           <div className="console-left">
-            <span className="section-tag">{shapeKeys.length} COMPANIONS · GLOBAL THEME ENGINE</span>
-            <h2>选一位伙伴，整套界面随之变色</h2>
+            <span className="section-tag">{shapeKeys.length} 位桌边伙伴</span>
+            <h2>选一位桌边伙伴</h2>
             <p>
-              拖来一份文件，看邮差猫叼起信封、飞兔一跃接住，或让月水母用触手轻轻卷住它。
+              默认是珊瑚红的小口袋。试试葡萄紫的啵啵口袋或向日葵黄的飞信口袋，面板会一起换色。
             </p>
 
             <div className="holo-stage">
               <div className="holo-pedestal">
-                <span className="radar r1" />
-                <span className="radar r2" />
                 <div className="holo-avatar companion-stage">
-                  <Greeter key={shape} shape={shape} />
+                  <CompanionFace key={shape} shape={shape} />
                 </div>
               </div>
               <div className="holo-meta">
@@ -555,7 +532,7 @@ export default function App() {
         </div>
         <div className="commit-grid">
           {commitments.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="commit-card" onPointerMove={trackSpotlight}>
+            <div key={title} className="commit-card">
               <span className="commit-icon">
                 <Icon size={19} />
               </span>

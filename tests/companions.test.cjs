@@ -6,13 +6,14 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const ts = require("typescript");
 
 // Render the component with the real JSX runtime. No desktop process or image decoder is needed.
-function artwork() {
-  const source = readFileSync(path.join(__dirname, "../assets/Greeter.tsx"), "utf8");
+function artwork(file = "Greeter") {
+  const source = readFileSync(path.join(__dirname, "../assets/" + file + ".tsx"), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const library = {};
   new Function("exports", "require", outputText)(library, (id) => {
+    if (id === "./PocketStyles") return artwork("PocketStyles");
     if (id.endsWith(".webp")) return { default: id };
     if (id.endsWith(".css")) return {};
     return require(id);
@@ -20,14 +21,44 @@ function artwork() {
   return library;
 }
 
-const { dockShapes, Greeter, companionPose, companionGroups, shapeKeys, savedShape } = artwork();
-const expected = ["cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera"];
+const { defaultShape, dockShapes, Greeter, companionPose, companionGroups, shapeKeys, savedShape } = artwork();
+const sprites = ["cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera"];
 
-test("settings and site expose only eight companions and 24 distinct poses", () => {
+const expected = ["pocket", "bobo", "post", ...sprites];
+
+test("pocket styles keep independent SVG references in picker and preview", () => {
+  const { createElement } = require("react");
+  for (const shape of ["bobo", "post"]) {
+    assert.equal(savedShape(shape), shape);
+    const html = renderToStaticMarkup(createElement("div", null,
+      ...["portrait", "action", "carrying"].map(pose => createElement(Greeter, { shape, pose, key: pose }))));
+    const ids = Array.from(html.matchAll(/ id="([^"]+)"/g), match => match[1]);
+    assert.ok(ids.length >= 3);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const [, ref] of html.matchAll(/(?:url\(#|href="#)([^")]+)/g)) assert.ok(ids.includes(ref));
+    assert.equal(html.match(/pocket-papers/g).length, 3);
+    assert.match(html, shape === "post" ? /pocket-left/ : /pocket-knob/);
+  }
+});
+
+test("the original pocket is first and uses vector artwork at all three poses", () => {
+  assert.equal(defaultShape, "pocket");
+  assert.equal(savedShape("pocket"), defaultShape);
+  assert.equal(dockShapes.pocket.name, "小口袋");
+  const poses = ["portrait", "action", "carrying"].map(pose => {
+    const html = renderToStaticMarkup(Greeter({ shape: defaultShape, pose }));
+    assert.match(html, /<svg/);
+    assert.match(html, /pocket-pull/);
+    return html.slice(html.indexOf("<svg"));
+  });
+  assert.equal(new Set(poses).size, 3);
+});
+
+test("settings and site retain the eight illustrated companions and their 24 poses", () => {
   assert.deepEqual(shapeKeys, expected);
   assert.deepEqual(companionGroups.flatMap(group => group.keys), expected);
   const cells = new Set();
-  for (const [index, shape] of expected.entries()) {
+  for (const [index, shape] of sprites.entries()) {
     assert.equal(savedShape(shape), shape);
     const stone = index < 3;
     const file = stone ? "rhinos.webp" : "friends.webp";
@@ -78,5 +109,26 @@ test("retired choices migrate without making them selectable", () => {
   }
   for (const invalid of [null, "__proto__", "constructor", "courier", ["cloud"]]) {
     assert.equal(savedShape(invalid), undefined);
+  }
+});
+
+test("each companion has a readable foreground on white and its selected surface", () => {
+  const css = readFileSync(path.join(__dirname, "../assets/companion.css"), "utf8");
+  const channels = hex => hex.match(/../g).map(pair => parseInt(pair, 16) / 255);
+  const luminance = rgb => rgb.reduce((sum, c, i) => {
+    const linear = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][i];
+  }, 0);
+  const white = [1, 1, 1];
+  const contrast = (light, dark) => (luminance(light) + 0.05) / (luminance(dark) + 0.05);
+  for (const key of expected) {
+    const block = css.split('[data-companion="' + key + '"] {')[1]?.split("}")[0];
+    assert.ok(block, key);
+    const color = name => block.match(new RegExp("--" + name + ": #([a-f0-9]{6})"))?.[1];
+    const accent = channels(color("accent"));
+    const wash = channels(color("tint-base")).map(c => c * 0.66 + 0.34);
+    const fill = color("action") ? channels(color("action")) : accent;
+    assert.ok(contrast(white, fill) >= 4.5, key + " action");
+    assert.ok(contrast(wash, accent) >= 4.5, key + " selection");
   }
 });

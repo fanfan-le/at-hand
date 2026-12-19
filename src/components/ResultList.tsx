@@ -167,7 +167,7 @@ export function ResultList({
                 {pinned && (
                   <Bookmark
                     size={12}
-                    className="shrink-0 text-blue-600"
+                    className="shrink-0 text-accent"
                     fill="currentColor"
                     aria-label="已置顶"
                   />

@@ -8,6 +8,9 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
     #[default]
+    Pocket,
+    Bobo,
+    Post,
     #[serde(alias = "peek", alias = "nap")]
     Cloud,
     #[serde(alias = "dash")]
@@ -27,7 +30,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    // All eight companions share the same logical hit target, regardless of pose.
+    // All companions share the same logical hit target, regardless of pose.
     fn size(self, scale: f64) -> PhysicalSize<u32> {
         PhysicalSize::new((74. * scale).round() as u32, (72. * scale).round() as u32)
     }
@@ -635,7 +638,8 @@ mod tests {
     #[test]
     fn every_companion_round_trips() {
         for name in [
-            "cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera",
+            "pocket", "bobo", "post", "cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna",
+            "camera",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);
@@ -646,7 +650,7 @@ mod tests {
     fn upgrade_preserves_size_without_restoring_the_top_capsule() {
         let old = r#"{"width":864,"height":540,"x":0.5,"y":0}"#;
         let layout: Layout = serde_json::from_str(old).unwrap();
-        assert!(matches!(layout.shape, Shape::Cloud));
+        assert!(matches!(layout.shape, Shape::Pocket));
         let saved: Layout = serde_json::from_str(r#"{"shape":"ball"}"#).unwrap();
         assert!(matches!(saved.shape, Shape::Maple));
         assert_eq!(

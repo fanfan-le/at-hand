@@ -14,6 +14,7 @@ import { version } from "../../package.json";
 import { api, isTauriEnv, withPicker } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
+import { CompanionFace } from "../../assets/CompanionFace";
 import { Greeter, companionGroups, shapeKeys } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { summon } from "../launcher";
@@ -212,7 +213,7 @@ export const SettingsModal: React.FC<Props> = ({
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60 shrink-0">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-950">手边偏好设置</h2>
-            <span className="settings-info text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+            <span className="settings-info text-[11px] px-2 py-0.5 rounded-full bg-wash text-accent border border-edge">
               100% 本地离线存储
             </span>
           </div>
@@ -224,11 +225,11 @@ export const SettingsModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-4 overflow-y-auto text-xs flex-1">
+        <div className="settings-content p-4 space-y-4 overflow-y-auto text-xs flex-1">
           <section className="dock-options companion-picker">
             <div className="companion-stage">
               <div className="companion-podium" style={{ "--preview-scale": floating.pet_percent / 110 } as React.CSSProperties}>
-                <Greeter key={floating.shape} shape={floating.shape} />
+                <CompanionFace key={floating.shape} shape={floating.shape} />
               </div>
               <div aria-live="polite">
                 <small>悬浮伙伴　/　{String(shapeKeys.indexOf(floating.shape) + 1).padStart(2, "0")} · {shapeKeys.length}</small>
@@ -249,7 +250,7 @@ export const SettingsModal: React.FC<Props> = ({
             {companionGroups.map(({ label, keys }) => (
               <React.Fragment key={label}>
                 <span className="companion-group-label">{label}</span>
-                <div role="group" aria-label={label} className="companion-group">
+                <div role="group" aria-label={label} className="companion-group" data-count={keys.length}>
                   {keys.map(shape => (
                     <button key={shape} data-companion={shape} aria-pressed={floating.shape === shape}
                       aria-label={dockShapes[shape].name} title={dockShapes[shape].note}
@@ -358,7 +359,7 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
               <button
                 onClick={handleAddWatchDir}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 shrink-0"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-wash text-accent border border-edge hover:bg-wash shrink-0"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
                 添加目录
@@ -392,7 +393,7 @@ export const SettingsModal: React.FC<Props> = ({
                 type="checkbox"
                 checked={draft.enableOcr}
                 onChange={(e) => setDraft({ ...draft, enableOcr: e.target.checked })}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5"
               />
               <div>
                 <div className="font-medium text-slate-950">识别图片文字</div>
@@ -404,7 +405,7 @@ export const SettingsModal: React.FC<Props> = ({
                 type="checkbox"
                 checked={draft.enableClipboard}
                 onChange={(e) => setDraft({ ...draft, enableClipboard: e.target.checked })}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5"
               />
               <div>
                 <div className="font-medium text-slate-950">保留剪贴板历史</div>
@@ -416,7 +417,7 @@ export const SettingsModal: React.FC<Props> = ({
                 type="checkbox"
                 checked={draft.hideAfterCopy}
                 onChange={(e) => setDraft({ ...draft, hideAfterCopy: e.target.checked })}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5"
               />
               <div>
                 <div className="font-medium text-slate-950">复制后自动隐藏</div>
@@ -428,7 +429,7 @@ export const SettingsModal: React.FC<Props> = ({
           {/* Compliant VDI One-Way Drop Dir */}
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2">
             <div className="flex items-center gap-1.5 font-semibold text-slate-950">
-              <ShieldCheck className="w-4 h-4 text-blue-700" />
+              <ShieldCheck className="w-4 h-4 text-accent" />
               <span>VDI 单向导入目录</span>
             </div>
             <p className="text-slate-600">
@@ -440,7 +441,7 @@ export const SettingsModal: React.FC<Props> = ({
                 value={draft.vdiDropDir}
                 onChange={(e) => setDraft({ ...draft, vdiDropDir: e.target.value })}
                 placeholder="例如：/Users/xxx/VDI-Import 或 Z:\VDI_Inbox"
-                className="flex-1 rounded-lg bg-slate-50 border border-slate-300 px-3 py-1.5 font-mono text-slate-800 focus:outline-none focus:border-sky-500"
+                className="flex-1 rounded-lg bg-slate-50 border border-slate-300 px-3 py-1.5 font-mono text-slate-800 focus:outline-none focus:border-accent"
               />
               <button
                 onClick={() => pickDirectory((d) => setDraft({ ...draft, vdiDropDir: d }))}
@@ -501,7 +502,7 @@ export const SettingsModal: React.FC<Props> = ({
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
                   placeholder="粘贴同事分享的 手边 JSON 清单..."
-                  className="w-full rounded-lg bg-slate-50 border border-slate-300 p-2 font-mono text-slate-800 focus:outline-none focus:border-sky-500"
+                  className="w-full rounded-lg bg-slate-50 border border-slate-300 p-2 font-mono text-slate-800 focus:outline-none focus:border-accent"
                 />
                 <button
                   onClick={handleImport}
@@ -518,7 +519,7 @@ export const SettingsModal: React.FC<Props> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="min-w-0 break-all">
                 <div className="font-semibold text-slate-950 flex items-center gap-2">
-                  <CloudDownload className="w-4 h-4 text-blue-700" />
+                  <CloudDownload className="w-4 h-4 text-accent" />
                   <span>软件更新</span>
                 </div>
                 <div className="text-slate-600 mt-0.5">
@@ -541,7 +542,7 @@ export const SettingsModal: React.FC<Props> = ({
                   <button
                     onClick={onCheckUpdate}
                     disabled={updateState.checking}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-wash text-accent border border-edge hover:bg-wash disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${updateState.checking ? "animate-spin" : ""}`} />
                     {updateState.checking ? "检查中..." : "检查更新"}
@@ -550,7 +551,7 @@ export const SettingsModal: React.FC<Props> = ({
               </div>
             </div>
             {updateState.upToDate && (
-              <div className="text-blue-700">✓ 当前已是最新版本</div>
+              <div className="text-accent">✓ 当前已是最新版本</div>
             )}
             {updateState.available && updateState.body && (
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-300/60 text-slate-700 whitespace-pre-line">
