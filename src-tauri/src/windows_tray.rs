@@ -8,7 +8,7 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[derive(Default)]
-struct ExitState {
+pub(crate) struct ExitState {
     confirming: AtomicBool,
     activity: AtomicU8,
 }
@@ -20,7 +20,12 @@ pub fn confirming(app: &AppHandle) -> bool {
 
 // The native menu remains interactive even after the user collapses a busy launcher.
 #[tauri::command]
-pub fn set_exit_activity(window: WebviewWindow, updating: bool, delivering: bool) {
+pub fn set_exit_activity(
+    window: WebviewWindow,
+    state: tauri::State<'_, ExitState>,
+    updating: bool,
+    delivering: bool,
+) {
     if window.label() == "main" {
         let activity = if updating {
             2
@@ -29,10 +34,7 @@ pub fn set_exit_activity(window: WebviewWindow, updating: bool, delivering: bool
         } else {
             0
         };
-        window
-            .state::<ExitState>()
-            .activity
-            .store(activity, Ordering::Release);
+        state.activity.store(activity, Ordering::Release);
     }
 }
 
@@ -112,7 +114,6 @@ pub fn request_exit(window: WebviewWindow) {
 
 // Keep left-click deterministic even if clicking the notification area just blurred the panel.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    app.manage(ExitState::default());
     let open = MenuItem::with_id(app, "tray-open", "打开手边", true, None::<&str>)?;
     let pocket = MenuItem::with_id(app, "tray-pocket", "随手口袋", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "tray-capture", "区域截图", true, None::<&str>)?;
@@ -121,7 +122,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "tray-quit", "退出手边", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &pocket, &capture, &ocr, &divider, &quit])?;
     let mut tray = TrayIconBuilder::with_id("at-hand")
-        .tooltip("手边 · At Hand  |  左键打开，右键菜单")
+        .tooltip("手边  |  左键打开，右键菜单")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

@@ -358,7 +358,7 @@ export const api = {
 
   // A compressed batch has one shared destination. Each ZIP extraction gets its own folder.
   async deliverVdiArchive(paths: string[], expectedDir: string, extract: boolean): Promise<string> {
-    if (!isTauriEnv()) return expectedDir + (extract ? "/解压目录" : "/At-Hand.zip");
+    if (!isTauriEnv()) return expectedDir + (extract ? "/解压目录" : "/手边.zip");
     return invoke<string>("deliver_vdi_archive", { paths, expectedDir, extract });
   },
 

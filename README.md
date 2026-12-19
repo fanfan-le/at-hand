@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="84" height="84" alt="手边 At Hand" />
+<img src="assets/icon.svg" width="84" height="84" alt="手边" />
 
-# 手边 · At Hand
+# 手边
 
 **趴在桌边的离线全能工作搭子**
 
@@ -65,9 +65,9 @@ Rust + Tauri 2 驱动 · macOS & Windows 双端原生 · ~7.5 MB · 核心功能
 从 [官网](https://fanfan-le.github.io/at-hand/#downloads) 或 [GitHub Releases](https://github.com/fanfan-le/at-hand/releases/latest) 下载对应系统的安装包：
 
 - **macOS（Apple Silicon / Intel）**
-  1. 打开 APFS DMG，将「手边 At Hand」拖入 `Applications`，推出安装盘后从「应用程序」打开（若拖不动，可选中应用依次按 `⌘C`、`⇧⌘A`、`⌘V`）。
+  1. 打开 APFS DMG，将「手边」拖入 `Applications`，推出安装盘后从「应用程序」打开（若拖不动，可选中应用依次按 `⌘C`、`⇧⌘A`、`⌘V`）。
   2. 若当前版本未经过 Apple 公证，首次打开遇到验证提示请核对发布来源与版本，参阅 [Apple 首次打开说明](https://support.apple.com/zh-cn/102445)。
-  3. **录屏权限提示**：截图与 30 秒回看需要「系统设置 → 隐私与安全性 → 录屏与系统录音」权限。覆盖更新临时签名版后，若开关已开启仍无法截屏，请先选中「手边 At Hand」点左下角 `-` 移除旧条目，再点 `+` 重新添加并重启手边。
+  3. **录屏权限提示**：截图与 30 秒回看需要「系统设置 → 隐私与安全性 → 录屏与系统录音」权限。覆盖更新临时签名版后，若开关已开启仍无法截屏，请先选中「手边」点左下角 `-` 移除旧条目，再点 `+` 重新添加并重启手边。
 - **Windows（x64）**
   1. 下载安装包后可在官网对照 EXE 的 SHA-256（PowerShell 运行 `Get-FileHash "安装包路径" -Algorithm SHA256`）。
   2. 若启动后未见主窗口，悬停/点击屏幕边缘悬浮伙伴或按 `Alt + Space` 即可呼出。

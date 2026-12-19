@@ -117,14 +117,6 @@ summary {
 .brand:is(:hover, :focus-visible) img {
   transform: translateY(-2px) rotate(-5deg);
 }
-.brand em {
-  font-style: normal;
-  font-weight: 600;
-  font-size: 14px;
-  color: color-mix(in srgb, var(--site-accent) 45%, #b2c6de);
-  letter-spacing: -0.025em;
-  margin-left: 2px;
-}
 .theme-toggle {
   display: inline-flex;
   align-items: center;
@@ -1735,7 +1727,6 @@ h2 {
   border-bottom-color: var(--border);
 }
 .site-shell .brand, .site-shell .site-header nav { color: var(--ink); }
-.site-shell .brand em { color: var(--muted); }
 .site-shell .site-header nav a:hover { color: var(--site-accent); }
 .site-shell .theme-toggle { color: var(--ink); background: var(--panel); border-color: var(--border); }
 .site-shell .theme-toggle:hover { color: var(--site-accent); background: var(--site-wash); }
@@ -2142,7 +2133,7 @@ h2 {
   .platform-meta span { font-size: 12px; }
 }
 @media (max-width: 374px) {
-  .demo-dots, .platform-icon, .site-header .brand em { display: none; }
+  .demo-dots, .platform-icon { display: none; }
   .site-header nav .nav-gh { display: none; }
   .hero-sub { font-size: 13px; }
   .brand { gap: 5px; }
@@ -2150,11 +2141,7 @@ h2 {
   .nav-cta { padding-inline: 10px; }
   .demo-tabs .tab-pill { display: none; }
 }
-@media (max-width: 360px) {
-  .site-header .brand em {
-    display: none;
-  }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
   .brand:is(:hover, :focus-visible) img {

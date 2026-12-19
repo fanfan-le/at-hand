@@ -1,3 +1,4 @@
+import { Parachute } from "./Parachute";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -221,6 +222,7 @@ export function Island({
 
   return (
     <div ref={flight.root} className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
+      data-facing={dock.dock_x < 0.5 ? "right" : "left"}
       style={{
         "--pet-scale": dock.pet_percent / 100,
         ...(isTauriEnv() ? { left: offset[0], top: offset[1] } : {}),
@@ -239,13 +241,7 @@ export function Island({
         }
       }}
     >
-      <svg className="chute" viewBox="0 0 154 114" aria-hidden="true">
-       <defs><linearGradient id="cloth" x2=".2" y2="1"><stop stopColor="#ff8672"/><stop offset=".9" stopColor="#ef413a"/></linearGradient></defs>
-       <path d="M6 58L62 108M38 59L65 108M116 59L89 108M148 58L92 108" stroke="#624138" fill="none" strokeWidth="1.6"/>
-       <path d="M4 60C7-13 146-13 150 60Q134 52 116 60Q78 48 38 60Q23 51 4 60" fill="url(#cloth)"/>
-       <path d="M23 55C28 18 59 5 77 5C54 12 46 29 38 60Q31 56 23 55M131 55C126 18 95 5 77 5C100 12 108 29 116 60Q123 56 131 55" fill="#fff2d3"/>
-       <g fill="#572029"><circle cx="67" cy="34" r="2.4"/><circle cx="87" cy="34" r="2.4"/></g><path d="M73 38q4 5 8 0" stroke="#582829" strokeWidth="2.4" fill="none" strokeLinecap="round"/>
-       </svg>
+      {flight.flying && <Parachute shape={dock.shape} />}
       {flight.flying && (
         <svg className="magic-puff" viewBox="0 0 100 100" aria-hidden="true">
           <g className="puff-cloud" fill="white" stroke="var(--edge)" strokeWidth="1.2">

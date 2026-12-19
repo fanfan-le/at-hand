@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "手边 At Hand",
+  "productName": "手边",
   "version": "0.2.13",
   "identifier": "io.github.fanfanle.flashfind",
   "build": {
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "dragDropEnabled": true,
-        "title": "手边 · At Hand",
+        "title": "手边",
         "acceptFirstMouse": true,
         "width": 552,
         "height": 336,
@@ -73,6 +73,7 @@
         "upgradeCode": "835aceb1-8939-5cc5-9ee6-474016df4edf"
       },
       "nsis": {
+        "installerHooks": "upgrade-name.nsh",
         "installerIcon": "icons/icon.ico",
         "languages": ["SimpChinese", "English"],
         "displayLanguageSelector": false

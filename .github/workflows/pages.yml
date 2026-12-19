@@ -114,7 +114,7 @@ jobs:
             }
             files[key] = {
               sha256,
-              // 官网保存时使用发布页的中英文名称，文件地址沿用实际附件名。
+              // 官网保存时使用发布页的中文名称，文件地址沿用实际附件名。
               name: asset.label || asset.name,
               size: asset.size,
               path: `downloads/${asset.name}`,

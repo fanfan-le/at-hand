@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-72 -72 800 800" width="1024" height="1024">
-  <title>手边 · At Hand</title>
+  <title>手边</title>
   <defs>
     <path id="tile" d="M184 0H472C537 0 568 5 597 26Q630 49 645 93C653 115 656 143 656 184V472C656 537 651 568 630 597Q607 630 563 645C541 653 513 656 472 656H184C119 656 88 651 59 630Q26 607 11 563C3 541 0 513 0 472V184C0 119 5 88 26 59Q49 26 93 11C115 3 143 0 184 0Z"/>
     <clipPath id="mask"><use href="#tile"/></clipPath>

@@ -161,7 +161,7 @@ pub fn deliver(paths: &[String], root: &Path, extract: bool) -> Result<String, S
         (
             file,
             format!(
-                "At-Hand-{}-{}.zip",
+                "手边-{}-{}.zip",
                 chrono::Local::now().format("%Y%m%d-%H%M%S"),
                 &id[..10]
             ),

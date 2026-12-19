@@ -6,7 +6,6 @@
   border-radius: 18px;
 }
 .frame[data-win=true] .launcher { border: none; border-radius: 0; }
-.launcher .brand img { width: 40px; filter: drop-shadow(0 1px 2px #54261125); }
 .launcher header .glass-search {
   border-radius: 12px;
   border: 1px solid transparent;

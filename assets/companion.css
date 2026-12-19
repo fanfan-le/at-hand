@@ -16,6 +16,14 @@
 }
 .pocket-eyes { transform-box: fill-box; transform-origin: center; }
 .pocket-pull { transform-box: fill-box; transform-origin: 50% 12%; }
+/* The rhinoceros sheets look right, except for the sleeping cloud. Mirror the
+   sprite only, leaving drag tilt, hit areas and the file tray in screen space. */
+[data-facing="left"] :is(
+  [data-pet="cloud"]:not([data-pose="action"]), [data-pet="tide"], [data-pet="axi"]
+) .companion-sprite,
+[data-facing="right"] [data-pet="cloud"][data-pose="action"] .companion-sprite {
+  transform: scaleX(-1);
+}
 [data-companion="bobo"] { --accent: #6737a5; --tint-base: #eadbff; }
 [data-companion="post"] { --accent: #21477a; --tint-base: #ffe9a1; }
 [data-companion="cloud"] { --accent: #36668c; --tint-base: #d6ebfa; }

@@ -216,7 +216,7 @@ export function Demo({
               ))}
             </div>
           </div>
-          <div className="rest-island"
+          <div className="rest-island" data-facing="left"
             onDragOver={(e) => {
               e.preventDefault();
               setDrag(e.dataTransfer.types.includes("Files"));
@@ -281,7 +281,7 @@ export function Demo({
             <i />
           </div>
           <CompanionFace shape={shape} caught={caught}/>
-          <strong>手边 · At Hand</strong>
+          <strong>手边</strong>
           <span className="hud-chip">LOCAL · OFFLINE</span>
           <button
             className="hud-collapse"

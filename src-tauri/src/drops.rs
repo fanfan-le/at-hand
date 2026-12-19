@@ -290,7 +290,7 @@ fn native_pocket_drop() {
                 "island",
                 WebviewUrl::External("about:blank".parse().unwrap()),
             )
-            .title("At Hand Pocket Test")
+            .title("手边口袋测试")
             .shadow(false)
             .skip_taskbar(true)
             .decorations(false)

@@ -78,7 +78,8 @@ import type {
   UnifiedResult,
 } from "./types";
 
-import brandIcon from "../assets/icon.svg";
+import { CompanionFace } from "../assets/CompanionFace";
+import { dockShapes } from "../assets/Greeter";
 import { useLauncherMotion } from "./useLauncherMotion";
 import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
@@ -1131,8 +1132,9 @@ export function App() {
           onPointerDownCapture={activatePreview} onWheelCapture={activatePreview}
           onKeyDownCapture={activatePreview} onInputCapture={activatePreview}>
           <header data-tauri-drag-region>
-            <div className="brand" data-pocket-drop data-tauri-drag-region title="拖动窗口 · 拖文件或文件夹到这里暂存">
-              <img alt="手边" src={brandIcon} draggable={false} />
+            <div className="brand" data-pocket-drop data-tauri-drag-region
+              role="img" aria-label={dockShapes[dock.shape].name} title="拖动窗口 · 拖文件或文件夹到这里暂存">
+              <CompanionFace shape={dock.shape} loaded={basket.length > 0} paused={!active || modal} />
             </div>
             <div className="searchbar glass-search">
               <Search size={18} aria-hidden="true" />

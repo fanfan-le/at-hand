@@ -85,9 +85,7 @@ function Brand() {
   return (
     <a href="#top" className="brand">
       <img src={pocketLogo} width={38} height={38} alt="" />
-      <span>
-        手边 <em>At Hand</em>
-      </span>
+      <span>手边</span>
     </a>
   );
 }
@@ -157,16 +155,14 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
               macOS 安装与升级后录屏权限指引 <ChevronDown size={15} />
             </summary>
             <p>
-              Apple M 系列芯片选 Apple Silicon，Intel 处理器选 Intel。打开 APFS DMG 后把「手边 At
-              Hand」拖入 Applications，推出安装盘后从「应用程序」打开。
+              Apple M 系列芯片选 Apple Silicon，Intel 处理器选 Intel。打开 APFS DMG 后把「手边」拖入 Applications，推出安装盘后从「应用程序」打开。
             </p>
             <p>
               若当前版本未经过 Apple 公证，首次打开请参阅{" "}
               <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noreferrer">
                 Apple 首次打开说明
               </a>
-              。覆盖更新临时签名版后，若「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边 At
-              Hand」点左下角 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重开手边。
+              。覆盖更新临时签名版后，若「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边」点左下角 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重开手边。
             </p>
           </details>
 

@@ -68,7 +68,7 @@ function example() {
   ctx.shadowBlur = 0;
   ctx.fillStyle = "#3162ce";
   ctx.font = "bold 20px system-ui";
-  ctx.fillText("AT HAND     /     项目笔记", 232, 203);
+  ctx.fillText("手边     /     项目笔记", 232, 203);
   ctx.fillStyle = "#152542";
   ctx.font = "bold 44px system-ui";
   ctx.fillText("春季展览  ·  筹备清单", 232, 285);

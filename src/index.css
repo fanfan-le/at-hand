@@ -70,10 +70,8 @@ textarea:focus-visible {
 .brand {
   cursor: grab;
   flex: none;
-}
-.brand img {
-  width: 30px;
-  pointer-events: none;
+  width: 40px;
+  height: 40px;
 }
 .tools {
   margin-left: auto;

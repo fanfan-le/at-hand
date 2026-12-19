@@ -1,4 +1,4 @@
-name: Release At Hand (macOS & Windows + Auto-Update)
+name: Release 手边 (macOS & Windows + Auto-Update)
 
 on:
   push:
@@ -49,7 +49,7 @@ jobs:
             MAC_NOTE="macOS 版已使用 Developer ID 签名并通过 Apple 公证。"
           fi
           BODY=$(cat <<EOF
-          ## 手边 At Hand ${TAG} 更新说明
+          ## 手边 ${TAG} 更新说明
 
           - **三款手边口袋**　珊瑚红的小口袋回归，新增葡萄紫的啵啵口袋和向日葵黄的飞信口袋。在偏好设置里可以选用全部 11 位伙伴，升级保留原有选择。
           - **伙伴动作**　啵啵口袋收好文件会弹两下，飞信口袋会扑扇翅膀。拖到屏幕顶部松手，伙伴开伞缓降后会在一团烟雾中回到原位，途中可以重新抓起。
@@ -66,7 +66,7 @@ jobs:
             # A retry can use a newer commit. Keep the future tag on the same source as its assets.
             gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
             gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
-              -f tag_name="${TAG}" -f target_commitish="${{ github.sha }}" -f body="${BODY}"
+              -f tag_name="${TAG}" -f name="手边 ${TAG}" -f target_commitish="${{ github.sha }}" -f body="${BODY}"
             echo "Reusing existing release ID: ${EXISTING_ID}"
             echo "release_id=${EXISTING_ID}" >> "$GITHUB_OUTPUT"
             exit 0
@@ -75,7 +75,7 @@ jobs:
           RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
             -f tag_name="${TAG}" \
             -f target_commitish="${{ github.sha }}" \
-            -f name="手边 At Hand ${TAG}" \
+            -f name="手边 ${TAG}" \
             -f body="${BODY}" \
             -F draft=true \
             -F prerelease=false \
@@ -215,7 +215,7 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: ${{ needs.create-release.outputs.tag_name }}
           # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
-          assetNamePattern: "At-Hand_[version]_[arch][setup][ext]"
+          assetNamePattern: "v[version]_[arch][setup][ext]"
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
@@ -236,7 +236,7 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           tagName: ${{ needs.create-release.outputs.tag_name }}
           # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
-          assetNamePattern: "At-Hand_[version]_[arch][setup][ext]"
+          assetNamePattern: "v[version]_[arch][setup][ext]"
           includeUpdaterJson: true
           args: ${{ matrix.args }}
 
@@ -282,10 +282,10 @@ jobs:
               ((.version | ltrimstr("v")) == ($tag | ltrimstr("v"))) and
               ([.platforms["darwin-aarch64"], .platforms["darwin-x86_64"], .platforms["windows-x86_64"]] |
                 all(.[]; (.signature | length) > 0 and (.url | contains("/download/" + $tag + "/"))))'
-          jq -r '.[] | select(.name | startswith("At-Hand_")) | [.id, .name] | @tsv' assets.json |
+          jq -r --arg version "${TAG#v}" '.[] | select(.name | startswith("v" + $version + "_")) | [.id, .name] | @tsv' assets.json |
           while read -r id name; do
             gh api --silent --method PATCH "repos/$REPO/releases/assets/$id" \
-              -f name="$name" -f label="手边 At Hand_${name#At-Hand_}"
+              -f name="$name" -f label="手边_${name#v}"
           done
           # Publish with the exact build SHA. The following job deploys only after publication.
           gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \

@@ -333,7 +333,7 @@ fn startup_error(message: &str) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
-        let title: Vec<u16> = "手边 · At Hand 启动失败\0".encode_utf16().collect();
+        let title: Vec<u16> = "手边 启动失败\0".encode_utf16().collect();
         let body: Vec<u16> = message.encode_utf16().chain([0]).collect();
         // Both nul-terminated strings remain alive until the synchronous dialog closes.
         unsafe {
@@ -396,7 +396,15 @@ pub fn run() {
         clipboard_enabled,
     };
 
-    let result = tauri::Builder::default()
+    // Tauri creates the configured WebViews before setup. The main window can
+    // report exit activity while the island's WebView is still starting.
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder
+        .manage(windows_tray::ExitState::default())
+        .manage(chat_drop::Attachments::default());
+
+    let result = builder
         .manage(app_state)
         .manage(desk::Paste::default())
         .manage(selection::Binding::default())
@@ -449,7 +457,6 @@ pub fn run() {
             // Explicitly opening the Windows app must produce a visible, focused window.
             #[cfg(windows)]
             {
-                app.manage(chat_drop::Attachments::default());
                 chat_drop::install(app.handle());
                 // Explorer may be unavailable. The launcher and companion must still work.
                 if let Err(error) = windows_tray::install(app.handle()) {
@@ -500,7 +507,7 @@ pub fn run() {
                 let mut tray_builder = TrayIconBuilder::new()
                     .menu(&menu)
                     .show_menu_on_left_click(false)
-                    .tooltip(format!("手边 · At Hand — {key}+Space 呼出"))
+                    .tooltip(format!("手边 — {key}+Space 呼出"))
                     .on_menu_event(|app, event| match event.id.as_ref() {
                         "show" => toggle_window(app),
                         "capture" => start_capture(app, false),

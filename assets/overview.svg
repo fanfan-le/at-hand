@@ -33,7 +33,7 @@
   <g transform="translate(699 94)">
     <rect width="400" height="208" rx="13" fill="white" filter="url(#shadow)"/>
     <use href="#pin" x="346" y="21" color="#316fee"/>
-    <text x="27" y="40" font-size="15" fill="#316fee" font-weight="bold" letter-spacing="2">AT HAND　 /　 项目笔记</text>
+    <text x="27" y="40" font-size="15" fill="#316fee" font-weight="bold" letter-spacing="2">手边　 /　 项目笔记</text>
     <text x="27" y="86" font-size="27" font-weight="bold">春季展览 · 会议安排</text>
     <path d="M27 105H373" stroke="#dbe5ef"/>
     <rect x="26" y="130" width="103" height="23" rx="3" fill="#ffdf8b"/>
