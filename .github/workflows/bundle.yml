@@ -1,0 +1,174 @@
+name: Build signed desktop assets
+on:
+  workflow_call:
+    inputs:
+      release_id:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      target:
+        type: string
+        default: ''
+      args:
+        type: string
+        default: ''
+      signing:
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ${{ inputs.target && 'macos-15-intel' || 'windows-latest' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.target || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          # Both Mac jobs run on Intel. Separate the cross-compiled ARM dependencies
+          # while keeping the existing Windows and native Intel caches warm.
+          key: ${{ inputs.target || '' }}
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Authenticode identifies the Windows publisher independently of Tauri update signatures.
+      - name: Configure optional Windows publisher signing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (!$env:PFX_BASE64 -and !$env:PFX_PASSWORD) {
+            Write-Warning "No Windows publisher certificate configured. Only updater signatures will be produced."
+            return
+          }
+          if (!$env:PFX_BASE64 -or !$env:PFX_PASSWORD) { throw "Incomplete Windows signing configuration" }
+          $path = Join-Path $env:RUNNER_TEMP "at-hand-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:PFX_BASE64))
+            $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+              Where-Object HasPrivateKey | Select-Object -First 1
+            if (!$cert -or !$cert.Verify()) { throw "Invalid Windows signing certificate" }
+            $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json -AsHashtable
+            $config.bundle.windows.certificateThumbprint = $cert.Thumbprint
+            $config.bundle.windows.digestAlgorithm = "sha256"
+            $config.bundle.windows.timestampUrl = "http://timestamp.digicert.com"
+            $config.bundle.windows.tsp = $true
+            $config | ConvertTo-Json -Depth 40 | Set-Content src-tauri/tauri.conf.json -Encoding utf8NoBOM
+            "WINDOWS_SIGNER=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          } finally {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+          }
+
+      - name: Import the community identity into the temporary runner keychain
+        if: runner.os == 'macOS' && inputs.signing == 'community'
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3.0.0
+        with:
+          p12-file-base64: ${{ secrets.MACOS_COMMUNITY_P12 }}
+          p12-password: ${{ secrets.MACOS_COMMUNITY_PASSWORD }}
+
+      - name: Select the pinned community certificate
+        if: runner.os == 'macOS' && inputs.signing == 'community'
+        run: bash scripts/community-identity.sh >> "$GITHUB_ENV"
+
+      - name: Import the Developer ID certificate into a temporary keychain
+        if: runner.os == 'macOS' && inputs.signing == 'developer-id'
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3.0.0
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Select the Developer ID Application certificate for this team
+        if: runner.os == 'macOS' && inputs.signing == 'developer-id'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_TEAM" == "$APPLE_TEAM_ID" && "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || exit 1
+          identity=$(security find-identity -v -p codesigning | awk -F'"' -v team="($APPLE_TEAM_ID)" '$2 ~ /^Developer ID Application: / && index($2,team) {print $2}')
+          [[ -n "$identity" && "$identity" != *$'\n'* ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build and upload Tauri release assets
+        id: bundle
+        # A failed first attempt must pass the guarded retry below before publication.
+        continue-on-error: true
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUIRE_MACOS_SIGNING: "1"
+          MACOS_SIGNING_MODE: ${{ inputs.signing }}
+          APPLE_ID: ${{ inputs.signing == 'developer-id' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ inputs.signing == 'developer-id' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.signing == 'developer-id' && secrets.APPLE_TEAM_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tauriScript: node scripts/tauri.mjs
+          releaseId: ${{ inputs.release_id }}
+          tagName: ${{ inputs.tag }}
+          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
+          assetNamePattern: "v[version]_[arch][setup][ext]"
+          includeUpdaterJson: false
+          args: ${{ inputs.args }}
+
+      # tauri-action lists remote assets before its upload retry loop. The artifactPaths
+      # output is set only after compilation and bundling finish. Never retry a failed build.
+      - name: Stop if bundling did not finish
+        if: steps.bundle.outcome == 'failure' && !steps.bundle.outputs.artifactPaths
+        run: exit 1
+
+      - name: Retry uploading existing bundles on the same runner
+        if: steps.bundle.outcome == 'failure' && steps.bundle.outputs.artifactPaths != ''
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE_PATHS: ${{ steps.bundle.outputs.artifactPaths }}
+        with:
+          tauriScript: node scripts/verify-retry-assets.mjs
+          releaseId: ${{ inputs.release_id }}
+          tagName: ${{ inputs.tag }}
+          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
+          assetNamePattern: "v[version]_[arch][setup][ext]"
+          includeUpdaterJson: false
+          args: ${{ inputs.args }}
+
+      # Keep the release in draft if a configured signer failed to sign either installer.
+      - name: Verify Windows publisher before publication
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNER != ''
+        shell: pwsh
+        run: |
+          $artifacts = Get-ChildItem -Path src-tauri/target/release/bundle/nsis/*-setup.exe,src-tauri/target/release/bundle/msi/*.msi -File
+          if (!($artifacts.Extension -contains '.exe') -or !($artifacts.Extension -contains '.msi')) {
+            throw "Missing Windows installers"
+          }
+          foreach ($file in $artifacts) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_SIGNER) {
+              throw "Unexpected Windows signature on $($file.Name)"
+            }
+          }

@@ -120,7 +120,7 @@ npm run build
 npm run website:build
 
 # 运行单元测试（Node + Rust）
-node --test tests/capture.test.cjs tests/companions.test.cjs tests/records.test.cjs
+node --test tests/capture.test.cjs tests/companions.test.cjs tests/records.test.cjs tests/release.test.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
@@ -131,9 +131,13 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm run tauri:build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 
-正式发布必须使用 Developer ID Application 签名并通过 Apple 公证。在仓库 Actions Secrets 中配置 `APPLE_CERTIFICATE`（Base64 `.p12`）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`（参阅 [Tauri macOS 签名文档](https://v2.tauri.app/distribute/sign/macos/)）。
+正式发布默认使用固定的社区自签名证书。仓库 Actions Secrets 保管 MACOS_COMMUNITY_P12（Base64 编码的加密 PKCS#12）和 MACOS_COMMUNITY_PASSWORD。公开的证书 SHA-256 存在 [community-cert.sha256](scripts/community-cert.sha256)。不要在每次构建时重新生成密钥。打包时校验实际证书、应用标识、指定要求、DMG 与自动更新归档的内容。自动更新继续使用单独的 Tauri 签名密钥。
 
-macOS 通过[代码签名的指定要求](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)识别应用。临时签名随构建变化，录屏和辅助功能等权限可能需要重新授予。首次切换到 Developer ID 签名时也可能需要授权一次。后续版本请保持同一开发团队和 `io.github.fanfanle.flashfind` 标识。在 Actions Variables 中将 `MACOS_SIGNING_TEAM_ID` 设为与 `APPLE_TEAM_ID` 一致的 10 位团队 ID。缺少配置或团队不匹配时，发布流程在创建草稿前停止。无效签名或公证失败会阻止双端正式发布及官网更新。本地测试仍可使用临时签名。打包时会校验应用的实际签名和标识。
+社区版未经 Apple 公证。首次启动可能出现系统安全提示。签名身份变化或系统策略调整后，录屏与辅助功能可能需要重新授权。请保持证书和应用标识 io.github.fanfanle.flashfind 稳定。[Apple 的代码签名说明](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
+
+如改用 Developer ID，将 Actions 变量 MACOS_SIGNING_MODE 设为 developer-id，并配置 MACOS_SIGNING_TEAM_ID 和对应的 APPLE_TEAM_ID、APPLE_CERTIFICATE、APPLE_CERTIFICATE_PASSWORD、APPLE_ID、APPLE_PASSWORD 密钥。该模式强制签名及公证，失败时不会回退到自签名。
+
+Mac 签名或构建失败时，Windows 可独立发布，官网会标注并保留上一版完整的 Mac 下载。更新清单只提供本次成功构建的目标，不会将旧包标记成新版本。已发布的版本请勿覆盖，恢复 Mac 发布时使用新版本号。
 
 ### 发布新版本
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 `src-tauri/tauri.conf.json` 中的 `version`；

@@ -53,7 +53,7 @@ type Platform = (typeof platforms)[number][0];
 interface Manifest {
   ready: boolean;
   version: string;
-  files: Partial<Record<Platform, { name: string; path: string; size: number; sha256?: string }>>;
+  files: Partial<Record<Platform, { name: string; path: string; size: number; version?: string; sha256?: string }>>;
 }
 
 const telemetry = [
@@ -130,7 +130,7 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
                 </span>
                 <div className="platform-meta">
                   <strong>{name}</strong>
-                  <span>{arch}</span>
+                  <span>{arch}{file && file.version && file.version !== manifest?.version ? " · " + file.version : ""}</span>
                 </div>
                 {file ? (
                   <a className="download-btn" download={file.name} href={base + file.path}>
@@ -158,11 +158,11 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
               Apple M 系列芯片选 Apple Silicon，Intel 处理器选 Intel。打开 APFS DMG 后把「手边」拖入 Applications，推出安装盘后从「应用程序」打开。
             </p>
             <p>
-              若当前版本未经过 Apple 公证，首次打开请参阅{" "}
+              社区版采用固定自签名证书，未经 Apple 公证。首次打开请参阅{" "}
               <a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noreferrer">
                 Apple 首次打开说明
               </a>
-              。覆盖更新临时签名版后，若「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边」点左下角 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重开手边。
+              。从临时签名版升级后，若「录屏与系统录音」开关已开但仍无法截屏，请先选中「手边」点左下角 <code>-</code> 移除旧条目，再点 <code>+</code> 重新添加并重开手边。
             </p>
           </details>
 

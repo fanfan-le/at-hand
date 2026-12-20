@@ -8,6 +8,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -21,29 +25,18 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     outputs:
+      signing: ${{ steps.create.outputs.signing }}
       release_id: ${{ steps.create.outputs.release_id }}
       tag_name: ${{ steps.create.outputs.tag_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Fail before creating a draft or starting either platform's build.
-      - name: Require a pinned Apple team and release credentials
-        env:
-          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
-          TEAM_MATCHES: ${{ secrets.APPLE_TEAM_ID == vars.MACOS_SIGNING_TEAM_ID }}
-          HAS_CREDENTIALS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' }}
-        run: |
-          set -euo pipefail
-          if [[ ! "$EXPECTED_TEAM" =~ ^[A-Z0-9]{10}$ || "$TEAM_MATCHES" != true || "$HAS_CREDENTIALS" != true ]]; then
-            echo "::error::Configure MACOS_SIGNING_TEAM_ID and matching Developer ID and notarization secrets before release."
-            exit 1
-          fi
-
       - name: Create or reuse draft release
         id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNING_MODE: ${{ vars.MACOS_SIGNING_MODE || 'community' }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
@@ -56,6 +49,12 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
+          case "$SIGNING_MODE" in
+            community) MAC_NOTE="macOS 版使用手边固定自签名证书，未经 Apple 公证。首次打开可能出现系统提示，升级后可能需要重新授权录屏和辅助功能。" ;;
+            developer-id) MAC_NOTE="macOS 版使用 Developer ID 签名并通过 Apple 公证。首次切换签名后可能需要重新授权。" ;;
+            *) echo "::error::Unsupported MACOS_SIGNING_MODE"; exit 1 ;;
+          esac
+          echo "signing=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
           BODY=$(cat <<EOF
           ## 手边 ${TAG} 更新说明
 
@@ -63,7 +62,9 @@ jobs:
           - **面板与小口袋**　恢复 macOS 面板右上角的退出按钮，退出前会提示确认。红色小口袋收窄约 17%，拖放区域保持不变。
           - **macOS 截图**　修复首次允许屏幕录制后仍可能提示缺少权限的问题，减少 F1 框选失败时的错误提示。
 
-          Windows 用户可在官网核对 EXE 的 SHA-256。macOS 版使用 Developer ID 签名并通过 Apple 公证。从临时签名版首次升级后，可能需要重新授权录屏和辅助功能。
+          Windows 用户可在官网核对 EXE 的 SHA-256。
+
+          $MAC_NOTE
 
           [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
@@ -92,199 +93,50 @@ jobs:
           echo "Created draft release ID: ${RELEASE_ID}"
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
 
-  publish-tauri:
+  windows:
     needs: create-release
-    permissions:
-      contents: write
+    uses: ./.github/workflows/bundle.yml
+    secrets: inherit
+    with:
+      release_id: ${{ needs.create-release.outputs.release_id }}
+      tag: ${{ needs.create-release.outputs.tag_name }}
+
+  macos:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Xcode on Intel can also build the Apple Silicon target when ARM runners are unavailable.
-          - platform: macos-15-intel
-            target: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-15-intel
-            args: "--target x86_64-apple-darwin"
-          - platform: windows-latest
-            args: ""
-
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: "npm"
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target || '' }}
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
-          # Both Mac jobs run on Intel. Separate the cross-compiled ARM dependencies
-          # while keeping the existing Windows and native Intel caches warm.
-          key: ${{ matrix.target || '' }}
-          cache-on-failure: true
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      # Authenticode identifies the Windows publisher independently of Tauri update signatures.
-      - name: Configure optional Windows publisher signing
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
-          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          if (!$env:PFX_BASE64 -and !$env:PFX_PASSWORD) {
-            Write-Warning "No Windows publisher certificate configured. Only updater signatures will be produced."
-            return
-          }
-          if (!$env:PFX_BASE64 -or !$env:PFX_PASSWORD) { throw "Incomplete Windows signing configuration" }
-          $path = Join-Path $env:RUNNER_TEMP "at-hand-signing.pfx"
-          try {
-            [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:PFX_BASE64))
-            $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
-            $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password |
-              Where-Object HasPrivateKey | Select-Object -First 1
-            if (!$cert -or !$cert.Verify()) { throw "Invalid Windows signing certificate" }
-            $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json -AsHashtable
-            $config.bundle.windows.certificateThumbprint = $cert.Thumbprint
-            $config.bundle.windows.digestAlgorithm = "sha256"
-            $config.bundle.windows.timestampUrl = "http://timestamp.digicert.com"
-            $config.bundle.windows.tsp = $true
-            $config | ConvertTo-Json -Depth 40 | Set-Content src-tauri/tauri.conf.json -Encoding utf8NoBOM
-            "WINDOWS_SIGNER=$($cert.Thumbprint)" >> $env:GITHUB_ENV
-          } finally {
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
-          }
-
-      - name: Import the Developer ID certificate into a temporary keychain
-        if: runner.os == 'macOS'
-        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3.0.0
-        with:
-          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
-          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-
-      - name: Select the Developer ID Application certificate for this team
-        if: runner.os == 'macOS'
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          [[ "$EXPECTED_TEAM" == "$APPLE_TEAM_ID" && "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || exit 1
-          identity=$(security find-identity -v -p codesigning | awk -F'"' -v team="($APPLE_TEAM_ID)" '$2 ~ /^Developer ID Application: / && index($2,team) {print $2}')
-          [[ -n "$identity" && "$identity" != *$'\n'* ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
-          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-
-      - name: Build and upload Tauri release assets
-        id: bundle
-        # A failed first attempt must pass the guarded retry below before publication.
-        continue-on-error: true
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REQUIRE_MACOS_SIGNING: "1"
-          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tauriScript: node scripts/tauri.mjs
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          tagName: ${{ needs.create-release.outputs.tag_name }}
-          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
-          assetNamePattern: "v[version]_[arch][setup][ext]"
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
-
-      # tauri-action lists remote assets before its upload retry loop. The artifactPaths
-      # output is set only after compilation and bundling finish. Never retry a failed build.
-      - name: Stop if bundling did not finish
-        if: steps.bundle.outcome == 'failure' && !steps.bundle.outputs.artifactPaths
-        run: exit 1
-
-      - name: Retry uploading existing bundles on the same runner
-        if: steps.bundle.outcome == 'failure' && steps.bundle.outputs.artifactPaths != ''
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BUNDLE_PATHS: ${{ steps.bundle.outputs.artifactPaths }}
-        with:
-          tauriScript: node scripts/verify-retry-assets.mjs
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          tagName: ${{ needs.create-release.outputs.tag_name }}
-          # GitHub 会改写附件名中的空格，更新清单使用稳定的文件地址。
-          assetNamePattern: "v[version]_[arch][setup][ext]"
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
-
-      # Keep the release in draft if a configured signer failed to sign either installer.
-      - name: Verify Windows publisher before publication
-        if: runner.os == 'Windows' && env.WINDOWS_SIGNER != ''
-        shell: pwsh
-        run: |
-          $artifacts = Get-ChildItem -Path src-tauri/target/release/bundle/nsis/*-setup.exe,src-tauri/target/release/bundle/msi/*.msi -File
-          if (!($artifacts.Extension -contains '.exe') -or !($artifacts.Extension -contains '.msi')) {
-            throw "Missing Windows installers"
-          }
-          foreach ($file in $artifacts) {
-            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_SIGNER) {
-              throw "Unexpected Windows signature on $($file.Name)"
-            }
-          }
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    uses: ./.github/workflows/bundle.yml
+    secrets: inherit
+    with:
+      release_id: ${{ needs.create-release.outputs.release_id }}
+      tag: ${{ needs.create-release.outputs.tag_name }}
+      target: ${{ matrix.target }}
+      args: --target ${{ matrix.target }}
+      signing: ${{ needs.create-release.outputs.signing }}
 
   publish-release:
-    needs: [create-release, publish-tauri]
+    needs: [create-release, windows, macos]
+    if: ${{ !cancelled() && needs.create-release.result == 'success' && needs.windows.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - name: Validate installers and publish the signed release
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assemble one updater manifest from the successful jobs and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${{ needs.create-release.outputs.tag_name }}"
-          # 发布页显示完整产品名，保留签名更新清单中的下载地址。
-          REPO="${{ github.repository }}"
-          RELEASE_ID="${{ needs.create-release.outputs.release_id }}"
-          gh api "repos/$REPO/releases/$RELEASE_ID/assets" > assets.json
-          jq -e 'any(.[]; .name == "latest.json") and
-            (map(select(.name | endswith(".dmg"))) | length == 2) and
-            any(.[]; .name | endswith("-setup.exe"))' assets.json
-          # 三个平台共用更新清单，避免并行上传遗漏某个平台后仍发布。
-          gh api -H 'Accept: application/octet-stream' \
-            "repos/$REPO/releases/assets/$(jq -r '.[] | select(.name == "latest.json") | .id' assets.json)" |
-            jq -e --arg tag "$TAG" '
-              ((.version | ltrimstr("v")) == ($tag | ltrimstr("v"))) and
-              ([.platforms["darwin-aarch64"], .platforms["darwin-x86_64"], .platforms["windows-x86_64"]] |
-                all(.[]; (.signature | length) > 0 and (.url | contains("/download/" + $tag + "/"))))'
-          jq -r --arg version "${TAG#v}" '.[] | select(.name | startswith("v" + $version + "_")) | [.id, .name] | @tsv' assets.json |
-          while read -r id name; do
-            gh api --silent --method PATCH "repos/$REPO/releases/assets/$id" \
-              -f name="$name" -f label="手边_${name#v}"
-          done
-          # Publish with the exact build SHA. The following job deploys only after publication.
-          gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" \
-            -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -F draft=false -f make_latest=true |
-            jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false'
-          test "$(gh api "repos/$REPO/commits/$TAG" --jq '.sha')" = "$GITHUB_SHA"
+          TAG: ${{ needs.create-release.outputs.tag_name }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          MACOS_READY: ${{ needs.macos.result == 'success' }}
+        run: node scripts/publish-release.mjs
 
   sync-website:
+    if: ${{ !cancelled() && needs.publish-release.result == 'success' }}
     needs: [create-release, publish-release]
     permissions:
       contents: read

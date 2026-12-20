@@ -30,6 +30,13 @@ if (!packageMac) {
   const arch = { x86_64: "x64", arm64: "aarch64" }[cpu] || cpu;
   const name = config.productName;
   const signing = process.env.APPLE_SIGNING_IDENTITY;
+  if (process.env.MACOS_SIGNING_MODE === "community") {
+    if (!/^[A-F0-9]{40}$/.test(signing || "")) throw Error("Missing community identity");
+    // Community packages have no Apple notarization credentials.
+    for (const key of ["APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID", "APPLE_API_KEY", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH"]) {
+      delete process.env[key];
+    }
+  }
   // GitHub Actions supplies absent optional secrets as empty strings.
   for (const key of ["APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID"]) {
     if (!process.env[key]) delete process.env[key];

@@ -67,27 +67,25 @@ jobs:
             throw new Error("Latest release is missing its version tag");
           }
           const assets = release.assets || [];
-          const pick = (fn) => assets.find(fn);
-
-          const macArm = pick(
-            (a) => a.name.endsWith(".dmg") && (a.name.includes("aarch64") || a.name.includes("arm64"))
-          );
-          const macIntel = pick(
-            (a) => a.name.endsWith(".dmg") && (a.name.includes("x64") || a.name.includes("x86_64"))
-          );
-          const winExe =
-            pick((a) => a.name.endsWith("-setup.exe")) ||
-            pick((a) => a.name.endsWith(".exe")) ||
-            pick((a) => a.name.endsWith(".msi"));
-
+          const installers = (r) => {
+            const pick = re => r.assets.find(a => a.state === "uploaded" && re.test(a.name));
+            return [pick(/_(aarch64|arm64)\.dmg$/), pick(/_(x64|x86_64)\.dmg$/)];
+          };
+          let mac = release;
+          if (!installers(mac).every(Boolean)) {
+            const past = JSON.parse(execFileSync("gh", ["api", "repos/${{ github.repository }}/releases?per_page=100"], { encoding: "utf8" }));
+            mac = past.find(r => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name) && installers(r).every(Boolean));
+            if (!mac) throw new Error("No complete Mac release to keep online");
+          }
+          const [macArm, macIntel] = installers(mac);
           const targets = [
-            ["macArm", macArm],
-            ["macIntel", macIntel],
-            ["winExe", winExe],
+            ["macArm", macArm, mac.tag_name],
+            ["macIntel", macIntel, mac.tag_name],
+            ["winExe", assets.find(a => a.name.endsWith("-setup.exe")), release.tag_name],
           ];
 
           const files = {};
-          for (const [key, asset] of targets) {
+          for (const [key, asset, tag] of targets) {
             if (!asset) throw new Error("Missing installer: " + key);
             console.log(`Downloading ${asset.name} (${asset.size} bytes)...`);
             execFileSync(
@@ -95,7 +93,7 @@ jobs:
               [
                 "release",
                 "download",
-                release.tag_name,
+                tag,
                 "--repo",
                 "${{ github.repository }}",
                 "--pattern",
@@ -113,6 +111,7 @@ jobs:
               throw new Error("Release asset mismatch: " + asset.name);
             }
             files[key] = {
+              version: tag,
               sha256,
               // 官网保存时使用发布页的中文名称，文件地址沿用实际附件名。
               name: asset.label || asset.name,
