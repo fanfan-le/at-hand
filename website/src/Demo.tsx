@@ -1,4 +1,6 @@
 import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
+import { useCopyFeedback } from "../../assets/useCopyFeedback";
+import { PartnerScene } from "../../assets/PartnerScene";
 import { CompanionFace } from "../../assets/CompanionFace";
 import { dockShapes } from "../../assets/Greeter";
 import { useRef, useState } from "react";
@@ -131,6 +133,8 @@ export function Demo({
   const [drag, setDrag] = useState(false);
   const [mode, setMode] = useState<DemoMode>("lookup");
 
+  const demo = useRef<HTMLDivElement>(null);
+  const copyFeedback = useCopyFeedback(demo, shape, rest ? "rest" : mode);
   const [ctxId, setCtxId] = useState<ContextId>("dev");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -175,13 +179,22 @@ export function Demo({
     try {
       await navigator.clipboard.writeText(value);
     } catch {
-      /* Clipboard may be unavailable in insecure contexts. */
+      setStatus("无法访问剪贴板");
+      setPocketNote("无法访问剪贴板");
+      return;
     }
+    copyFeedback();
     setStatus(`${label} · ${value.slice(0, 28)}`);
     setPocketNote(`${label} · ${value.slice(0, 28)}`);
   }
 
+  function removeFromPocket(path: string) {
+    setPocket(items => items.filter(item => item !== path));
+    setPocketNote("");
+  }
+
   function catchToPocket(paths: string[], keepRest = false) {
+    if (!paths.length) return;
     const next = Array.from(new Set([...pocket, ...paths])).slice(0, 10);
     const added = next.length - pocket.length;
     setPocket(next);
@@ -190,7 +203,7 @@ export function Demo({
       setMode("pocket");
     }
     setPocketNote(
-      added > 0 ? `灵宠已叼住 +${added} 个文件（${next.length}/10）` : "文件已在口袋中",
+      added > 0 ? `灵宠已叼住 +${added} 个文件（${next.length}/10）` : pocket.length >= 10 ? "口袋已满" : "文件已在口袋中",
     );
   }
 
@@ -248,7 +261,7 @@ export function Demo({
             </button>
             {pocket.length > 0 && (
               <PocketOrbit count={pocket.length} recent={pocket.slice(-3).reverse()}
-                remove={async (path) => setPocket((items) => items.filter((item) => item !== path))}
+                remove={async (path) => removeFromPocket(path)}
                 copy={(path) => navigator.clipboard.writeText(path)}
                 open={() => { setMode("pocket"); setRest(false); }}/>
             )}
@@ -263,6 +276,7 @@ export function Demo({
   return (
     <div className="demo-shell" id="demo" data-companion={shape}>
       <div
+        ref={demo}
         className="demo"
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
@@ -280,7 +294,7 @@ export function Demo({
             <i />
             <i />
           </div>
-          <CompanionFace shape={shape} caught={caught}/>
+          <span data-copy-face><CompanionFace shape={shape} caught={caught}/></span>
           <strong>手边</strong>
           <span className="hud-chip">LOCAL · OFFLINE</span>
           <button
@@ -710,7 +724,7 @@ export function Demo({
                   if (dragItem.current || e.dataTransfer.types.includes("Files")) setHoverDrop(true);
                 }}
                 onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                  if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
                     setHoverDrop(false);
                 }}
                 onDrop={(e) => {
@@ -727,14 +741,15 @@ export function Demo({
                 <strong>
                   <Paperclip size={14} /> 灵宠已叼住（{pocket.length}/10 · 可配置）
                 </strong>
-                {!pocket.length && (
-                  <p>
-                    把文件拖到灵宠身上
+                {(!pocket.length || hoverDrop) && (
+                  <p className="demo-receiver">
+                    <PartnerScene shape={shape} incoming={hoverDrop} />
+                    {hoverDrop ? (pocket.length >= 10 ? "口袋已满，请先移出文件" : "松手加入口袋") : "把文件拖到灵宠身上"}
                     <br />
                     一键复制路径或拼图
                   </p>
                 )}
-                {pocket.map((path) => {
+                {!hoverDrop && pocket.map((path) => {
                   const name = path.split("/").pop() || path;
                   return (
                     <div className="demo-pocket-row" key={path}>
@@ -742,7 +757,7 @@ export function Demo({
                       <button onClick={() => void copy(path, "已复制路径")}>复制路径</button>
                       <button
                         aria-label={`移出 ${name}`}
-                        onClick={() => setPocket((prev) => prev.filter((p) => p !== path))}
+                        onClick={() => removeFromPocket(path)}
                       >
                         <X size={12} />
                       </button>

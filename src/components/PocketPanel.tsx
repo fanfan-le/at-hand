@@ -8,8 +8,13 @@ import { api, isTauriEnv, withPicker } from "../api";
 import { basename, EntryIcon } from "./VdiBrowser";
 import { imageMime, pocketImagePaths, pocketSelection, previewDrop, stitchCanvases } from "../pocket";
 import { fromImage } from "../shot/source";
+import { PartnerScene } from "../../assets/PartnerScene";
+import type { Shape } from "../../assets/Greeter";
+import { PocketFormats } from "./PocketFormats";
 
 interface Props {
+  shape: Shape;
+  onCopied: () => void;
   /** References in the current session, including directories. */
   paths: string[];
   /** Only files can be sent to VDI or compressed. */
@@ -34,7 +39,7 @@ interface Props {
 
 // This tab shares the launcher's navigation, search and keyboard shortcuts.
 export function PocketPanel({
-  paths, folders, filter, clearFilter, stash, removePaths, pocketLimit, onChangePocketLimit, restore, send,
+  shape, onCopied, paths, folders, filter, clearFilter, stash, removePaths, pocketLimit, onChangePocketLimit, restore, send,
 }: Props) {
   const native = isTauriEnv();
   const [busy, wait] = useState(false);
@@ -67,6 +72,7 @@ export function PocketPanel({
   function copy(list: string[]) {
     return run(async () => {
       await api.copyText(list.join("\n"));
+      onCopied();
       return list.length === 1 ? "已复制路径" : "已复制 " + list.length + " 条路径";
     });
   }
@@ -81,6 +87,7 @@ export function PocketPanel({
 
   const pocketImages = pocketImagePaths(files);
   const [dragging, setDragging] = useState(false);
+  const dropLabel = paths.length >= pocketLimit ? "口袋已满，请先移出文件" : "松手加入口袋";
 
   // Tauri owns native drop data. Use drag events here only to highlight the active tool.
   useEffect(() => {
@@ -161,7 +168,9 @@ export function PocketPanel({
         e.preventDefault();
         setDragging(true);
       }}
-      onDragLeave={() => setDragging(false)}
+      onDragLeave={e => {
+        if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
+      }}
       onDrop={(e) => {
         if (native) return;
         e.preventDefault();
@@ -184,6 +193,7 @@ export function PocketPanel({
         <article>
           <div className="desk-actions pocket-tools">
             <strong>{query ? "匹配 " + basket.length + " 项" : "暂存 " + paths.length + " / " + pocketLimit}</strong>
+            <PocketFormats paths={basket} folders={folders} />
             <button disabled={!native || busy} onClick={() => run(async () => {
               const chosen = await open({ multiple: true, directory: false });
               if (chosen) return collect(Array.isArray(chosen) ? chosen : [chosen]);
@@ -220,8 +230,8 @@ export function PocketPanel({
           {pocketImages.length > 12 && <p>拼图仅使用前 12 张图片。</p>}
           {!basket.length && (
             <div className="pocket-empty">
-              <Briefcase size={30} />
-              <strong>{query ? "没有匹配的文件或文件夹" : "拖入文件或文件夹，暂存在这里"}</strong>
+              {query ? <Briefcase size={30} /> : <PartnerScene shape={shape} incoming={dragging} />}
+              <strong>{query ? "没有匹配的文件或文件夹" : dragging ? dropLabel : "拖入文件或文件夹，暂存在这里"}</strong>
               {query ? <button onClick={clearFilter}>查看全部 {paths.length} 项</button> :
                 <p>也可以拖给桌边灵宠。移出口袋会保留原件。</p>}
             </div>
@@ -267,7 +277,12 @@ export function PocketPanel({
             </div>
           </details>
         </article>
-        {dragging && <div className="pocket-drop">松手加入口袋</div>}
+        {dragging && (basket.length > 0 || query) && (
+          <div className="pocket-drop" role="status">
+            <PartnerScene shape={shape} incoming />
+            <strong>{dropLabel}</strong>
+          </div>
+        )}
         {(status || busy) && <p role="status">{busy ? "处理中…" : status}</p>}
       </div>
     </div>

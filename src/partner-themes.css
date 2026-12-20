@@ -1,0 +1,96 @@
+/* The format fan reserves its expanded width so adjacent actions never move. */
+.pocket-tools .pocket-formats { --stack: 1; isolation: isolate; display: flex; gap: 4px; align-items: center; margin-right: auto; }
+.pocket-tools:has(.pocket-formats) strong { margin-right: 0; }
+.pocket-formats i {
+  width: 36px; text-align: center; background: var(--paper); border: 1px solid currentColor;
+  border-radius: 4px; font: 700 10px/20px ui-monospace, monospace; color: var(--accent);
+}
+.pocket-formats i:first-child { z-index: 2; }
+.pocket-formats i:nth-child(2) { z-index: 1; transform: translateX(calc(-32px * var(--stack))) rotate(calc(4deg * var(--stack))); }
+.pocket-formats i:nth-child(3) { transform: translateX(calc(-64px * var(--stack))) rotate(calc(8deg * var(--stack))); }
+.pocket-formats:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@container frame (width < 530px) {
+  .pocket-tools .pocket-formats { display: none; }
+  .pocket-tools:has(.pocket-formats) strong { margin-right: auto; }
+}
+.frame .pocket-panel article:has(.desk-row) { gap: 6px; padding-block: 8px; }
+.frame .pocket-panel .desk-row { padding-block: 3px; }
+.frame .pocket-panel .pocket-batch { padding: 3px; }
+.frame .pocket-empty:has(.partner-scene) {
+  isolation: isolate; position: relative; overflow: hidden; gap: 3px;
+  padding: 6px 12px; color: var(--scene-ink, var(--ink)); border: 1px solid var(--edge);
+}
+.frame .pocket-empty p { margin: 0; color: var(--muted); font-size: 11px; }
+.frame .pocket-empty:has(.partner-scene) p { color: var(--scene-hint, var(--muted)); }
+.frame .pocket-panel[data-drag=true] .pocket-empty:has(.partner-scene),
+.frame .pocket-panel .pocket-drop {
+  outline: 2px solid var(--scene-ready, var(--accent)); outline-offset: -3px;
+}
+.frame .pocket-panel .pocket-drop {
+  isolation: isolate; overflow: hidden; z-index: 1; gap: 4px; color: var(--scene-ready, var(--accent));
+}
+.frame .pocket-panel[data-drag=true] .pocket-empty:has(.partner-scene) strong { color: var(--scene-ready, var(--accent)); }
+.frame .pocket-panel .pocket-empty > :not(button) { pointer-events: none; }
+
+/* Fold the second chip behind the first. Keyboard selection, tab focus and hover all reveal it. */
+@container frame (width >= 520px) {
+  .frame .result .quick-tags > .quick-tag { display: inline-flex; }
+  .frame .result .quick-tags > .quick-tag-more { display: inline; }
+  .result .quick-tags { isolation: isolate; }
+  .result:not(:hover,:focus-within,[aria-selected=true]) .quick-tag:nth-child(2) {
+    width: 8px; padding: 0; margin-left: -6px; height: 17px; z-index: -1;
+  }
+  .result:not(:hover,:focus-within,[aria-selected=true]) .quick-tag:nth-child(2) span { opacity: 0; }
+}
+
+/* Keep the distinctive details on the frame and controls, outside the document text. */
+.frame[data-companion=pocket] .launcher header { background: linear-gradient(#ffede6, #fffefd); }
+.frame[data-companion=pocket] .launcher nav button[aria-pressed=true],
+.frame[data-companion=pocket] .launcher footer .action {
+  outline: 1px dashed currentColor; outline-offset: -4px; border-radius: 10px;
+}
+.frame[data-companion=pocket] .launcher nav button[aria-pressed=true] { outline-color: #d98c80; }
+.frame[data-companion=pocket] .launcher .glass-search:focus-within {
+  background: repeating-linear-gradient(90deg, #fc8074 0 3px, transparent 3px 6px) bottom right / 43px 3px no-repeat, white;
+}
+.frame[data-companion=cloud] .launcher header {
+  background: radial-gradient(circle at 7% 100%,white 8%,transparent 9%),
+              radial-gradient(circle at 18% 110%,white 9%,transparent 10%), linear-gradient(#dbeeff,white);
+}
+.frame[data-companion=cloud] .launcher :is(.glass-search,nav button,.result,.type-icon,footer .action) { border-radius: 22px; }
+.frame[data-companion=cloud] .launcher :is(.glass-search,nav button[aria-pressed=true],footer .action) {
+  box-shadow: inset 0 2px 4px #fff7, 0 3px 6px #2e67941f;
+}
+.frame[data-companion=cloud] .launcher .glass-search { background-color: #eff7ff; }
+
+.frame[data-companion=tide] .launcher header { background: linear-gradient(#fdf7e9,#fffefd); }
+.frame[data-companion=tide] .launcher :is(nav button[aria-pressed=true],footer .action) {
+  border-radius: 14px 3px;
+  background-image: repeating-radial-gradient(ellipse at 97% 150%, transparent 0 5px,#278dab32 6px 7px);
+}
+.frame[data-companion=tide] .launcher footer .action {
+  background-image: repeating-radial-gradient(ellipse at 97% 150%,transparent 0 5px,#ffffff20 6px 7px);
+}
+.frame[data-companion=tide] .launcher .result[aria-selected=true] { box-shadow: inset 3px 0 #e58151; }
+
+.frame[data-companion=pixel] .launcher header {
+  background: repeating-linear-gradient(128deg,#cf5645 0 8px,#fff5de 8px 16px,#2c577c 16px 24px,#fff5de 24px 32px) top / 100% 4px no-repeat, #fff9ea;
+}
+.frame[data-companion=pixel] .launcher .glass-search { background: white; border-color:#e4d9be; border-radius: 5px; }
+.frame[data-companion=pixel] .launcher :is(nav button[aria-pressed=true],footer .action) {
+  border-radius: 2px;
+  mask-image: radial-gradient(circle at 3px 0, transparent 1.4px,black 1.6px),
+              radial-gradient(circle at 3px 100%, transparent 1.4px,black 1.6px);
+  mask-size: 6px 100%; mask-composite: intersect;
+}
+.frame[data-companion=pixel] .launcher nav button[aria-pressed=true] { background: #ffe7ab; color: #4d3423; }
+.frame[data-companion=pixel] .launcher .result[aria-selected=true] { background:#fff1ce; }
+.frame[data-companion=pixel] .launcher footer .action { background: #284d70; }
+
+.frame .launcher nav button[aria-pressed]:focus-visible,
+.frame .launcher footer .action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.frame .launcher > header { background: var(--partner-header, transparent); }
+.frame[data-companion=rabbit] .launcher nav button[aria-pressed=true]:focus-visible {
+  box-shadow: inset 0 0 0 2px #fbd06b;
+}

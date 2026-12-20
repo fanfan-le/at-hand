@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { animate, spring } from "animejs";
+import { useCopyFeedback } from "../assets/useCopyFeedback";
+import type { Shape } from "../assets/Greeter";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Keep OS blur, capture and exit synchronous. Only deliberate collapses wait for feedback.
-export function useLauncherMotion(active: boolean, page: string, theme: string, hide: () => void) {
+export function useLauncherMotion(active: boolean, page: string, theme: Shape, hide: () => void) {
   const launcher = useRef<HTMLDivElement>(null);
   const exit = useRef<ReturnType<typeof animate>>();
 
@@ -37,7 +39,9 @@ export function useLauncherMotion(active: boolean, page: string, theme: string, 
     const body = launcher.current?.querySelector("main, .pocket-panel, .vdi-workspace:not([hidden])");
     if (!active || !body || reduced()) return;
     const anim = animate(body, { opacity: [0.55, 1], x: [6, 0], duration: 160, ease: "outQuad" });
-    return () => { anim.revert(); };
+    const tab = theme === "bitbot" && launcher.current?.querySelector("nav [aria-pressed=true]");
+    const blink = tab && animate(tab, { "--eyes": [1, 0.2, 1], duration: 205, ease: "inOutSine" });
+    return () => { anim.revert(); if (blink) blink.revert(); };
   }, [active, page, theme]);
 
   useEffect(() => {
@@ -56,5 +60,7 @@ export function useLauncherMotion(active: boolean, page: string, theme: string, 
       press?.revert();
     };
   }, [active]);
-  return { launcher, collapse, cancelExit };
+
+  const copyFeedback = useCopyFeedback(launcher, theme, active ? page : "hidden");
+  return { launcher, collapse, cancelExit, copyFeedback };
 }

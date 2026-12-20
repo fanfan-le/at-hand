@@ -18,6 +18,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { cachedIcon, sitePage, subscribeIcons } from "../siteIcons";
 import type { UnifiedResult } from "../types";
+import { PixelIcon } from "./PixelIcon";
 import { QuickTags } from "./QuickTags";
 import { isMac, primaryLabel, relativeTime } from "../launcher";
 
@@ -62,6 +63,7 @@ export function describe(entry: UnifiedResult, searching: boolean) {
 }
 
 interface Props {
+  arcade: boolean;
   entries: UnifiedResult[];
   /** Search existing labels from the row without launching the record. */
   searchTag?: (tag: string) => void;
@@ -81,10 +83,11 @@ interface Props {
   configure: () => void;
 }
 
-function Glyph({ kind, icon: Icon }: { kind: string; icon: LucideIcon }) {
+function Glyph({ kind, icon: Icon, arcade }: { kind: string; icon: LucideIcon; arcade?: boolean }) {
+  const pixel = kind === "clip" || kind === "invoice" ? kind : kind === "pdf" || kind === "file" ? "file" : null;
   return (
     <span className={"type-icon " + kind}>
-      <Icon size={17} strokeWidth={1.9} />
+      {arcade && pixel ? <PixelIcon name={pixel} /> : <Icon size={17} strokeWidth={1.9} />}
     </span>
   );
 }
@@ -99,6 +102,7 @@ function WebsiteGlyph({ value }: { /** Saved URL, never the display title or cli
 }
 
 export function ResultList({
+  arcade,
   entries,
   searchTag,
   index,
@@ -159,7 +163,7 @@ export function ResultList({
           >
             {entry.type === "quick" && entry.item.kind === "url"
               ? <WebsiteGlyph value={entry.item.value} />
-              : <Glyph kind={kind} icon={icon} />}
+              : <Glyph kind={kind} icon={icon} arcade={arcade} />}
             <div className="row-copy min-w-0 flex-1">
               <div className="row-title">
                 <strong className="truncate">{title.slice(0, 210)}</strong>
@@ -183,14 +187,14 @@ export function ResultList({
                   title={[primary, hotkey].filter(Boolean).join(" · ")}
                   onClick={(e) => { if (e.detail <= 1) execute(entry); }}>
                   {hotkey && <small>{hotkey}</small>}
-                  {open ? <ArrowUpRight size={15} /> : <Copy size={14} />}
+                  {open ? <ArrowUpRight size={15} /> : arcade ? <PixelIcon name="copy" size={13} /> : <Copy size={14} />}
                 </button>
               ) : hotkey && <small aria-hidden="true">{hotkey}</small>}
               {copy && (
                 <button type="button" className="row-action" aria-label={copyLabel}
                   title={open || !hotkey ? copyLabel : copyLabel + " · " + hotkey}
                   onClick={(e) => { if (e.detail <= 1) copy(entry); }}>
-                  <Copy size={14} />
+                  {arcade ? <PixelIcon name="copy" size={13} /> : <Copy size={14} />}
                 </button>
               )}
             </span>

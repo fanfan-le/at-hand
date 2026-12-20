@@ -11,6 +11,8 @@ import "../assets/material.css";
 import "./themes.css";
 import "./vdi.css";
 import "./desk.css";
+import "./partner-themes.css";
+import "./arcade.css";
 
 const label = isTauriEnv() ? getCurrentWindow().label : "preview";
 if (!isTauriEnv()) document.body.classList.add("browser-stage");

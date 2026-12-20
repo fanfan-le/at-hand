@@ -761,3 +761,12 @@ test("a pixel pet toss rebounds inside the work area and returns to the committe
     }
   }
 });
+
+test("pocket cards preview up to three visible items without guessing file types for directories", () => {
+  const { pocketFormats } = helpers("pocket");
+  const folder = "D:\\资料\\归档.2026";
+  const files = ["C:\\文档\\预算.Xlsx", folder, "/tmp/.env", "/tmp/第四份.pdf"];
+  assert.deepEqual([...pocketFormats(files, new Set([folder]))], ["XLSX", "目录", "文件"]);
+  assert.deepEqual([...pocketFormats(files.slice(3), new Set())], ["PDF"]);
+  assert.deepEqual([...pocketFormats([], new Set())], []);
+});

@@ -116,3 +116,13 @@ export function stitchCanvases(
   }
   return out;
 }
+
+// The fan is a preview, not a grouping operation. Never infer a directory from a suffix.
+export function pocketFormats(paths: string[], folders: ReadonlySet<string>) {
+  return paths.slice(0, 3).map(path => {
+    if (folders.has(path)) return "目录";
+    const ext = fileExt(path);
+    if (!ext) return "文件";
+    return ext.length <= 4 ? ext.toUpperCase() : ext.slice(0, 3).toUpperCase() + "…";
+  });
+}

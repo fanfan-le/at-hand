@@ -186,3 +186,19 @@ test("each bit companion has complete pixel art, interactive poses and eight dia
   assert.equal(isPixelPet("bot"), false);
   assert.equal(isPixelPet("__proto__"), false);
 });
+
+test("every selectable partner has a distinct pocket backdrop and still reacts to incoming files", () => {
+  const css = readFileSync(path.join(__dirname, "../assets/partner-scene.css"), "utf8");
+  const scenes = new Map();
+  require("postcss").parse(css).walkRules(rule => {
+    const match = rule.selector.match(/^\[data-companion="([^"]+)"\] \.scene-art$/);
+    if (match) rule.walkDecls("background", decl => scenes.set(match[1], decl.value));
+  });
+  assert.deepEqual([...scenes.keys()].sort(), [...shapeKeys].sort());
+  assert.equal(new Set(scenes.values()).size, shapeKeys.length);
+  for (const shape of shapeKeys) {
+    const idle = companionPose(shape, false, false);
+    const incoming = companionPose(shape, true, false);
+    assert.notEqual(incoming, idle, shape);
+  }
+});

@@ -2161,3 +2161,38 @@ h2 {
     transform: none;
   }
 }
+
+/* The same companion receives files in the demo and on the desktop. */
+.demo-shell .demo-delivery .demo-receiver {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 10px;
+  padding: 10px 4px; margin-top: 8px; pointer-events: none; color: var(--scene-ink, #393448); font-size: 12px; line-height: 1.5;
+}
+.demo-shell[data-companion=bitbot] .demo-receiver { color: #fff; text-shadow: 0 1px 3px #100b32; }
+.demo-shell[data-companion=bitbot] :is(.demo-head,.demo-tabs) { background: #282348; color: #edeafa; }
+.demo-shell[data-companion=bitbot] .demo-tabs button { border-radius: 2px; color: #ded8fc; }
+.demo-shell[data-companion=bitbot] .demo-tabs button[aria-pressed=true] {
+  color: #19122f; background: #ff75b4; box-shadow: inset 0 -3px #c5337f;
+}
+.demo-shell[data-companion=bitbot] .demo {
+  --panel: #171630; --quiet: #292444; --ink: #f3efff; --muted: #c7bfe1; --border: #51446f;
+  --site-accent: #74f7fe; --site-wash: #22304d; --site-edge: #52d1ee;
+  --action: #9f296e;
+  color: var(--ink); border-radius: 8px;
+}
+.demo-shell[data-companion=bitbot] .demo-tabs button:not([aria-pressed=true]) { background: #282348; color: #ded8fc; }
+.demo-shell[data-companion=bitbot] .demo-tabs button:not([aria-pressed=true]):hover { background: #473762; color: #fff; }
+.demo-shell[data-companion=bitbot] .demo-tabs button[aria-pressed=true] .tab-pill { color: #fff; background: #752454; }
+.demo-shell[data-companion=bitbot] .demo-delivery .demo-receiver { color: #fff; }
+.demo-shell[data-companion=bitbot] .demo-head strong { color: #fff; }
+.site-shell[data-theme=light] .demo-shell:not([data-companion=bitbot]) .demo-head {
+  background: var(--partner-header, var(--quiet));
+}
+.demo-shell:not([data-companion=bitbot]) .demo-tabs button[aria-pressed=true] .tab-pill {
+  background: #0006; color: #fff;
+}
+.demo-shell:is([data-companion=axi],[data-companion=slime]) .demo-tabs button[aria-pressed=true] .tab-pill {
+  background: #0002; color: inherit;
+}
+.demo-shell .demo-delivery [data-over=true] .demo-receiver {
+  outline: 2px solid var(--scene-ready, var(--accent)); outline-offset: -3px;
+}

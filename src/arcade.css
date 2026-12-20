@@ -1,0 +1,136 @@
+/* Scope dark tokens to the launcher. Settings and system dialogs are separate surfaces. */
+.frame[data-companion=bitbot] .launcher {
+  --accent: #6bf5fc;
+  --ink: #f8f4ff;
+  --muted: #b9b5d8;
+  --quiet: #2c294d;
+  --paper: #211f41;
+  --line: #40395c;
+  --canvas: #16162c;
+  --divider: #42395e;
+  --action: #ff529d;
+  --edge: #7e759c;
+  --wash: #352557;
+  --alloy: #1d173a;
+  --accept: #67f5dd;
+  --accept-soft: #153741;
+  --focus: #67f5ff;
+  color-scheme: dark;
+  --cut:polygon(0 10px,5px 10px,5px 5px,10px 5px,10px 0,calc(100% - 10px) 0,calc(100% - 10px) 5px,calc(100% - 5px) 5px,calc(100% - 5px) 10px,100% 10px,100% calc(100% - 10px),calc(100% - 5px) calc(100% - 10px),calc(100% - 5px) calc(100% - 5px),calc(100% - 10px) calc(100% - 5px),calc(100% - 10px) 100%,10px 100%,10px calc(100% - 5px),5px calc(100% - 5px),5px calc(100% - 10px),0 calc(100% - 10px));
+  --chip:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px));
+  position: relative; isolation: isolate; background: linear-gradient(115deg,#ed8fe9,#845db4 17%,#684e99 58%,#e553a2 92%); border: 0; border-radius: 0; clip-path: var(--cut); padding: 2px; box-shadow: none; color: var(--ink); }
+.frame[data-companion=bitbot] .launcher:before { content: ''; position: absolute; inset: 2px; clip-path: var(--cut); background: #15152c; z-index: -1; }
+.frame[data-companion=bitbot] .launcher header { background: linear-gradient(180deg,#403564 0%,#2a254a 100%); gap: 9px; padding-inline: 12px; }
+.frame[data-companion=bitbot] .launcher header .brand { width: 42px; height: 44px; position: relative; justify-content: center; overflow: visible; }
+.frame[data-companion=bitbot] .launcher header .brand .companion-motion { width: 51px; height: 51px; flex: none; filter: drop-shadow(0 2px 0 #151125); }
+.frame[data-companion=bitbot] .launcher .brand .bit-stage .bit-line { z-index: 5; left: 0; bottom: 1px; max-width: none; clip-path: var(--chip); border-radius: 0; background: #fbcb52; color: #191227; }
+.frame[data-companion=bitbot] .launcher header .glass-search { position: relative; background: #101127; border: 0; border-radius: 0; box-shadow: inset 0 -2px #645495,inset 0 2px #0d091c; clip-path: var(--chip); color: #8edfee; padding-inline: 12px; gap: 9px; }
+.frame[data-companion=bitbot] .launcher header .glass-search:focus-within { box-shadow: inset 0 -2px #52e7f3,inset 0 1px #0c0a20; }
+.frame[data-companion=bitbot] .launcher header .glass-search:after { content: ""; position: absolute; right: 1px; bottom: 0; width: 28px; height: 2px; background: repeating-linear-gradient(115deg,#ff539b 0 4px,#161028 4px 6px); }
+.frame[data-companion=bitbot] .launcher .searchbar input { color: white; background: transparent; caret-color: #50f7fb; }
+.frame[data-companion=bitbot] .launcher .searchbar input::placeholder { color: #b5b2d4; }
+.frame[data-companion=bitbot] .launcher kbd { border: 1px solid #5a527c; box-shadow: 0 2px #0e0d23; color: #d1c8f7; background: #2a264b; font: 11px Menlo,monospace; border-radius: 3px; }
+.frame[data-companion=bitbot] .launcher .tools button,.frame[data-companion=bitbot] .launcher .more-tools summary { border-radius: 3px; color: #ded5fa; background: transparent; }
+.frame[data-companion=bitbot] .launcher .tools button:hover,.frame[data-companion=bitbot] .launcher .more-tools summary:hover { color: #6bf5fc; background: #4d4278; }
+.frame[data-companion=bitbot] .launcher nav { background: #2a254a; border-bottom: 1px solid #534771; padding: 0 10px 6px; gap: 5px; }
+.frame[data-companion=bitbot] .launcher nav button,.frame[data-companion=bitbot] .launcher nav select,.frame[data-companion=bitbot] .launcher nav .vdi-hint { color: #c6bfdf; background: transparent; border: 0; border-radius: 0; }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed] { --eyes: 1; padding-inline: 6px; clip-path: var(--chip); }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed=true] { color: #18132b; background: #fc68ae; box-shadow: inset 0 -3px #c5337f,inset 0 2px #ffa4d2; font-weight: 800; text-shadow: 0 1px #ffafd0; }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed]::before { transform: scaleY(var(--eyes)); content: ""; height: 4px; width: 4px; margin: 0 7px 0 0; background: #241430; box-shadow: 6px 0 #241430; }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed=false]:hover { color: white; background: #4b4072; }
+.frame[data-companion=bitbot] .launcher :is(main,.results,.desk,.desk-body,.desk-body article,.vdi-workspace,.vdi-panel,.vdi-target,.vdi-panes>section,.vdi-workspace footer) { background: #15152c; color: var(--ink); border-color: #453961; }
+.frame[data-companion=bitbot] .launcher :is(.result,.result:hover) { background: transparent; border: 0; box-shadow: none; color: var(--ink); border-radius: 0; position: relative; clip-path: var(--chip); }
+.frame[data-companion=bitbot] .launcher .result:hover { background: #242342; }
+.frame[data-companion=bitbot] .launcher .result[aria-selected=true] { color: white; background: linear-gradient(100deg,#1b4057,#232c4b 80%); box-shadow: inset 3px 0 #5eeced; }
+.frame[data-companion=bitbot] .launcher .result[aria-selected=true]:before { content: ''; position: absolute; right: 1px; top: 0; width: 19px; height: 4px; background: repeating-linear-gradient(115deg,#55dde4 0 3px,transparent 3px 6px); }
+.frame[data-companion=bitbot] .launcher .result .row-actions button { background: #2b294a; color: #dfd4ff; border-radius: 4px; box-shadow: none; }
+.frame[data-companion=bitbot] .launcher .result[aria-selected=true] .row-actions button { color: #70fcff; background: #183044; }
+.frame[data-companion=bitbot] .launcher .result .row-actions button:hover { color: #16132c; background: #7afaff; }
+.frame[data-companion=bitbot] .launcher .result :is(.subtitle,.kind-label,small),.frame[data-companion=bitbot] .launcher footer .preview,.frame[data-companion=bitbot] .launcher footer .secondary { color: #b5b1d1; }
+.frame[data-companion=bitbot] .launcher .result .type-icon:where(:not(.site-icon)) { background: #28264a; color: #b2a8ff; border-radius: 0; clip-path: var(--chip); box-shadow: none; }
+.frame[data-companion=bitbot] .launcher .result[aria-selected=true] .type-icon:where(:not(.site-icon)) { background: #132337; color: #71faff; }
+.frame[data-companion=bitbot] .launcher .result .type-icon.pdf { color: #ff76b8; background: #37213e; }
+.frame[data-companion=bitbot] .launcher .result .type-icon.invoice { color: #ffd154; background: #372a2c; }
+.frame[data-companion=bitbot] .launcher .quick-tag { background: #2e284d; color: #ccc1f7; border-color: #514773; border-radius: 2px; }
+.frame[data-companion=bitbot] .launcher .quick-tag[data-tone=rose] { color: #ffa6ce; background: #3c2346; border-color: #71416b; }
+.frame[data-companion=bitbot] .launcher footer { border-top: 1px solid #51436a; background: #26213e; color: white; padding-inline: 14px; }
+.frame[data-companion=bitbot] .launcher footer .primary-glass { border: 0; color: #23132e; background: #ff67ac; box-shadow: inset 0 -3px #be2a76,inset 0 2px #ffa4d2; border-radius: 0; clip-path: var(--chip); font-weight: 800; }
+.frame[data-companion=bitbot] .launcher footer .primary-glass:hover { background: #ff90bf; }
+.frame[data-companion=bitbot] .launcher .pocket-empty,.frame[data-companion=bitbot] .launcher .vdi-empty { background: radial-gradient(ellipse at 50% 90%,#482065,#1d173c 60%,#151830); border: 1px solid #605081; border-radius: 0; clip-path: var(--chip); position: relative; isolation: isolate; color: white; overflow: hidden; gap: 4px; text-shadow: 0 1px 3px #000; }
+.frame[data-companion=bitbot] .launcher .pocket-empty p,.frame[data-companion=bitbot] .launcher .vdi-empty span { color: #d9d6f9; }
+.frame[data-companion=bitbot] .launcher .pocket-empty strong { color: white; }
+.frame[data-companion=bitbot] .launcher .pocket-tools button,.frame[data-companion=bitbot] .launcher .pocket-options { background: #30294b; color: #c7beeb; border: 0; border-radius: 0; clip-path: var(--chip); }
+.frame[data-companion=bitbot] .launcher .pocket-options { background: transparent; }
+.frame[data-companion=bitbot] .launcher .pocket-options summary { color: #c3bbde; }
+.frame[data-companion=bitbot] .launcher .pocket-options button { background: var(--wash); }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed=true]:hover { background: #ff7eb8; color: #18132b; }
+.frame[data-companion=bitbot] .launcher .vdi-row:hover,.frame[data-companion=bitbot] .launcher .vdi-modes button[aria-pressed=true] { color: #8bf9ff; background: #413364; clip-path: var(--chip); border-radius: 0; }
+.frame[data-companion=bitbot] .launcher .vdi-footer { background: #26213e; }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed=false]::before { opacity: 0; }
+.frame[data-companion=bitbot] .launcher nav button[aria-pressed]:active,
+.frame[data-companion=bitbot] .launcher footer .action:active { translate: 0 2px; box-shadow: inset 0 2px #bd267b; }
+.frame[data-companion=bitbot] .launcher :is(.clip-content,.field,.detail-action,.detail-icon-btn,.vdi-location,
+  .vdi-modes,.vdi-recent,.vdi-toolbar,.more-tools>div,.detail,.delivery-list li,.desk-row,.pocket-batch,.pocket-confirm) {
+  color: var(--ink); background: #242040; border-color: #544b78; border-radius: 4px; box-shadow: none;
+}
+.frame[data-companion=bitbot] .launcher :is(.field,.detail-action,.detail-icon-btn):enabled:hover {
+  color: var(--accent); background: #363058;
+}
+.frame[data-companion=bitbot] .launcher :is(.text-slate-500,.text-slate-600,.text-slate-400,.legend,.empty p,.pocket-options summary) {
+  color: var(--muted);
+}
+.frame[data-companion=bitbot] .launcher :is(.detail-action-primary,.vdi-footer .primary-glass) {
+  background: #ff67ac; color: #23132e;
+}
+.frame[data-companion=bitbot] .launcher .pocket-panel .desk-row { border-left: 2px solid var(--accent); padding-inline: 7px; }
+.frame[data-companion=bitbot] .launcher .pocket-panel .desk-row button { background: #38345a; color: #dfd6ff; }
+.frame[data-companion=bitbot] .launcher .pocket-panel .desk-row button:hover { color: #7afaff; background: #17172d; }
+.frame[data-companion=bitbot] .pocket-formats i:first-child { color: #ff89c5; }
+.frame[data-companion=bitbot] .pocket-formats i:nth-child(2) { color: #c0a2ff; }
+.frame[data-companion=bitbot] .launcher :is(.text-rose-700,.text-red-600) { color: #ff9cab; }
+.frame[data-companion=bitbot] .launcher .vdi-panel .vdi-empty { background-color: #251c43; background-position: center; background-size: cover; }
+.frame[data-companion=bitbot] .launcher footer .copy-meter {
+  display: flex; align-items: center; gap: 2px; color: #ff69a9; margin-right: auto;
+}
+.copy-meter svg { margin-right: 3px; }
+.copy-meter i { width: 4px; height: 8px; background: currentColor; transform: skew(-17deg); }
+.copy-meter i:nth-last-child(-n+2) { opacity: .32; }
+.frame[data-companion=bitbot] .launcher button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+@container frame (width < 540px) {
+  .frame[data-companion=bitbot] .launcher footer .copy-meter,
+  .frame[data-companion=bitbot] .launcher nav button[aria-pressed]::before { display: none; }
+}
+@container frame (width < 700px) {
+  .frame[data-companion=bitbot] .launcher footer:has(.batch-open) .copy-meter { display: none; }
+}
+.frame[data-companion=bitbot] .launcher .detail :is(.text-slate-950,.text-slate-700) { color: var(--ink); }
+.frame[data-companion=bitbot] .launcher .detail .text-violet-700 { color: #c2b6ff; }
+.frame[data-companion=bitbot] .launcher .detail [class~="bg-white/85"] {
+  background: #19162f; border-color: var(--line);
+}
+.frame[data-companion=bitbot] .launcher .quick-tag[data-tone=amber] { color: #ffdc89; background: #45321c; }
+.frame[data-companion=bitbot] .launcher .quick-tag[data-tone=teal] { color: #70f7db; background: #16363b; }
+.frame[data-companion=bitbot] .launcher .quick-tag[data-tone=blue] { color: #94d5ff; background: #1d324e; }
+.frame[data-companion=bitbot] .launcher .quick-tag-more { color: #e5dbff; }
+.frame[data-companion=bitbot] .launcher .result .type-icon.sheet { color: #70f7db; background: #16363b; }
+.frame[data-companion=bitbot] .launcher .result .type-icon.image { color: #c68dff; background: #311d50; }
+.frame[data-companion=bitbot] .launcher .result .row-action:has(small):not(:hover) { background: transparent; }
+.frame[data-companion=bitbot] .launcher .vdi-empty span { text-shadow: 0 1px 3px #0b0523; }
+.frame[data-companion=bitbot] .launcher .vdi-panel .vdi-empty {
+  background-image: linear-gradient(90deg,transparent,#231640c9 23% 77%,transparent),url("../assets/bit-city.svg");
+}
+.frame[data-companion=bitbot] .launcher .pocket-panel .pocket-batch button:enabled:hover {
+  background: #39365d; color: white;
+}
+.frame[data-companion=bitbot] .launcher .pocket-panel .pocket-tools button:enabled:hover { background: #443c66; color: white; }
+.frame[data-companion=bitbot] .launcher .pocket-panel .desk-row button:last-child:enabled:hover,
+.frame[data-companion=bitbot] .launcher .pocket-panel .pocket-clear:enabled:hover { color: #ffd0df; background: #6f2152; }
+.frame[data-companion=bitbot] .launcher .quick-tag-bar { background-color: #242040; }
+.frame[data-companion=bitbot] .launcher .update-banner { color: #fff; background: #392f5d; }
+.frame[data-companion=bitbot] .launcher .quick-tag:focus-visible { outline-color: var(--accent); }
+@media (forced-colors: active) {
+  .frame[data-companion=bitbot] .launcher nav [aria-pressed=true],
+  .frame[data-companion=bitbot] .launcher .result[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+}

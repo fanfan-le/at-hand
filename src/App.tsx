@@ -80,6 +80,7 @@ import type {
 
 import { CompanionFace } from "../assets/CompanionFace";
 import { dockShapes } from "../assets/Greeter";
+import { PixelIcon } from "./components/PixelIcon";
 import { useLauncherMotion } from "./useLauncherMotion";
 import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
@@ -128,6 +129,7 @@ const fileGroups = [
 ];
 export function App() {
   const dock = useDock();
+  const arcade = dock.shape === "bitbot";
   const side = dockSide(dock);
   const [shotKeys, setShotKeys] = useState(readKeys);
   const [capturing, setCapturing] = useState(false);
@@ -269,7 +271,7 @@ export function App() {
       return true;
     }
   });
-  const { launcher, collapse: fold, cancelExit } = useLauncherMotion(
+  const { launcher, collapse: fold, cancelExit, copyFeedback } = useLauncherMotion(
     active, pocketOpen ? "pocket" : vdiOpen ? "vdi" : scope + detail, dock.shape, collapse,
   );
   const openPanel = useCallback((peek = false) => {
@@ -829,6 +831,7 @@ export function App() {
   async function copyPart(value: string, label: string) {
     try {
       await api.copyText(value);
+      copyFeedback();
       bumpStats({ actions: 1, savedChars: value.length });
       emitMood("happy", "已复制");
       notify("已复制" + label);
@@ -860,6 +863,7 @@ export function App() {
             notify(`已打开：${entry.item.title}`);
           } else {
             await api.copyText(text);
+            copyFeedback();
             bumpStats({ actions: 1, savedChars: text.length });
             emitMood("happy", "已递给你");
             notify(`已复制：${entry.item.title}`);
@@ -881,6 +885,7 @@ export function App() {
           notify(`已打开文件：${entry.item.name}`);
         } else {
           await api.copyText(entry.item.content);
+          copyFeedback();
           bumpStats({ actions: 1, savedChars: entry.item.content.length });
           emitMood("happy", "已复制");
           notify("已复制到剪贴板");
@@ -892,7 +897,7 @@ export function App() {
         notify("操作失败 · " + String(e));
       }
     },
-    [collapse, notify, refreshSearch, settings.hideAfterCopy, pending, draft, selected],
+    [collapse, copyFeedback, notify, refreshSearch, settings.hideAfterCopy, pending, draft, selected],
   );
 
   const secondary = useCallback(async () => {
@@ -1132,13 +1137,13 @@ export function App() {
           onPointerDownCapture={activatePreview} onWheelCapture={activatePreview}
           onKeyDownCapture={activatePreview} onInputCapture={activatePreview}>
           <header data-tauri-drag-region>
-            <div className="brand" data-pocket-drop data-tauri-drag-region
+            <div className="brand" data-copy-face data-pocket-drop data-tauri-drag-region
               role="img" aria-label={dockShapes[dock.shape].name} title="拖动窗口 · 拖文件或文件夹到这里暂存">
               <CompanionFace shape={dock.shape} pixel={{ ...dock.pixel, panel: true, busy: pending || delivering }}
                 loaded={basket.length > 0} paused={!active || modal} />
             </div>
             <div className="searchbar glass-search">
-              <Search size={18} aria-hidden="true" />
+              {arcade ? <PixelIcon name="search" /> : <Search size={18} aria-hidden="true" />}
               <input
                 ref={inputRef}
                 autoFocus={active && !preview}
@@ -1192,7 +1197,7 @@ export function App() {
                 title={`添加常用内容 (${modifier}N)`}
                 aria-label="新增速查"
               >
-                <Plus size={16} />
+                {arcade ? <PixelIcon name="add" /> : <Plus size={16} />}
                 <span>新增</span>
               </button>
               {updateState.available && (
@@ -1401,7 +1406,7 @@ export function App() {
             />
           )}
           {pocketOpen && (
-            <PocketPanel paths={basket} folders={folders} filter={pocketFilter} clearFilter={() => setPocketFilter("")}
+            <PocketPanel shape={dock.shape} onCopied={copyFeedback} paths={basket} folders={folders} filter={pocketFilter} clearFilter={() => setPocketFilter("")}
               stash={stash} removePaths={removePaths} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit}
               send={addFiles} restore={() => { localStorage.removeItem("hidden-recent"); setHiddenFiles([]); }} />
           )}
@@ -1414,6 +1419,7 @@ export function App() {
           )}
           <main aria-busy={pending} className={selected ? "" : "no-result"}>
             <ResultList
+              arcade={arcade}
               entries={unified}
               searchTag={searchTag}
               context={(entry,i,x,y)=>{
@@ -1710,6 +1716,11 @@ export function App() {
                 <ListChecks size={15} /> 多选
               </button>
             )}
+            {selected && arcade && (
+              <span className="copy-meter" aria-hidden="true">
+                <PixelIcon name="heart" /><i /><i /><i /><i /><i />
+              </span>
+            )}
             <span className="legend">
               <kbd>↑ ↓</kbd> 选择
             </span>
@@ -1734,7 +1745,7 @@ export function App() {
                   disabled={pending || draft?.trim() === ""}
                   onClick={() => executePrimary(selected)}
                 >
-                  {draft !== null ? "复制改写内容" : primaryLabel(selected)} <CornerDownLeft size={14} />
+                  {draft !== null ? "复制改写内容" : primaryLabel(selected)} {arcade ? <PixelIcon name="enter" /> : <CornerDownLeft size={14} />}
                 </button>
               </>
             )}
