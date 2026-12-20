@@ -611,7 +611,7 @@ pub fn run() {
             drops::take_dropped_files,
             pocket::pocket_read,
             pocket::pocket_change,
-            pocket_drag::drag_pocket_file,
+            pocket_drag::drag_pocket_files,
             drops::paste_pocket_files,
             drops::vdi_pointer_held,
             selection::bind_selection,

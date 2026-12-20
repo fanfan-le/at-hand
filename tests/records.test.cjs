@@ -770,3 +770,28 @@ test("pocket cards preview up to three visible items without guessing file types
   assert.deepEqual([...pocketFormats(files.slice(3), new Set())], ["PDF"]);
   assert.deepEqual([...pocketFormats([], new Set())], []);
 });
+
+test("floating pocket multi-drag follows the chosen paths through scrolling and reorder", () => {
+  const { emptySelection, toggleTrayItem, keepRecent, trayDragPaths } = helpers("../assets/pocketTray");
+  const items = ["d1/a", "b", "c", "d", "e", "d2/a"];
+  const first = toggleTrayItem(emptySelection, items, items[5], false);
+  const pair = toggleTrayItem(first, items, items[0], false);
+  assert.deepEqual([...trayDragPaths(items, pair.paths, items[5])], ["d1/a", "d2/a"]);
+  assert.deepEqual([...trayDragPaths(items, pair.paths, "c")], ["c"]);
+  assert.deepEqual([...trayDragPaths(items, pair.paths, "missing")], []);
+  const next = ["new", "d2/a", "b"];
+  const kept = keepRecent(pair, next);
+  assert.deepEqual([...kept.paths], ["d2/a"]);
+  assert.deepEqual([...toggleTrayItem(kept, next, "d2/a", false).paths], []);
+  assert.deepEqual([...keepRecent(kept, items).paths], ["d2/a"]);
+});
+
+test("floating pocket shift selection expands and shrinks from a stable anchor", () => {
+  const { emptySelection, toggleTrayItem, trayDragPaths } = helpers("../assets/pocketTray");
+  const items = ["a", "b", "c", "d", "e", "f"];
+  const anchor = toggleTrayItem(emptySelection, items, "d", false);
+  const up = toggleTrayItem(anchor, items, "a", true);
+  assert.deepEqual([...up.paths], ["a", "b", "c", "d"]);
+  assert.deepEqual([...toggleTrayItem(up, items, "e", true).paths], ["d", "e"]);
+  assert.deepEqual([...trayDragPaths(items, items, "d")], items);
+});

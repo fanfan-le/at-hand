@@ -21,3 +21,31 @@ export function pocketTray(pet: Rect, stage: Rect, count: number) {
       : clamp(y + (pet.height - height) / 2, stage.height - height) - y,
   };
 }
+
+// Native tray selection is keyed by path, never by a slot that can be reused after a drop.
+export type TraySelection = { paths: string[]; anchor?: string };
+export const emptySelection: TraySelection = { paths: [] };
+
+export function keepRecent(selection: TraySelection, items: string[]): TraySelection {
+  const paths = selection.paths.filter(path => items.includes(path));
+  return paths.length === selection.paths.length ? selection
+    : { paths, anchor: paths.includes(selection.anchor ?? "") ? selection.anchor : undefined };
+}
+
+export function toggleTrayItem(selection: TraySelection, items: string[], path: string, shift: boolean): TraySelection {
+  const from = items.indexOf(selection.anchor ?? "");
+  const to = items.indexOf(path);
+  if (to < 0) return selection;
+  if (shift && from >= 0) {
+    return { paths: items.slice(Math.min(from, to), Math.max(from, to) + 1), anchor: selection.anchor };
+  }
+  const paths = selection.paths.includes(path)
+    ? selection.paths.filter(p => p !== path) : [...selection.paths, path];
+  return { paths, anchor: paths.includes(path) ? path : paths[paths.length - 1] };
+}
+
+// Starting on an unchecked row must never export the previous selection by surprise.
+export function trayDragPaths(items: string[], selected: string[], path: string) {
+  if (!items.includes(path)) return [];
+  return selected.includes(path) ? items.filter(p => selected.includes(p)) : [path];
+}

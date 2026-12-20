@@ -71,7 +71,7 @@ bool desk_primary_pressed(void) {
     @autoreleasepool { return ([NSEvent pressedMouseButtons] & 1) != 0; }
 }
 
-// Share the original file URL with a drop target. Never request a move or a delete.
+// Share the original file URLs with a drop target. Never request a move or a delete.
 @interface DeskPocketSource : NSObject <NSDraggingSource>
 @end
 @implementation DeskPocketSource
@@ -81,14 +81,29 @@ bool desk_primary_pressed(void) {
 }
 @end
 
+// Build one file URL per item so destinations receive real files, including mixed directories.
+static NSArray<NSDraggingItem *> *desk_drag_items(const char *const *paths, size_t count, NSPoint local) {
+    if (!paths || !count) return nil;
+    NSMutableArray<NSDraggingItem *> *items = [NSMutableArray arrayWithCapacity:count];
+    for (size_t i = 0; i < count; ++i) {
+        NSString *name = paths[i] ? [NSString stringWithUTF8String:paths[i]] : nil;
+        if (!name.isAbsolutePath) return nil;
+        NSURL *url = [NSURL fileURLWithPath:name];
+        NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:name];
+        CGFloat offset = MIN(i, 3) * 4;
+        [item setDraggingFrame:NSMakeRect(local.x - 16 + offset, local.y - 16 - offset, 32, 32) contents:icon];
+        [items addObject:item];
+    }
+    return items;
+}
+
 // The WebView has already crossed the drag threshold. AppKit owns the rest of the gesture.
-bool desk_drag_file(void *ns_window, const char *path) {
+bool desk_drag_files(void *ns_window, const char *const *paths, size_t count) {
     @autoreleasepool {
         NSWindow *window = (__bridge NSWindow *)ns_window;
         NSView *view = window.contentView;
-        if (!view || !path || !desk_primary_pressed()) return false;
-        NSString *name = [NSString stringWithUTF8String:path];
-        if (!name.length) return false;
+        if (!view || !desk_primary_pressed()) return false;
         static DeskPocketSource *source;
         if (!source) source = [DeskPocketSource new];
         NSPoint point = window.mouseLocationOutsideOfEventStream;
@@ -98,11 +113,9 @@ bool desk_drag_file(void *ns_window, const char *path) {
             location:point modifierFlags:NSEvent.modifierFlags
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
             context:nil eventNumber:0 clickCount:1 pressure:1];
-        NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:name]];
-        NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:name];
-        [item setDraggingFrame:NSMakeRect(local.x - 16, local.y - 16, 32, 32) contents:icon];
-        if (!drag || !desk_primary_pressed()) return false;
-        return [view beginDraggingSessionWithItems:@[item] event:drag source:source] != nil;
+        NSArray<NSDraggingItem *> *items = desk_drag_items(paths, count, local);
+        if (!drag || !items.count || !desk_primary_pressed()) return false;
+        return [view beginDraggingSessionWithItems:items event:drag source:source] != nil;
     }
 }
 

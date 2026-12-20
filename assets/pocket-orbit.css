@@ -50,7 +50,35 @@
   border-radius: 17px;
   color: #322925;
   font: 500 12px/1.3 system-ui, sans-serif;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.orbit-rows { overflow-y: auto; overscroll-behavior: contain; }
+.orbit-header { display: flex; align-items: center; flex: none; }
+.orbit-header .orbit-batch {
+  flex: none;
+  padding: 0 6px;
+  height: 26px;
+  color: var(--accent);
+  font: 600 11.5px system-ui, sans-serif;
+}
+.orbit-header .orbit-batch:hover { background: var(--wash); }
+.orbit-item .orbit-check { flex: none; width: 21px; height: 100%; padding: 0; }
+.orbit-check span {
+  display: grid; place-items: center; width: 15px; height: 15px;
+  border-radius: 5px; border: 1.5px solid #a49b92;
+}
+.orbit-item[data-checked=true] { background: var(--wash); }
+.orbit-check:hover span { border-color: var(--accent); }
+.orbit-check[aria-pressed=true] span {
+  color: white; background: var(--accent); border-color: var(--accent);
+}
+@container (max-width: 205px) {
+  .orbit-item:has(.orbit-check) .orbit-paper { display: none; }
+  .orbit-header .orbit-batch { padding: 0 3px; }
+  .orbit-header .orbit-all svg { display: none; }
+
 }
 .orbit-tray button, .orbit-item {
   display: flex;
@@ -64,7 +92,7 @@
 }
 .orbit-tray .orbit-all {
   justify-content: space-between;
-  width: 100%;
+  flex: 1; min-width: 0;
   height: 32px;
   color: var(--accent);
   padding: 0 8px;
