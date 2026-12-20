@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, Window};
 
+const TRAY_LIMIT: usize = 6;
+
 #[derive(Default)]
 pub struct Pocket(Mutex<Snapshot>);
 
@@ -13,16 +15,16 @@ impl Pocket {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).paths.is_empty()
     }
 
-    // Only allow paths exposed to the six visible ring slots.
-    pub fn in_ring(&self, path: &str) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .paths
-            .iter()
-            .rev()
-            .take(6)
-            .any(|p| p == path)
+    // Validate the entire request against a single snapshot, including after the UI handoff.
+    pub fn in_ring(&self, paths: &[String]) -> bool {
+        if paths.is_empty() || paths.len() > TRAY_LIMIT {
+            return false;
+        }
+        let bag = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let recent = &bag.paths[bag.paths.len().saturating_sub(TRAY_LIMIT)..];
+        paths.iter().enumerate().all(|(i, path)| {
+            !paths[..i].contains(path) && recent.contains(path)
+        })
     }
 }
 
@@ -74,7 +76,7 @@ impl Snapshot {
     fn for_window(&self, label: &str) -> Self {
         let mut view = self.clone();
         if label == "island" {
-            view.paths = self.paths.iter().rev().take(6).cloned().collect();
+            view.paths = self.paths.iter().rev().take(TRAY_LIMIT).cloned().collect();
             view.folders.retain(|path| view.paths.contains(path));
         }
         view
@@ -205,6 +207,25 @@ pub fn test_paths(app: &AppHandle) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drag_only_accepts_distinct_references_still_in_the_tray() {
+        let paths: Vec<_> = (0..8).map(|i| format!("file-{i}")).collect();
+        let pocket = Pocket::default();
+        let tray = pocket.0.lock().unwrap().apply(
+            Change::Add { paths: paths.clone(), folders: vec![paths[6].clone()] }, "island",
+        ).snapshot.paths;
+        assert!(pocket.in_ring(&tray));
+        assert!(pocket.in_ring(&tray[..1]));
+        assert!(!pocket.in_ring(&[]));
+        assert!(!pocket.in_ring(&paths));
+        assert!(!pocket.in_ring(&[paths[1].clone(), paths[7].clone()]));
+        assert!(!pocket.in_ring(&[paths[6].clone(), paths[6].clone()]));
+        pocket.0.lock().unwrap().apply(Change::Remove { paths: vec![paths[6].clone()] }, "main");
+        assert!(!pocket.in_ring(&tray));
+        assert!(pocket.in_ring(&tray[..1]));
+    }
+
     #[test]
     fn dormant_panel_cannot_overwrite_new_drops_or_resurrect_removed_paths() {
         let mut bag = Snapshot::default();

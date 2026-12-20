@@ -390,7 +390,7 @@ export function Island({
           pointer={pocketPointer} receiving={drag}
           remove={(path) => (onRemove ?? remove)([path])}
           reveal={isTauriEnv() ? (path) => api.revealInFolder(path, true) : undefined}
-          dragFile={isTauriEnv() ? (path) => invoke<void>("drag_pocket_file", { path }) : undefined}
+          dragFiles={isTauriEnv() ? (paths) => invoke<void>("drag_pocket_files", { paths }) : undefined}
           expand={expandPocket} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>
       )}
     </div>

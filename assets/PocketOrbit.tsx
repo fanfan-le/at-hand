@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, Copy, Paperclip, X } from "lucide-react";
-import { pocketTray, type Edge } from "./pocketTray";
+import { Check, ChevronRight, Copy, Paperclip, X } from "lucide-react";
+import { emptySelection, keepRecent, pocketTray, toggleTrayItem, trayDragPaths, type Edge } from "./pocketTray";
 import "./pocket-orbit.css";
 
 // A new reference triggers one nod. Deletion, reopening and hovering never replay it.
@@ -46,7 +46,7 @@ type Props = {
   /** Discard the reference only, without opening the panel or touching the original. */
   remove: (path: string) => Promise<void>;
   /** Native desktop only. Browsers cannot offer filesystem references to other apps. */
-  dragFile?: (path: string) => Promise<void>;
+  dragFiles?: (paths: string[]) => Promise<void>;
 };
 
 // Use the extension for recognition at a glance. A file is never read or opened on hover.
@@ -91,9 +91,10 @@ function PocketFile({ suffix, tone }: ReturnType<typeof describe>) {
 }
 
 // The badge and tray are siblings of the pet so file clicks never trigger its drag or launcher.
-export function PocketOrbit({ pointer, receiving, count, recent, folders, side = "right", offsetX, offsetY, expand, open, reveal, copy, remove, dragFile }: Props) {
+export function PocketOrbit({ pointer, receiving, count, recent, folders, side = "right", offsetX, offsetY, expand, open, reveal, copy, remove, dragFiles }: Props) {
   const [visible, setVisible] = useState(false);
-  const [selected, select] = useState("");
+  const [hovered, hover] = useState("");
+  const [selection, setSelection] = useState(emptySelection);
   const [status, report] = useState("");
   const [placement, place] = useState<ReturnType<typeof pocketTray>>();
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -105,7 +106,21 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   const dismissed = useRef(false);
   const grip = useRef<{ id: number; x: number; y: number }>();
   const dragged = useRef(false);
-  const items = recent.slice(0, 3);
+  const items = dragFiles ? recent : recent.slice(0, 3);
+  const multi = !!dragFiles && items.length > 1;
+  const selected = multi ? keepRecent(selection, items) : emptySelection;
+  const picked = selected.paths.length;
+
+  useLayoutEffect(() => {
+    if (selected !== selection) setSelection(selected);
+  }, [selection, selected]);
+
+  function toggleItem(path: string, shift: boolean) {
+    if (pending.current) return;
+    report("");
+    setSelection(toggleTrayItem(selected, items, path, shift));
+  }
+
 
   // Measure again once Tauri has enlarged the transparent window without moving the pet.
   useLayoutEffect(() => {
@@ -163,8 +178,9 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
     keepOpen();
     if (visible || receiving) return;
     clicked.current = false;
+    setSelection(emptySelection);
     place(undefined);
-    select("");
+    hover("");
     report("");
     setVisible(true);
   }
@@ -194,8 +210,8 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
     keepOpen();
     clearTimeout(clearItem.current);
     clearItem.current = undefined;
-    if (!pending.current && path !== selected) {
-      select(path);
+    if (!pending.current && path !== hovered) {
+      hover(path);
       report("");
     }
   }
@@ -205,7 +221,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
     if (clearItem.current !== undefined || pending.current) return;
     clearItem.current = window.setTimeout(() => {
       clearItem.current = undefined;
-      if (!pending.current && !grip.current) select("");
+      if (!pending.current && !grip.current) hover("");
     }, 200);
   }
 
@@ -221,7 +237,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
         if (target.closest(".orbit-count") && !dismissed.current) showTray();
         const item = target.closest<HTMLElement>(".orbit-item");
         if (item) inspect(items[Number(item.dataset.slot)] || "");
-        else if (selected) leaveItem();
+        else if (hovered) leaveItem();
       } else {
         dismissed.current = false;
         if (visible) retractAfterLeave();
@@ -233,7 +249,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   // Capture the pointer across the small file chip. A slight tremor still counts as a click.
   function begin(event: React.PointerEvent<HTMLButtonElement>) {
     dragged.current = false;
-    if (!dragFile || pending.current || event.button !== 0 || !event.isPrimary) return;
+    if (!dragFiles || pending.current || event.button !== 0 || !event.isPrimary) return;
     grip.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -241,14 +257,14 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   // Release browser capture before handing off to OLE or AppKit. A drop never copies text.
   async function move(event: React.PointerEvent<HTMLButtonElement>, path: string) {
     const start = grip.current;
-    if (!start || event.pointerId !== start.id || !dragFile || !(event.buttons & 1)) return;
+    if (!start || event.pointerId !== start.id || !dragFiles || !(event.buttons & 1)) return;
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
     grip.current = undefined;
     dragged.current = true;
     pending.current = true;
     event.currentTarget.releasePointerCapture(event.pointerId);
     try {
-      await dragFile(path);
+      await dragFiles(trayDragPaths(items, selected.paths, path));
       setVisible(false);
     } catch (error) {
       report(String(error));
@@ -286,13 +302,13 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
     }
   }
 
-  // Keep neighbouring entries available, including the next item beyond the three shown.
+  // Removing a reference never deletes its original.
   async function removeOne(path: string) {
     if (pending.current) return;
     pending.current = true;
     try {
       await remove(path);
-      select("");
+      hover("");
       report("已移出口袋");
       if (!anchorRef.current?.matches(":hover")) retractAfterLeave();
     } catch {
@@ -317,44 +333,70 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
       </button>
       {visible && placement && (
         <div className="orbit-tray" role="group" aria-label="最近暂存的文件" style={placement}>
-          <button className="orbit-all" aria-label="查看全部暂存文件" onClick={open}>
-            <span role="status">{status || "随手口袋 · " + count}</span><ChevronRight size={15}/>
-          </button>
-          {items.map((path, i) => {
-            const file = describe(path, folders?.has(path));
-            const { name } = file;
-            const action = reveal ? (folders?.has(path) ? "打开文件夹" : "在文件夹中显示") : "复制路径";
-            return (
-              <div key={path} className="orbit-item" data-slot={i} data-active={selected === path}
-                onPointerEnter={() => inspect(path)} onFocus={() => inspect(path)}
-                onPointerLeave={leaveItem}>
-                <button className="orbit-file" data-transfer={!!dragFile}
-                  aria-description={path + (dragFile ? "\n按住拖到其他应用" : "")}
-                  onPointerDown={begin} onPointerMove={(event) => void move(event, path)}
-                  onLostPointerCapture={() => { grip.current = undefined; }}
-                  aria-label={action + " " + name}
-                  onClick={(event) => { if (!event.detail || !dragged.current) void activate(path); }}
-                  onKeyDown={(event) => {
-                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
-                      event.preventDefault();
-                      if (!event.repeat) void copyOne(path);
-                    }
-                    if (event.key === "Delete" && !event.repeat) void removeOne(path);
-                  }}>
-                  <PocketFile {...file}/>
-                  <span>{name}</span>
-                </button>
-                <button className="orbit-copy" aria-label={"复制路径 " + name}
-                  title="复制路径" onClick={() => void copyOne(path)}>
-                  <Copy size={12} aria-hidden="true" />
-                </button>
-                <button className="orbit-remove" aria-label={"移出口袋 " + name}
-                  title="移出口袋，保留原件" onClick={() => void removeOne(path)}>
-                  <X size={13} strokeWidth={2.5} aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
+          <div className="orbit-header">
+            <button className="orbit-all" aria-label="查看全部暂存文件" onClick={open}>
+              <span role="status">{status || (picked ? `已选 ${picked} 项 · 可拖出` : "随手口袋 · " + count)}</span>
+              <ChevronRight size={15}/>
+            </button>
+            {multi && <>
+              {!!picked && <button className="orbit-batch" onClick={() => {
+                report("");
+                setSelection(emptySelection);
+              }}>取消</button>}
+              {picked < items.length && <button className="orbit-batch" title={`选择最近 ${items.length} 项`}
+                onClick={() => {
+                  report("");
+                  setSelection({ paths: items, anchor: items[0] });
+                }}>全选 {items.length}</button>}
+            </>}
+          </div>
+          <div className="orbit-rows">
+            {items.map((path, i) => {
+              const file = describe(path, folders?.has(path));
+              const { name } = file;
+              const checked = selected.paths.includes(path);
+              const action = picked ? (checked ? "取消选择" : "选择") : reveal ? (folders?.has(path) ? "打开文件夹" : "在文件夹中显示") : "复制路径";
+              return (
+                <div key={path} className="orbit-item" data-slot={i} data-active={hovered === path} data-checked={checked}
+                  onPointerEnter={() => inspect(path)} onFocus={() => inspect(path)}
+                  onPointerLeave={leaveItem}>
+                  {multi && <button className="orbit-check" aria-pressed={checked} aria-label={"选择 " + name}
+                    title="勾选多项，拖动已选文件一起送出" onClick={event => toggleItem(path, event.shiftKey)}>
+                    <span>{checked && <Check size={11} strokeWidth={3} aria-hidden="true"/>}</span>
+                  </button>}
+                  <button className="orbit-file" data-transfer={!!dragFiles}
+                    aria-description={path + (dragFiles ? "\n按住拖到其他应用" : "")}
+                    onPointerDown={begin} onPointerMove={(event) => void move(event, path)}
+                    onLostPointerCapture={() => { grip.current = undefined; }}
+                    aria-label={action + " " + name}
+                    onClick={event => {
+                      if (event.detail && dragged.current) return;
+                      if (multi && (picked || event.metaKey || event.ctrlKey || event.shiftKey)) {
+                        toggleItem(path, event.shiftKey);
+                      } else void activate(path);
+                    }}
+                    onKeyDown={(event) => {
+                      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+                        event.preventDefault();
+                        if (!event.repeat) void copyOne(path);
+                      }
+                      if (event.key === "Delete" && !event.repeat) void removeOne(path);
+                    }}>
+                    <PocketFile {...file}/>
+                    <span>{name}</span>
+                  </button>
+                  <button className="orbit-copy" aria-label={"复制路径 " + name}
+                    title="复制路径" onClick={() => void copyOne(path)}>
+                    <Copy size={12} aria-hidden="true" />
+                  </button>
+                  <button className="orbit-remove" aria-label={"移出口袋 " + name}
+                    title="移出口袋，保留原件" onClick={() => void removeOne(path)}>
+                    <X size={13} strokeWidth={2.5} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

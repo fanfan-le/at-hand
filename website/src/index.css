@@ -180,7 +180,7 @@ summary {
 .hero-sub { color: var(--muted); font-size: clamp(15px, 1.55vw, 18px); line-height: 1.85; margin-top: 22px; }
 .hero-artwork { width: 100%; max-width: 550px; justify-self: end; }
 .hero-pocket { display: block; width: 100%; }
-.hero-actions { display: flex; align-items: center; gap: 28px; margin-top: 28px; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px clamp(14px, 2vw, 28px); margin-top: 28px; }
 .btn-glow, .btn-glass {
   display: inline-flex;
   align-items: center;
@@ -2195,4 +2195,52 @@ h2 {
 }
 .demo-shell .demo-delivery [data-over=true] .demo-receiver {
   outline: 2px solid var(--scene-ready, var(--accent)); outline-offset: -3px;
+}
+
+/* A chapter list stays beside the film on desktop and below it on narrow screens. */
+.product-film {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 27%);
+  align-items: center;
+  gap: clamp(24px, 3.5vw, 56px);
+  margin: 32px auto 64px;
+}
+.film-screen video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  background: #171629;
+  box-shadow: var(--shadow);
+}
+.film-guide h2 { font-size: clamp(25px, 2.6vw, 35px); }
+.film-guide ol { margin: 18px 0; }
+.film-guide li + li { border-top: 1px solid var(--border); }
+.film-guide button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 14px;
+  padding: 9px 0;
+  font-size: 14px;
+  font-weight: 550;
+}
+.film-guide button span { font: 13px ui-monospace, monospace; color: var(--muted); }
+.film-guide button:is([aria-current], :hover),
+.film-guide button:is([aria-current], :hover) span { color: var(--site-accent); }
+.film-guide button[aria-current] { font-weight: 750; }
+.film-guide a { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 13px; }
+.film-guide a:hover { color: var(--site-accent); }
+@media (max-width: 850px) {
+  .product-film { grid-template-columns: 1fr; gap: 18px; margin: 8px auto 40px; }
+  .film-guide ol { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; margin: 10px 0; }
+  .film-guide li { border-top: 1px solid var(--border); }
+  .film-guide button { gap: 7px; font-size: 13px; min-height: 44px; }
+}
+@media (max-width: 390px) {
+  .film-guide ol { grid-template-columns: 1fr; }
+  .hero-actions { column-gap: 12px; }
+  .hero-actions .btn-glow { padding: 12px 15px; }
+  .hero-actions .btn-glass { gap: 4px; font-size: 14px; }
 }

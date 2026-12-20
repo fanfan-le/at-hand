@@ -3,11 +3,15 @@ use std::path::Path;
 use tauri::{Manager, WebviewWindow};
 
 #[tauri::command]
-pub async fn drag_pocket_file(window: WebviewWindow, path: String) -> Result<(), String> {
-    if window.label() != "island" || !window.state::<crate::pocket::Pocket>().in_ring(&path) {
+pub async fn drag_pocket_files(window: WebviewWindow, paths: Vec<String>) -> Result<(), String> {
+    if window.label() != "island" || !window.state::<crate::pocket::Pocket>().in_ring(&paths) {
         return Err("文件已移出口袋".into());
     }
-    if !Path::new(&path).is_absolute() || !Path::new(&path).exists() {
+    if !paths
+        .iter()
+        .map(Path::new)
+        .all(|p| p.is_absolute() && p.exists())
+    {
         return Err("找不到原文件".into());
     }
     // OLE and AppKit must start the drag on the window thread, outside the IPC callback.
@@ -17,9 +21,9 @@ pub async fn drag_pocket_file(window: WebviewWindow, path: String) -> Result<(),
         .run_on_main_thread(move || {
             let result = if crate::drops::primary_held()
                 && island.is_visible().unwrap_or(false)
-                && island.state::<crate::pocket::Pocket>().in_ring(&path)
+                && island.state::<crate::pocket::Pocket>().in_ring(&paths)
             {
-                start(&island, &path)
+                start(&island, &paths)
             } else {
                 Err("请按住文件拖出".into())
             };
@@ -33,8 +37,8 @@ pub async fn drag_pocket_file(window: WebviewWindow, path: String) -> Result<(),
 pub use win::in_progress;
 
 #[cfg(windows)]
-fn start(_: &WebviewWindow, path: &str) -> Result<(), String> {
-    win::drag(path).map_err(|_| "无法拖出，请检查原文件".into())
+fn start(_: &WebviewWindow, paths: &[String]) -> Result<(), String> {
+    win::drag(paths).map_err(|_| "无法拖出，请检查原文件".into())
 }
 
 #[cfg(windows)]
@@ -45,11 +49,14 @@ mod win {
         Win32::{
             Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK},
             System::{
-                Com::IDataObject,
+                Com::{CoTaskMemFree, IDataObject},
                 Ole::*,
                 SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS},
             },
-            UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName},
+            UI::Shell::{
+                BHID_DataObject, Common::ITEMIDLIST, SHCreateShellItemArrayFromIDLists,
+                SHParseDisplayName,
+            },
         },
     };
 
@@ -80,16 +87,29 @@ mod win {
     }
 
     // A Shell data object advertises the same native file formats as Explorer, including HDROP.
-    fn shell_data(path: &str) -> windows::core::Result<IDataObject> {
+    fn shell_data(paths: &[String]) -> windows::core::Result<IDataObject> {
+        // Absolute PIDLs allow mixed parents. Release earlier allocations even if parsing fails.
+        struct Pidl(*mut ITEMIDLIST);
+        impl Drop for Pidl {
+            fn drop(&mut self) {
+                unsafe { CoTaskMemFree(Some(self.0.cast())) }
+            }
+        }
         unsafe {
-            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-            item.BindToHandler(None, &BHID_DataObject)
+            let mut ids = Vec::with_capacity(paths.len());
+            for path in paths {
+                let mut id = std::ptr::null_mut();
+                SHParseDisplayName(&HSTRING::from(path.as_str()), None, &mut id, 0, None)?;
+                ids.push(Pidl(id));
+            }
+            let pointers: Vec<_> = ids.iter().map(|id| id.0.cast_const()).collect();
+            SHCreateShellItemArrayFromIDLists(&pointers)?.BindToHandler(None, &BHID_DataObject)
         }
     }
 
     // The shell and the destination negotiate copy only. No fallback to text or simulated paste.
-    pub fn drag(path: &str) -> windows::core::Result<()> {
-        let data = shell_data(path)?;
+    pub fn drag(paths: &[String]) -> windows::core::Result<()> {
+        let data = shell_data(paths)?;
         if EXPORTING.replace(true) {
             return Ok(());
         }
@@ -103,31 +123,41 @@ mod win {
 
     #[test]
     fn shell_drag_exposes_original_file_and_directory_not_clipboard_text() {
-        use windows::Win32::System::Com::CoTaskMemFree;
         use windows::Win32::UI::Shell::{
             IShellItemArray, SHCreateShellItemArrayFromDataObject, SIGDN_FILESYSPATH,
         };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("聊天附件.ini");
         std::fs::write(&file, b"fixture").unwrap();
+        let other = tempfile::tempdir().unwrap();
         unsafe {
             OleInitialize(None).unwrap();
-            for path in [file.as_path(), dir.path()] {
-                let data = shell_data(path.to_str().unwrap()).unwrap();
+            for paths in [
+                vec![file.as_path()],
+                vec![dir.path()],
+                vec![file.as_path(), other.path()],
+            ] {
+                let names: Vec<_> = paths
+                    .iter()
+                    .map(|p| p.to_str().unwrap().to_owned())
+                    .collect();
+                let data = shell_data(&names).unwrap();
                 let items: IShellItemArray = SHCreateShellItemArrayFromDataObject(&data).unwrap();
-                assert_eq!(items.GetCount().unwrap(), 1);
-                let name = items
-                    .GetItemAt(0)
-                    .unwrap()
-                    .GetDisplayName(SIGDN_FILESYSPATH)
-                    .unwrap();
-                let exported = name.to_string();
-                CoTaskMemFree(Some(name.0.cast()));
-                // Explorer expands 8.3 names in TEMP. Compare resolved paths to verify the original.
-                assert_eq!(
-                    std::fs::canonicalize(exported.unwrap()).unwrap(),
-                    path.canonicalize().unwrap()
-                );
+                assert_eq!(items.GetCount().unwrap() as usize, paths.len());
+                let mut actual = Vec::new();
+                for i in 0..items.GetCount().unwrap() {
+                    let name = items
+                        .GetItemAt(i)
+                        .unwrap()
+                        .GetDisplayName(SIGDN_FILESYSPATH)
+                        .unwrap();
+                    let exported = name.to_string();
+                    CoTaskMemFree(Some(name.0.cast()));
+                    actual.push(std::fs::canonicalize(exported.unwrap()).unwrap());
+                }
+                for path in paths {
+                    assert!(actual.contains(&path.canonicalize().unwrap()));
+                }
             }
             OleUninitialize();
         }
@@ -136,15 +166,20 @@ mod win {
 }
 
 #[cfg(target_os = "macos")]
-fn start(window: &WebviewWindow, path: &str) -> Result<(), String> {
+fn start(window: &WebviewWindow, paths: &[String]) -> Result<(), String> {
     use std::ffi::{c_char, c_void, CString};
     extern "C" {
-        fn desk_drag_file(window: *mut c_void, path: *const c_char) -> bool;
+        fn desk_drag_files(window: *mut c_void, paths: *const *const c_char, count: usize) -> bool;
     }
-    let name = CString::new(path).map_err(|_| "路径无效")?;
+    let names = paths
+        .iter()
+        .map(|path| CString::new(path.as_str()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "路径无效")?;
+    let pointers: Vec<_> = names.iter().map(|name| name.as_ptr()).collect();
     let ns = window.ns_window().map_err(|e| e.to_string())?;
-    // SAFETY: the view is live on the main thread and AppKit copies the URL synchronously.
-    if unsafe { desk_drag_file(ns, name.as_ptr()) } {
+    // SAFETY: names and pointers stay live while AppKit builds its own URLs on the UI thread.
+    if unsafe { desk_drag_files(ns, pointers.as_ptr(), pointers.len()) } {
         Ok(())
     } else {
         Err("请按住文件拖出".into())
@@ -152,6 +187,6 @@ fn start(window: &WebviewWindow, path: &str) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn start(_: &WebviewWindow, _: &str) -> Result<(), String> {
+fn start(_: &WebviewWindow, _: &[String]) -> Result<(), String> {
     Err("当前系统暂不支持拖出".into())
 }
