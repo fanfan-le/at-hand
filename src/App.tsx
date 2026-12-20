@@ -1139,7 +1139,11 @@ export function App() {
           <header data-tauri-drag-region>
             <div className="brand" data-copy-face data-pocket-drop data-tauri-drag-region
               role="img" aria-label={dockShapes[dock.shape].name} title="拖动窗口 · 拖文件或文件夹到这里暂存">
-              <CompanionFace shape={dock.shape} pixel={{ ...dock.pixel, panel: true, busy: pending || delivering }}
+              <CompanionFace shape={dock.shape} pixel={{
+                ...dock.pixel,
+                panel: pocketOpen ? "pocket" : vdiOpen ? (delivering ? "delivery" : "vdi") : scope,
+                busy: delivering || (!pocketOpen && !vdiOpen && pending),
+              }}
                 loaded={basket.length > 0} paused={!active || modal} />
             </div>
             <div className="searchbar glass-search">

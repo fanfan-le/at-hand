@@ -21,9 +21,9 @@
   position: relative; isolation: isolate; background: linear-gradient(115deg,#ed8fe9,#845db4 17%,#684e99 58%,#e553a2 92%); border: 0; border-radius: 0; clip-path: var(--cut); padding: 2px; box-shadow: none; color: var(--ink); }
 .frame[data-companion=bitbot] .launcher:before { content: ''; position: absolute; inset: 2px; clip-path: var(--cut); background: #15152c; z-index: -1; }
 .frame[data-companion=bitbot] .launcher header { background: linear-gradient(180deg,#403564 0%,#2a254a 100%); gap: 9px; padding-inline: 12px; }
-.frame[data-companion=bitbot] .launcher header .brand { width: 42px; height: 44px; position: relative; justify-content: center; overflow: visible; }
-.frame[data-companion=bitbot] .launcher header .brand .companion-motion { width: 51px; height: 51px; flex: none; filter: drop-shadow(0 2px 0 #151125); }
-.frame[data-companion=bitbot] .launcher .brand .bit-stage .bit-line { z-index: 5; left: 0; bottom: 1px; max-width: none; clip-path: var(--chip); border-radius: 0; background: #fbcb52; color: #191227; }
+.frame[data-companion=bitbot] .launcher header .brand { width: 42px; height: var(--speaking-height, 44px); position: relative; justify-content: center; overflow: visible; }
+.frame[data-companion=bitbot] .launcher header .brand .companion-motion { width: 51px; height: var(--speaking-height, 51px); flex: none; filter: drop-shadow(0 2px 0 #151125); }
+.frame[data-companion=bitbot] .launcher .brand .bit-stage .bit-line { clip-path: var(--chip); border-radius: 0; background: #fbcb52; color: #191227; }
 .frame[data-companion=bitbot] .launcher header .glass-search { position: relative; background: #101127; border: 0; border-radius: 0; box-shadow: inset 0 -2px #645495,inset 0 2px #0d091c; clip-path: var(--chip); color: #8edfee; padding-inline: 12px; gap: 9px; }
 .frame[data-companion=bitbot] .launcher header .glass-search:focus-within { box-shadow: inset 0 -2px #52e7f3,inset 0 1px #0c0a20; }
 .frame[data-companion=bitbot] .launcher header .glass-search:after { content: ""; position: absolute; right: 1px; bottom: 0; width: 28px; height: 2px; background: repeating-linear-gradient(115deg,#ff539b 0 4px,#161028 4px 6px); }

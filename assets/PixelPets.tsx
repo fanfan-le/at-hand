@@ -36,7 +36,7 @@ export const pixelPets = {
       hang: ['挂在上面晒月亮', '猫爪稳如泰山喵'],
       peek: ['暗中观察喵…', '有小鱼干吗？'],
       nap: ['Zzz… 代码好暖', '趴一会儿喵~'],
-      typing: ['踩键盘帮忙！', '喵喵 Debug 中'],
+      typing: ['找找看喵', '搜索中…'],
       thinking: ['雷达启动喵…', '思考中…'],
       drop: ['猫咪永不摔跤！', '轻盈滑翔喵~'],
       bounce: ['喵！反弹！', '软爪缓冲！'],
@@ -75,10 +75,10 @@ export const pixelPets = {
     quotes: {
       pet: ['哔哔！开心+100', '电力满格！⚡', '系统心情极佳'],
       hang: ['磁力吸附已开启', '高空巡检中…'],
-      peek: ['扫描代码结构…', '检测到你在摸鱼？'],
+      peek: ['拖入暂存', '右键看口袋'],
       nap: ['进入低功耗休眠…', 'Zzz… 0101…'],
-      typing: ['算力加速中！', '编译一定通过！'],
-      thinking: ['神经网络运算中', '正在推理…'],
+      typing: ['查找中…', '搜索中…'],
+      thinking: ['处理中…', '请稍等…'],
       drop: ['反重力减速开启！', '抛物线计算完成'],
       bounce: ['弹性碰撞检测！', '外壳完好无损'],
     },
@@ -117,7 +117,7 @@ export const pixelPets = {
       hang: ['黏在天花板啦！', '吸盘发动~'],
       peek: ['探出半个果冻…', '噗叽？'],
       nap: ['摊成一张饼 Zzz', '融化在代码上…'],
-      typing: ['跟着节奏弹弹弹！', '噗叽冲鸭！'],
+      typing: ['搜一搜', '找找看'],
       thinking: ['咕噜咕噜思考中', '冒泡泡…'],
       drop: ['噗叽——起飞！', '降落伞展开！'],
       bounce: ['Q弹反弹噗叽！', 'duang~'],
@@ -130,6 +130,23 @@ export type Quote = keyof typeof pixelPets.bitbot.quotes;
 export type Act = Quote | "idle" | "walk" | "drag" | "catch";
 export function isPixelPet(key: string): key is PixelPet {
   return Object.prototype.hasOwnProperty.call(pixelPets, key);
+}
+
+// Short panel hints fit under the sprite. Only the selected tool is used, never the query.
+const panelHints = {
+  all: "本地搜索",
+  quick: "搜常用",
+  files: "搜文件",
+  clipboard: "搜剪贴板",
+  pocket: "口袋筛选",
+  vdi: "文件筛选",
+  delivery: "投递中",
+} as const;
+
+export type PetPanel = keyof typeof panelHints;
+
+export function panelQuote(panel: PetPanel, event: Quote) {
+  return event === "pet" ? "拖入暂存" : panelHints[panel];
 }
 
 export function pickQuote(shape: PixelPet, event: Quote) {

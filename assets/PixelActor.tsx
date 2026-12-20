@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, createTimer, spring } from "animejs";
-import { PixelSprite, pickQuote, type Act, type PixelPet } from "./PixelPets";
+import { PixelSprite, panelQuote, pickQuote, type Act, type PetPanel, type PixelPet } from "./PixelPets";
 
 export type PixelContext = {
   speech?: boolean;
@@ -8,7 +8,7 @@ export type PixelContext = {
   side?: "left" | "right" | "top" | "bottom" | "free";
   flying?: boolean;
   busy?: boolean;
-  panel?: boolean;
+  panel?: PetPanel;
   bounce?: boolean;
   quiet?: boolean;
 };
@@ -75,10 +75,11 @@ export function PixelActor({ shape, active, hot, moving, drag, caught, loaded, s
   useEffect(() => {
     say("");
     if (!active || !speech || quiet || act === "idle" || act === "walk" || act === "drag") return;
-    say(pickQuote(shape, act === "catch" ? "pet" : act));
+    const event = act === "catch" ? "pet" : act;
+    say(panel ? panelQuote(panel, event) : pickQuote(shape, event));
     const timer = createTimer({ duration: act === "drop" ? 1500 : 2100, onComplete: () => say("") });
     return () => { timer.cancel(); };
-  }, [act, shape, active, speech, quiet]);
+  }, [act, shape, active, speech, quiet, panel]);
 
   useLayoutEffect(() => {
     const target = node.current;

@@ -160,6 +160,20 @@ test("each companion has a readable foreground on white and its selected surface
   }
 });
 
+test("launcher bubbles use compact tool hints instead of random or user-entered text", () => {
+  const { panelQuote } = artwork("assets/PixelPets");
+  for (const [panel, label] of Object.entries({
+    all: "本地搜索", quick: "搜常用", files: "搜文件", clipboard: "搜剪贴板",
+    pocket: "口袋筛选", vdi: "文件筛选", delivery: "投递中",
+  })) {
+    for (const event of ["typing", "thinking", "pet"]) {
+      const line = panelQuote(panel, event);
+      assert.equal(line, event === "pet" ? "拖入暂存" : label);
+      assert.ok([...line].length <= 4, line);
+    }
+  }
+});
+
 test("each bit companion has complete pixel art, interactive poses and eight dialogue events", () => {
   const { pixelPets, pickQuote, PixelSprite, isPixelPet } = artwork("assets/PixelPets");
   const { createElement } = require("react");

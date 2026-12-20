@@ -162,14 +162,31 @@
 .frame .primary-glass { background: var(--action); box-shadow: none; border-radius: 10px; }
 
 
-/* The bubble sits in the gap below the search bar and never owns pointer events. */
+/* Keep the search field still. Reserve a separate row inside the brand while speaking. */
+.launcher .brand:has(.bit-line) {
+  --speaking-height: 100%;
+  height: var(--speaking-height);
+}
+.launcher .brand .bit-stage:has(.bit-line) {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  justify-items: center;
+  padding-block: 1px 3px;
+}
+.launcher .brand .bit-stage:has(.bit-line) .bit-doll {
+  scale: none;
+  translate: none;
+}
 .launcher .brand .bit-stage .bit-line {
-  left: 0;
-  bottom: -10px;
+  position: static;
   transform: none;
   max-width: none;
-  padding: 1px 5px;
+  padding: 2px 4px;
   font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+  background: var(--action);
+  color: white;
 }
 
 /* The preview and swatches share the draft. Saving remains the only way to change the desktop. */
