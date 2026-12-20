@@ -774,7 +774,7 @@ fn freeze(
 }
 
 #[cfg(any(target_os = "macos", test))]
-const SCREEN_PERMISSION_HINT: &str = "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」允许手边后退出重开；若开关已开启，请先点「-」移除旧条目再点「+」重新添加";
+const SCREEN_PERMISSION_HINT: &str = "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」允许手边，退出并重新打开。若升级后开关已开仍无权限，请移除旧条目并重新添加当前应用。";
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -784,14 +784,23 @@ extern "C" {
 // Preflight before opening the fullscreen overlay. Request the macOS prompt at most once per run.
 #[cfg(target_os = "macos")]
 fn ensure_screen_access() -> Result<(), String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     static REQUESTED: AtomicBool = AtomicBool::new(false);
     // SAFETY: CoreGraphics preflight/request functions take no pointers and return a plain bool.
-    if unsafe { shot_screen_access(false) } {
+    check_screen_access(&REQUESTED, |request| unsafe { shot_screen_access(request) })
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn check_screen_access(
+    requested: &std::sync::atomic::AtomicBool,
+    mut access: impl FnMut(bool) -> bool,
+) -> Result<(), String> {
+    // Always recheck after a trip to System Settings. A grant returned by
+    // CGRequestScreenCaptureAccess also applies to the current F1 press.
+    if access(false)
+        || (!requested.swap(true, std::sync::atomic::Ordering::AcqRel) && access(true))
+    {
         return Ok(());
-    }
-    if !REQUESTED.swap(true, Ordering::AcqRel) {
-        let _ = unsafe { shot_screen_access(true) };
     }
     Err(SCREEN_PERMISSION_HINT.into())
 }
@@ -799,12 +808,11 @@ fn ensure_screen_access() -> Result<(), String> {
 #[cfg(any(target_os = "macos", test))]
 fn screencapture_error_message(has_access: bool, stderr: &str) -> String {
     let detail = stderr.trim();
-    if !has_access
-        || detail.is_empty()
-        || detail.contains("TCC")
-        || detail.contains("could not create image")
-    {
+    if !has_access || detail.contains("TCC") {
         return SCREEN_PERMISSION_HINT.into();
+    }
+    if detail.is_empty() || detail.contains("could not create image") {
+        return "未能读取当前屏幕，请将鼠标移到要截图的显示器后重试。".into();
     }
     format!("无法读取当前屏幕（{detail}）")
 }
@@ -993,11 +1001,34 @@ mod tests {
     }
 
     #[test]
+    fn permission_granted_on_first_shortcut_continues_capture() {
+        let requested = std::sync::atomic::AtomicBool::new(false);
+        assert!(check_screen_access(&requested, |request| request).is_ok());
+    }
+
+    #[test]
+    fn denied_shortcuts_prompt_once_and_recheck_after_system_settings() {
+        let requested = std::sync::atomic::AtomicBool::new(false);
+        let mut calls = Vec::new();
+        for _ in 0..3 {
+            assert!(check_screen_access(&requested, |request| {
+                calls.push(request);
+                false
+            }).is_err());
+        }
+        assert_eq!(calls, [false, true, false, false]);
+        assert!(check_screen_access(&requested, |request| !request).is_ok());
+    }
+
+    #[test]
     fn macos_screencapture_errors_distinguish_tcc_from_other_failures() {
         let denied = screencapture_error_message(false, "");
         assert!(denied.contains("移除旧条目"));
-        let tcc = screencapture_error_message(true, "screencapture: capture error could not create image from rect");
+        let tcc = screencapture_error_message(true, "TCC denied access");
         assert!(tcc.contains("移除旧条目"));
+        for detail in ["", "screencapture: capture error could not create image from rect"] {
+            assert!(!screencapture_error_message(true, detail).contains("移除旧条目"));
+        }
         let other = screencapture_error_message(true, "invalid rectangle");
         assert_eq!(other, "无法读取当前屏幕（invalid rectangle）");
     }

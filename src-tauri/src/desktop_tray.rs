@@ -1,9 +1,11 @@
-//! A notification-area fallback independent of the taskbar and the hidden WebView.
+//! Shared exit confirmation for the desktop panel and native menus.
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use tauri::{AppHandle, Manager, WebviewWindow};
+#[cfg(windows)]
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WebviewWindow,
+    Emitter,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
@@ -48,7 +50,7 @@ fn blocked(activity: u8, capturing: bool) -> Option<&'static str> {
 }
 
 // Ask natively so a tray action never has to expose search results or clipboard history.
-fn confirm_exit(app: &AppHandle) {
+pub(crate) fn confirm_exit(app: &AppHandle) {
     let state = app.state::<ExitState>();
     if state.confirming.swap(true, Ordering::AcqRel) {
         return;
@@ -113,6 +115,7 @@ pub fn request_exit(window: WebviewWindow) {
 }
 
 // Keep left-click deterministic even if clicking the notification area just blurred the panel.
+#[cfg(windows)]
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "tray-open", "打开手边", true, None::<&str>)?;
     let pocket = MenuItem::with_id(app, "tray-pocket", "随手口袋", true, None::<&str>)?;

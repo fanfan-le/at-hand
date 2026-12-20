@@ -479,7 +479,7 @@ export default function App() {
             <span className="section-tag">{shapeKeys.length} 位桌边伙伴</span>
             <h2>选一位桌边伙伴</h2>
             <p>
-              默认是珊瑚红的小口袋。试试葡萄紫的啵啵口袋或向日葵黄的飞信口袋，面板会一起换色。
+              默认是珊瑚红的小口袋。选一位比特伙伴，面板会跟着换色。把鼠标移到它身上，看看它会说什么。
             </p>
 
             <div className="holo-stage">

@@ -4,6 +4,35 @@ import type { Shape } from "../../assets/Greeter";
 // The flight controller moves the canopy as one unit. All tethers end behind
 // the companion so even the short pocket silhouettes stay attached.
 const canopies = {
+  cybercat: {
+    cord: "#30305b",
+    draw: () => <>
+      <path fill="#241f40" d="M5 60V37H18V5H32V15H45V9H109V15H122V5H136V37H149V60Z"/>
+      <path fill="#4be5ed" d="M10 54V39H26V22H48V14H106V22H128V39H144V54Z"/>
+      <path fill="#ff72b8" d="M26 29H42V54H26ZM112 29H128V54H112Z"/>
+      <path fill="#241f40" d="M53 30H61V40H53ZM93 30H101V40H93ZM72 41H82V46H72Z"/>
+    </>,
+  },
+  bitbot: {
+    cord: "#472343",
+    draw: () => <>
+      <path fill="#292338" d="M4 59V21H34V12H66V2H88V12H120V21H150V59Z"/>
+      <path fill="#00f5ff" d="M10 27H43V51H10Z"/>
+      <path fill="#ff1e8e" d="M43 27H77V51H43Z"/>
+      <path fill="#ffe600" d="M77 27H110V51H77Z"/>
+      <path fill="#39ef54" d="M110 27H144V51H110Z"/>
+      <path fill="white" d="M72 7H82V16H72Z"/>
+    </>,
+  },
+  slime: {
+    cord: "#074973",
+    draw: () => <>
+      <path fill="#0369a1" d="M4 54V35H17V23H30V12H48V5H106V12H124V23H137V35H150V54H138V63H120V55H94V64H60V55H34V63H16V54Z"/>
+      <path fill="#38bdf8" d="M10 50V38H23V27H36V16H54V10H100V16H118V27H131V38H144V50Z"/>
+      <path fill="#fff" d="M36 22H56V29H36ZM27 30H36V38H27Z"/>
+      <path fill="#0f172a" d="M55 34H62V45H55ZM92 34H99V45H92Z"/>
+    </>,
+  },
   pocket: {
     cord: "#6e382c",
     draw: () => <>

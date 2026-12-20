@@ -1,4 +1,5 @@
 import "./companion.css";
+import { isPixelPet, pixelPets, PixelSprite } from "./PixelPets";
 import { BoboPocket, PostPocket } from "./PocketStyles";
 import rhinos from "./rhinos.webp";
 import friends from "./friends.webp";
@@ -18,6 +19,12 @@ const otherFriends = {
   camera: { name: "咔嚓", note: "快门一响，文件收好", style: "黏土", row: 4, light: "#24a6a4" },
 };
 
+const bitFriends = {
+  cybercat: { name: pixelPets.cybercat.name, note: "踩着键盘，陪你找文件", style: "赛博像素", light: "#00bdc5" },
+  bitbot: { name: pixelPets.bitbot.name, note: "磁力吸附已开启", style: "比特像素", light: "#c34394" },
+  slime: { name: pixelPets.slime.name, note: "贴上屏幕就变成一张饼", style: "果冻像素", light: "#38bdf8" },
+};
+
 export const defaultShape = "pocket";
 const pockets = {
   pocket: { name: "小口袋", note: "拉链轻轻一晃，帮你收好文件", style: "珊瑚红", light: "#ff5c53" },
@@ -25,7 +32,7 @@ const pockets = {
   post: { name: "飞信口袋", note: "扑扇小翅膀，把文件当信收", style: "复古漫画", light: "#ffc039" },
 };
 export const dockShapes = {
-  ...pockets, ...stoneFriends, ...otherFriends,
+  ...pockets, ...stoneFriends, ...otherFriends, ...bitFriends,
 };
 export type Shape = keyof typeof dockShapes;
 export const shapeKeys = Object.keys(dockShapes) as Shape[];
@@ -33,6 +40,7 @@ export const companionGroups = [
   { label: "手边口袋", keys: Object.keys(pockets) as Shape[] },
   { label: "石犀伙伴", keys: Object.keys(stoneFriends) as Shape[] },
   { label: "个性伙伴", keys: Object.keys(otherFriends) as Shape[] },
+  { label: "比特伙伴", keys: Object.keys(bitFriends) as Shape[] },
 ];
 
 // Match the native aliases in layout.rs so a browser preview also retains its saved coordinates.
@@ -67,6 +75,7 @@ export function Greeter({ shape, pose = "portrait" }: { shape: Shape; pose?: Pos
       </span>
     );
   }
+  if (isPixelPet(shape)) return <PixelSprite shape={shape} pose={pose} />;
   const column = { portrait: 0, action: 1, carrying: 2 }[pose];
   const stone = shape in stoneFriends;
   const rows = stone ? 3 : 5;
@@ -91,9 +100,10 @@ export function PocketArt({ pose = "portrait", hero = false }: { pose?: Pose; he
       viewBox={hero ? "0 0 500 445" : "0 0 140 140"}>
       <g transform={transform}>
         <path fill="#bb211e" transform={open ? "translate(0 -10)" : undefined}
-          d="M17 46Q16 36 27 35L109 31Q123 31 124 43L128 70H17Z"/>
+          d={hero ? "M17 46Q16 36 27 35L109 31Q123 31 124 43L128 70H17Z"
+            : "M25 47Q24 34 36 33L102 29Q115 29 116 42L118 70H25Z"}/>
       </g>
-      {loaded && <g transform={hero ? undefined : "translate(3 4) scale(.24)"}>
+      {loaded && <g transform={hero ? undefined : "translate(9 1) scale(.23)"}>
         <g transform="translate(190 123) rotate(-14)">
           <rect x="-65" y="-53" width="132" height="97" rx="14" fill="#ffd074"/>
           <path d="M-40-28H10M-40-8H38M-40 12H25" stroke="#b57220" strokeWidth="8" strokeLinecap="round"/>
@@ -105,12 +115,13 @@ export function PocketArt({ pose = "portrait", hero = false }: { pose?: Pose; he
         </g>
       </g>}
       <g transform={transform}>
-        <rect x="11" y="42" width="118" height="66" rx="21" fill="#ff5c53"/>
-        <g transform="translate(51 74)" fill="#432215">
+        <rect x={hero ? 11 : 21} y={hero ? 42 : 40} width={hero ? 118 : 98}
+          height={hero ? 66 : 70} rx={hero ? 21 : 22} fill="#ff5c53"/>
+        <g transform={hero ? "translate(51 74)" : "translate(58 74)"} fill="#432215">
           <g className="pocket-eyes"><circle cx="-15" r="3.8"/><circle cx="15" r="3.8"/></g>
           <path d="M-6 7Q0 15 6 7" stroke="#432215" strokeWidth="3.6" strokeLinecap="round" fill="none"/>
         </g>
-        <g transform="rotate(-15 107 41)">
+        <g transform={hero ? "rotate(-15 107 41)" : "translate(-8 -2) rotate(-15 107 41)"}>
           <g className="pocket-pull">
             <rect x="99" y="36" width="15" height="29" rx="7" fill="#39d6d2"/>
             <circle cx="106" cy="58" r="3.4" fill="#cc332c"/>

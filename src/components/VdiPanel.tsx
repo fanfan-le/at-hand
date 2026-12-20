@@ -32,7 +32,7 @@ interface Props {
   clearFilter: () => void;
   /** Signal a pending batch in the tab strip. */
   pendingChanged: (count: number) => void;
-  /** A background delivery must finish before Windows can quit the app. */
+  /** A background delivery must finish before the desktop app can quit. */
   onBusyChange: (busy: boolean) => void;
   /** Unique source paths in the transfer queue. */
   files: string[];

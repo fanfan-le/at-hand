@@ -27,6 +27,9 @@ pub enum Shape {
     Luna,
     #[serde(alias = "bot", alias = "dino")]
     Camera,
+    Cybercat,
+    Bitbot,
+    Slime,
 }
 
 impl Shape {
@@ -38,7 +41,24 @@ impl Shape {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(default)]
+pub struct PixelOptions {
+    speech: bool,
+    visor: bool,
+}
+
+impl Default for PixelOptions {
+    fn default() -> Self {
+        Self {
+            speech: true,
+            visor: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Layout {
+    pixel: PixelOptions,
     width: f64,
     height: f64,
     // Old layouts only had x/y for the top capsule. Start those users at mid-height.
@@ -58,6 +78,7 @@ impl Default for Layout {
             dock_x: 1.,
             free: false,
             shape: Shape::default(),
+            pixel: PixelOptions::default(),
             pet_percent: 110,
         }
     }
@@ -139,12 +160,16 @@ pub fn set_dock(
     free: bool,
     shape: Shape,
     pet_percent: u16,
+    pixel: Option<PixelOptions>,
 ) -> Result<(), String> {
     if window.label() != "main" || !dock_x.is_finite() || !dock_y.is_finite() {
         return Err("无效的悬浮位置".into());
     }
     persist(&window, |layout| {
         layout.shape = shape;
+        if let Some(pixel) = pixel {
+            layout.pixel = pixel;
+        }
         layout.pet_percent = pet_percent.clamp(90, 150);
         layout.free = free;
         (layout.dock_x, layout.dock_y) = snap(dock_x, dock_y, 1., 1., free);
@@ -291,6 +316,7 @@ fn release_edge(x: f64, y: f64, width: f64, height: f64, force: bool) -> (f64, f
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Flight {
+    toss: bool,
     width: f64,
     height: f64,
     start: [f64; 2],
@@ -309,6 +335,7 @@ pub fn move_island(
     parachute: bool,
     finished: bool,
     release_at: Option<[f64; 2]>,
+    toss: bool,
 ) -> Result<Option<Flight>, String> {
     if window.label() != "island" || !grab_x.is_finite() || !grab_y.is_finite() {
         return Err("无效的悬浮位置".into());
@@ -340,6 +367,7 @@ pub fn move_island(
         let home_x = dock(0, area.size.width, pet.width, layout.dock_x);
         let home_y = dock(0, area.size.height, pet.height, layout.dock_y);
         return Ok(Some(Flight {
+            toss: false,
             width,
             height,
             start: [x, y],
@@ -378,6 +406,16 @@ pub fn move_island(
             layout.dock_x = fraction(left, area.size.width, pet.width);
             layout.dock_y = fraction(top, area.size.height, pet.height);
         })?;
+        if toss && !force {
+            return Ok(Some(Flight {
+                toss: true,
+                width,
+                height,
+                start: [x, y],
+                home: [x, y],
+                pet: [f64::from(pet.width) / scale, f64::from(pet.height) / scale],
+            }));
+        }
     }
     Ok(None)
 }
@@ -646,10 +684,24 @@ mod tests {
     }
 
     #[test]
+    fn pixel_options_survive_layout_round_trip() {
+        let mut layout: Layout = serde_json::from_str(r#"{"shape":"bitbot"}"#).unwrap();
+        assert!(layout.pixel.speech && !layout.pixel.visor);
+        layout.pixel = PixelOptions {
+            speech: false,
+            visor: true,
+        };
+        let restored: Layout =
+            serde_json::from_value(serde_json::to_value(layout).unwrap()).unwrap();
+        assert!(!restored.pixel.speech && restored.pixel.visor);
+        assert!(matches!(restored.shape, Shape::Bitbot));
+    }
+
+    #[test]
     fn every_companion_round_trips() {
         for name in [
             "pocket", "bobo", "post", "cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna",
-            "camera",
+            "camera", "cybercat", "bitbot", "slime",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);

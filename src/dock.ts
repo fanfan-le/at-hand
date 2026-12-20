@@ -9,6 +9,7 @@ export interface Dock {
   shape: keyof typeof dockShapes;
   /** Percentage of the artwork’s original logical size, independent of monitor DPI. */
   pet_percent: number;
+  pixel?: { speech: boolean; visor: boolean };
   dock_x: number;
   dock_y: number;
   free: boolean;
@@ -64,7 +65,7 @@ export function previewPosition(x: number, y: number) {
 export async function setDock(dock: Dock) {
   if (isTauriEnv()) {
     const { dock_x: dockX, dock_y: dockY, shape, free } = dock;
-    return invoke<void>("set_dock", { dockX, dockY, shape, free, petPercent: dock.pet_percent });
+    return invoke<void>("set_dock", { dockX, dockY, shape, free, petPercent: dock.pet_percent, pixel: dock.pixel });
   }
   try {
     localStorage.setItem(storageKey, JSON.stringify(dock));

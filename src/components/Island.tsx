@@ -15,6 +15,7 @@ import { api, isTauriEnv } from "../api";
 
 import { reduceMotion, useFlight } from "./useFlight";
 import { releaseAt, workAreaRelease, type Flight } from "../flight";
+import { isPixelPet } from "../../assets/PixelPets";
 import { CompanionFace } from "../../assets/CompanionFace";
 import { dockSide, previewPosition, setDock, useDock } from "../dock";
 import { readOpenMode, type OpenMode } from "../companionCare";
@@ -67,9 +68,10 @@ export function Island({
   const [hovered, setHovered] = useState(false);
   const [moving, setMoving] = useState(false);
   const [drag, setDrag] = useState(false);
-  const grip = useRef<{ id: number; x: number; y: number; startX: number; startY: number; lastX: number; time: number } | null>(
-    null,
-  );
+  const grip = useRef<{
+    id: number; x: number; y: number; startX: number; startY: number;
+    lastX: number; lastY: number; time: number; velocity?: [number, number];
+  } | null>(null);
   const moved = useRef(false);
   const moveFrame = useRef(0);
   const [hover] = useState(islandHover);
@@ -117,14 +119,17 @@ export function Island({
   }
 
   // Coalesce high-frequency pointer events, but commit the final position immediately.
-  function moveWindow(grabX: number, grabY: number, finished: boolean, e: React.PointerEvent) {
+  function moveWindow(grabX: number, grabY: number, finished: boolean, e: React.PointerEvent, velocity?: [number, number]) {
     cancelAnimationFrame(moveFrame.current);
     const force = e.shiftKey;
-    const releaseAt = finished && !isMac ? workAreaRelease(e, screen) : null;
+    const releasePoint = finished && !isMac ? workAreaRelease(e, screen) : null;
     const update = () => {
       const id = flight.epoch.current;
-      void invoke<Flight | null>("move_island", { grabX, grabY, force, finished, releaseAt, petPercent: dock.pet_percent, parachute: !reduceMotion() })
-        .then(plan => { if (plan && id === flight.epoch.current) flight.start(plan); })
+      void invoke<(Flight & { toss: boolean }) | null>("move_island", {
+        grabX, grabY, force, finished, releaseAt: releasePoint, toss: !!velocity,
+        petPercent: dock.pet_percent, parachute: !reduceMotion(),
+      })
+        .then(plan => { if (plan && id === flight.epoch.current) flight.start(plan, plan.toss ? velocity : undefined); })
         .catch(() => { if (id === flight.epoch.current) flight.restore(); });
     };
     if (finished) update();
@@ -140,12 +145,19 @@ export function Island({
     if (!moved.current) return;
     if (finished) hover.release(e.screenX, e.screenY);
     const tilt = Math.max(-14, Math.min(14, 12 * (e.screenX - point.lastX) / Math.max(8, e.timeStamp - point.time)));
-    point.lastX = e.screenX;
-    point.time = e.timeStamp;
+    const elapsed = Math.max(8, e.timeStamp - point.time);
+    if (point.lastX !== e.screenX || point.lastY !== e.screenY) {
+      point.velocity = [(e.screenX - point.lastX) * 1000 / elapsed, (e.screenY - point.lastY) * 1000 / elapsed];
+      point.lastX = e.screenX;
+      point.lastY = e.screenY;
+      point.time = e.timeStamp;
+    }
+    const velocity = finished && !e.shiftKey && elapsed < 90 && isPixelPet(dock.shape)
+      && point.velocity && Math.hypot(...point.velocity) > 750 && !reduceMotion() ? point.velocity : undefined;
     e.currentTarget.style.setProperty("--lean", (finished || reduceMotion() ? 0 : tilt) + "deg");
     setMoving(!finished);
     if (isTauriEnv()) {
-      moveWindow(point.x, point.y, finished, e);
+      moveWindow(point.x, point.y, finished, e, velocity);
     } else {
       const { width: w, height: h } = e.currentTarget.getBoundingClientRect();
       const width = Math.max(0, innerWidth - w), height = Math.max(0, innerHeight - h);
@@ -156,7 +168,16 @@ export function Island({
         home: [clamp(dock.dock_x * innerWidth - w/2, width), clamp(dock.dock_y * innerHeight - h/2, height)] };
       const next = releaseAt(plan, e.shiftKey, reduceMotion());
       if (!next) flight.start(plan);
-      else void setDock({ ...dock, ...next });
+      else {
+        void setDock({ ...dock, ...next });
+        if (velocity) {
+          const target: [number, number] = [
+            clamp(next.dock_x * innerWidth - w / 2, width),
+            clamp(next.dock_y * innerHeight - h / 2, height),
+          ];
+          flight.start({ ...plan, start: target, home: target }, velocity);
+        }
+      }
     }
   }
 
@@ -243,8 +264,8 @@ export function Island({
         }
       }}
     >
-      {flight.flying && <Parachute shape={dock.shape} />}
-      {flight.flying && (
+      {flight.gliding && <Parachute shape={dock.shape} />}
+      {flight.gliding && (
         <svg className="magic-puff" viewBox="0 0 100 100" aria-hidden="true">
           <g className="puff-cloud" fill="white" stroke="var(--edge)" strokeWidth="1.2">
             <path d="M26 73C6 73 5 45 20 42C15 32 28 18 40 24C47 9 73 17 71 32C87 28 97 49 85 59C94 73 74 86 63 77C52 91 32 86 26 73Z"/>
@@ -291,7 +312,7 @@ export function Island({
             id: e.pointerId,
             x: e.clientX - rect.left,
             y: e.clientY - rect.top,
-            lastX: e.screenX, time: e.timeStamp,
+            lastX: e.screenX, lastY: e.screenY, time: e.timeStamp,
             startX: e.screenX,
             startY: e.screenY,
           };
@@ -338,6 +359,8 @@ export function Island({
         )}
         <span className="island-face">
           <CompanionFace key={greeting} paused={hidden} shape={dock.shape} hovered={hovered} moving={moving || flight.flying}
+            pixel={{ ...dock.pixel, side: anchorSide, flying: flight.gliding, bounce: flight.tossing, busy: remaining > 0,
+              quiet: !!(tray || timing || mood?.text || hint?.version || pocket || drag) }}
             drag={drag} caught={caught} loaded={pocket > 0} happy={mood?.mood === "happy"} />
         </span>
         {timing && !drag ? (

@@ -13,6 +13,7 @@ function artwork(file = "assets/Greeter") {
   });
   const library = {};
   new Function("exports", "require", outputText)(library, (id) => {
+    if (id === "./PixelPets") return artwork("assets/PixelPets");
     if (id === "./PocketStyles") return artwork("assets/PocketStyles");
     if (id.endsWith(".webp")) return { default: id };
     if (id.endsWith(".css")) return {};
@@ -21,10 +22,10 @@ function artwork(file = "assets/Greeter") {
   return library;
 }
 
-const { defaultShape, dockShapes, Greeter, companionPose, companionGroups, shapeKeys, savedShape } = artwork();
+const { defaultShape, dockShapes, Greeter, PocketArt, companionPose, companionGroups, shapeKeys, savedShape } = artwork();
 const sprites = ["cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera"];
 
-const expected = ["pocket", "bobo", "post", ...sprites];
+const expected = ["pocket", "bobo", "post", ...sprites, "cybercat", "bitbot", "slime"];
 
 test("every companion has its own canopy geometry, even without color", () => {
   const { createElement } = require("react");
@@ -71,10 +72,13 @@ test("the original pocket is first and uses vector artwork at all three poses", 
   const poses = ["portrait", "action", "carrying"].map(pose => {
     const html = renderToStaticMarkup(Greeter({ shape: defaultShape, pose }));
     assert.match(html, /<svg/);
+    assert.match(html, /viewBox="0 0 140 140"/);
+    assert.match(html, /width="98" height="70"/);
     assert.match(html, /pocket-pull/);
     return html.slice(html.indexOf("<svg"));
   });
   assert.equal(new Set(poses).size, 3);
+  assert.match(renderToStaticMarkup(PocketArt({ hero: true })), /width="118" height="66"/);
 });
 
 test("settings and site retain the eight illustrated companions and their 24 poses", () => {
@@ -154,4 +158,31 @@ test("each companion has a readable foreground on white and its selected surface
     assert.ok(contrast(white, fill) >= 4.5, key + " action");
     assert.ok(contrast(wash, accent) >= 4.5, key + " selection");
   }
+});
+
+test("each bit companion has complete pixel art, interactive poses and eight dialogue events", () => {
+  const { pixelPets, pickQuote, PixelSprite, isPixelPet } = artwork("assets/PixelPets");
+  const { createElement } = require("react");
+  for (const [shape, pet] of Object.entries(pixelPets)) {
+    assert.equal(savedShape(shape), shape);
+    assert.equal(isPixelPet(shape), true);
+    assert.equal(pet.grid.length, 16);
+    for (const row of pet.grid) {
+      assert.equal(row.length, 16);
+      for (const cell of row) assert.ok(Object.hasOwn(pet.palette, cell));
+    }
+    for (const event of ["pet", "hang", "peek", "nap", "typing", "thinking", "drop", "bounce"]) {
+      assert.ok(pet.quotes[event].includes(pickQuote(shape, event)));
+    }
+    const draw = props => renderToStaticMarkup(createElement(PixelSprite, { shape, pose: "portrait", ...props }));
+    const poses = ["portrait", "action", "carrying"].map(pose => draw({ pose }));
+    assert.equal(new Set(poses).size, 3);
+    assert.match(draw({ act: "typing" }), /bit-keys/);
+    assert.match(draw({ act: "thinking" }), /bit-bulb/);
+    assert.match(draw({ act: "nap" }), /bit-zzz/);
+    assert.notEqual(draw({ visor: true }), poses[0]);
+    assert.equal(draw({ act: "nap", visor: true }), draw({ act: "nap" }));
+  }
+  assert.equal(isPixelPet("bot"), false);
+  assert.equal(isPixelPet("__proto__"), false);
 });

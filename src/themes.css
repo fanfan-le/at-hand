@@ -162,6 +162,16 @@
 .frame .primary-glass { background: var(--action); box-shadow: none; border-radius: 10px; }
 
 
+/* The bubble sits in the gap below the search bar and never owns pointer events. */
+.launcher .brand .bit-stage .bit-line {
+  left: 0;
+  bottom: -10px;
+  transform: none;
+  max-width: none;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
 /* The preview and swatches share the draft. Saving remains the only way to change the desktop. */
 .companion-picker .companion-stage {
   position: relative;

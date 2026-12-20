@@ -2,7 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, spring } from "animejs";
 import { dockShapes, Greeter, PocketArt, companionPose, type Shape } from "./Greeter";
 
+import { isPixelPet, type PixelPet } from "./PixelPets";
+import { PixelActor, type PixelContext } from "./PixelActor";
+
 type Props = {
+  pixel?: PixelContext;
   shape: Shape;
   hero?: boolean;
   hovered?: boolean;
@@ -27,9 +31,9 @@ const gestures = {
   maple:  { y: [0, -2, -1, 0], roll: [0, 5, 3, 0], duration: 1900 },
   luna:   { y: [0, -6, -3, -5, 0], roll: [0, -5, 6, 0], duration: 2350 },
   camera: { y: [0, -2, 1, 0], roll: [0, 8, 8, -3, 0], duration: 880 },
-} satisfies Record<Shape, { y: number[]; roll: number[]; duration: number }>;
+} satisfies Record<Exclude<Shape, PixelPet>, { y: number[]; roll: number[]; duration: number }>;
 
-export function CompanionFace({ shape, hero, hovered, moving, drag, caught, loaded = false, happy, paused }: Props) {
+export function CompanionFace({ pixel, shape, hero, hovered, moving, drag, caught, loaded = false, happy, paused }: Props) {
   const face = useRef<HTMLSpanElement>(null);
   const [sleeping, sleep] = useState(false);
   const [performing, perform] = useState(false);
@@ -114,7 +118,7 @@ export function CompanionFace({ shape, hero, hovered, moving, drag, caught, load
 
   useLayoutEffect(() => {
     const node = face.current;
-    if (!node || !active) return;
+    if (!node || !active || isPixelPet(shape)) return;
     perform(false);
     const gesture = hero ? { y: [0, -4, 0], roll: [0, -1.4, 0], duration: 1250 } : gestures[shape];
     const pull = node.querySelector<SVGGElement>(".pocket-pull");
@@ -187,7 +191,10 @@ export function CompanionFace({ shape, hero, hovered, moving, drag, caught, load
 
   return (
     <span ref={face} className="companion-motion">
-      {hero ? <PocketArt hero/> : <Greeter shape={shape} pose={pose} />}
+      {hero ? <PocketArt hero/> : isPixelPet(shape)
+        ? <PixelActor key={shape} {...pixel} shape={shape} active={active} hot={hot} moving={moving} drag={drag}
+            caught={excited} loaded={loaded}/>
+        : <Greeter shape={shape} pose={pose} />}
     </span>
   );
 }

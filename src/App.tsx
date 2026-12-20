@@ -328,13 +328,13 @@ export function App() {
   }, [stash, notify]);
 
   const { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss } = useUpdates(notify);
-  const windowsDesktop = isTauriEnv() && /Win/i.test(navigator.platform);
+  const desktop = isTauriEnv();
   // Keep tray and panel exit behavior consistent while the main WebView is hidden.
   useEffect(() => {
-    if (!windowsDesktop) return;
+    if (!desktop) return;
     void invoke("set_exit_activity", { updating: !!updateState.downloading, delivering })
       .catch(() => notify("无法同步退出状态"));
-  }, [windowsDesktop, updateState.downloading, delivering, notify]);
+  }, [desktop, updateState.downloading, delivering, notify]);
   const requestExit = () => {
     void invoke("request_exit").catch(() => notify("无法打开退出确认，请重试"));
   };
@@ -1115,7 +1115,7 @@ export function App() {
   return (
     <>
       {!active && !isTauriEnv() && <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />}
-      <div hidden={!active} className="frame" data-win={windowsDesktop} data-wide={wide} data-companion={dock.shape}>
+      <div hidden={!active} className="frame" data-win={desktop && /Win/i.test(navigator.platform)} data-wide={wide} data-companion={dock.shape}>
         <div ref={launcher} className="launcher" data-detail={!pocketOpen && !vdiOpen && detail && narrow}
           // The desktop receives paths through Tauri. Only the browser preview handles DOM files.
           onDragOver={(e) => {
@@ -1134,7 +1134,8 @@ export function App() {
           <header data-tauri-drag-region>
             <div className="brand" data-pocket-drop data-tauri-drag-region
               role="img" aria-label={dockShapes[dock.shape].name} title="拖动窗口 · 拖文件或文件夹到这里暂存">
-              <CompanionFace shape={dock.shape} loaded={basket.length > 0} paused={!active || modal} />
+              <CompanionFace shape={dock.shape} pixel={{ ...dock.pixel, panel: true, busy: pending || delivering }}
+                loaded={basket.length > 0} paused={!active || modal} />
             </div>
             <div className="searchbar glass-search">
               <Search size={18} aria-hidden="true" />
@@ -1149,7 +1150,7 @@ export function App() {
                 aria-expanded={pocketOpen || vdiOpen ? undefined : !!selected}
                 aria-activedescendant={!pocketOpen && !vdiOpen && selected ? "result-" + selectedIdx : undefined}
                 placeholder={
-                  windowsDesktop && narrow ? compactHint :
+                  desktop && narrow ? compactHint :
                   pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选左侧文件和文件夹" :
                   scope === "all"
                     ? "搜索文件、常用和剪贴板"
@@ -1225,7 +1226,7 @@ export function App() {
               <button className="dock-close" onClick={fold} title="收起到悬浮入口 (Esc)" aria-label="收起">
                 <span>收起</span> <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
               </button>
-              {windowsDesktop && (
+              {desktop && (
                 <button className="quit-app" title="退出手边（停止后台运行）" aria-label="退出手边" onClick={requestExit}>
                   <Power size={16} aria-hidden="true" /><span>退出</span>
                 </button>

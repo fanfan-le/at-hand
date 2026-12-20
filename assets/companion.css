@@ -33,6 +33,9 @@
 [data-companion="rabbit"] { --accent: #ac341d; --tint-base: #ffded4; }
 [data-companion="maple"] { --accent: #884122; --tint-base: #ffe3cc; }
 [data-companion="luna"] { --accent: #534aa2; --tint-base: #dfe4ff; }
+[data-companion="cybercat"] { --accent: #006577; --tint-base: #b5f7f5; }
+[data-companion="bitbot"] { --accent: #812377; --tint-base: #ffdbf6; }
+[data-companion="slime"] { --accent: #07598d; --tint-base: #c6edff; }
 [data-companion="camera"] { --accent: #086966; --tint-base: #ffe5a5; }
 [data-companion]:not([data-companion="pocket"]) { --action: var(--accent); }
 :root, [data-companion] {
@@ -61,3 +64,45 @@
 .greeter[data-pose="carrying"] :is(.pocket-joy, .pocket-papers) { opacity: 1; }
 .greeter[data-pose="carrying"] .pocket-knob { transform: translateX(-12px); }
 .greeter[data-pose="carrying"] .pocket-papers { transform: translateY(4px); }
+
+.bit-stage, .bit-doll { display: block; position: relative; width: 100%; height: 100%; pointer-events: none; }
+.island-face:has(.bit-stage) { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.bit-doll { min-height: 0; min-width: 0; transform-origin: 50% 76%; }
+.bit-stage[data-act=hang] .bit-doll { transform-origin: 50% 8%; }
+.bit-stage .bit-line {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  background: var(--alloy);
+  color: white;
+  font: 600 11px/1.25 system-ui, sans-serif;
+  padding: 3px 5px;
+  border-radius: 7px;
+  width: max-content;
+  min-width: 0;
+  max-width: 105%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.bit-stage:has(.bit-line) .bit-doll { scale: .82; translate: 0 -13%; }
+:is(.island, .companion-podium, .holo-avatar) .bit-stage:has(.bit-line) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+}
+:is(.island, .companion-podium, .holo-avatar) .bit-stage:has(.bit-line) .bit-doll {
+  scale: none;
+  translate: none;
+}
+:is(.island, .companion-podium, .holo-avatar) .bit-stage .bit-line {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  font-size: 10px;
+  padding: 2px 3px;
+}
+.demo-head .bit-stage .bit-line { display: none; }

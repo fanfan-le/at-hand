@@ -79,3 +79,29 @@ export function descent(f: Flight) {
   }
   return { duration, back, jump, sample };
 }
+
+// A quick toss overshoots the saved drop point, rebounds off the work area
+// and settles back. Sample a damped trajectory rather than integrating per frame.
+export function toss(f: Flight, velocity: [number, number]) {
+  const duration = 720;
+  const [vx, vy] = velocity;
+  const clamp = (v: number) => Math.max(-1600, Math.min(v, 1600));
+  function rebound(v: number, max: number) {
+    const reflected = v < 0 ? -v * .48 : v > max ? max - (v - max) * .48 : v;
+    return Math.min(max, Math.max(0, reflected));
+  }
+  function sample(ms: number) {
+    const t = Math.min(1, Math.max(0, ms / duration));
+    const arc = Math.sin(Math.PI * t) * (1 - t) ** 2;
+    const inertia = arc * duration / (1000 * Math.PI);
+    const [x, y] = f.start;
+    return {
+      x: rebound(x + clamp(vx) * inertia, f.width),
+      y: rebound(y + clamp(vy) * inertia - 44 * arc, f.height),
+      tilt: clamp(vx) * arc * .033,
+      squash: .12 * Math.sin(4 * Math.PI * t) * (1 - t),
+      open: 0, opacity: 1, scale: 1, smoke: 0, spread: 0,
+    };
+  }
+  return { duration, back: Infinity, jump: Infinity, sample };
+}

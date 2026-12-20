@@ -14,6 +14,7 @@ import { version } from "../../package.json";
 import { api, isTauriEnv, withPicker } from "../api";
 import { KeySettings } from "../shot/KeySettings";
 import type { ShotKeys } from "../shot/keys";
+import { isPixelPet } from "../../assets/PixelPets";
 import { CompanionFace } from "../../assets/CompanionFace";
 import { Greeter, companionGroups, shapeKeys } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
@@ -105,6 +106,7 @@ export const SettingsModal: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(shortcutError);
   const [floating, setFloating] = useState(dock);
+  const pixel = floating.pixel ?? { speech: true, visor: false };
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [importText, setImportText] = useState("");
   const [showImportBox, setShowImportBox] = useState(false);
@@ -229,7 +231,7 @@ export const SettingsModal: React.FC<Props> = ({
           <section className="dock-options companion-picker">
             <div className="companion-stage">
               <div className="companion-podium" style={{ "--preview-scale": floating.pet_percent / 110 } as React.CSSProperties}>
-                <CompanionFace key={floating.shape} shape={floating.shape} />
+                <CompanionFace key={floating.shape} shape={floating.shape} pixel={pixel} />
               </div>
               <div aria-live="polite">
                 <small>悬浮伙伴　/　{String(shapeKeys.indexOf(floating.shape) + 1).padStart(2, "0")} · {shapeKeys.length}</small>
@@ -262,6 +264,18 @@ export const SettingsModal: React.FC<Props> = ({
                 </div>
               </React.Fragment>
             ))}
+            {isPixelPet(floating.shape) && (
+              <div role="group" aria-label="比特伙伴互动">
+                <button type="button" aria-pressed={pixel.speech}
+                  onClick={() => setFloating({ ...floating, pixel: { ...pixel, speech: !pixel.speech } })}>
+                  对话气泡
+                </button>
+                <button type="button" aria-pressed={pixel.visor}
+                  onClick={() => setFloating({ ...floating, pixel: { ...pixel, visor: !pixel.visor } })}>
+                  霓虹护目镜
+                </button>
+              </div>
+            )}
             <div role="group" aria-label="悬浮位置">
               {(Object.keys(sides) as Side[]).map(side => (
                 <button key={side} aria-pressed={dockSide(floating) === side}

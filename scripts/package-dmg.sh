@@ -18,6 +18,10 @@ if [[ -n "${APPLE_SIGNING_IDENTITY:-}" && "$APPLE_SIGNING_IDENTITY" != "-" ]]; t
     exit 1
   fi
 else
+  if [[ "${REQUIRE_MACOS_SIGNING:-}" == 1 ]]; then
+    echo "A Developer ID Application signature is required for release." >&2
+    exit 1
+  fi
   echo "Temporary macOS signature. Privacy permissions may need to be granted again after updates." >&2
 fi
 

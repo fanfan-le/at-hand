@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { animate } from "animejs";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriEnv } from "../api";
-import { descent, type Flight } from "../flight";
+import { descent, toss, type Flight } from "../flight";
 import { previewPosition, type Dock } from "../dock";
 
 export const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -12,7 +12,7 @@ export function useFlight(dock: Dock) {
   const root = useRef<HTMLDivElement>(null);
   const epoch = useRef(0);
   const animation = useRef<ReturnType<typeof animate>>();
-  const [flying, setFlying] = useState(false);
+  const [flight, setFlight] = useState<"glide" | "toss">();
   const anchor = useRef(dock);
   anchor.current = dock;
 
@@ -28,7 +28,7 @@ export function useFlight(dock: Dock) {
     if (!active) return false;
     active.cancel();
     animation.current = undefined;
-    setFlying(false);
+    setFlight(undefined);
     const node = root.current;
     if (node) {
       node.style.transform = "";
@@ -41,17 +41,17 @@ export function useFlight(dock: Dock) {
     return true;
   }
 
-  function start(f: Flight) {
+  function start(f: Flight, velocity?: [number, number]) {
     const el = root.current;
     if (!el || reduceMotion()) return restore();
     const id = ++epoch.current;
-    const { duration, back, jump, sample } = descent(f);
+    const { duration, back, jump, sample } = velocity ? toss(f, velocity) : descent(f);
     const density = window.devicePixelRatio;
     const clock = { ms: 0 };
     let pending = false;
     let parked: "landing" | "home" | undefined;
     el.dataset.flying = "true";
-    setFlying(true);
+    setFlight(velocity ? "toss" : "glide");
     animation.current = animate(clock, {
       ms: duration, duration, ease: "linear", frameRate: 60,
       onUpdate() {
@@ -80,7 +80,7 @@ export function useFlight(dock: Dock) {
         invoke<[number, number]>("flight_frame", {
           x: frame.x, y: frame.y, pet: f.pet,
           bounds: [f.width + f.pet[0], f.height + f.pet[1]],
-          canopy: clock.ms < back,
+          canopy: !velocity && clock.ms < back,
         }).then(([x, y]) => {
           if (epoch.current === id) el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
         }).catch(() => { if (epoch.current === id) stop(); }).finally(() => { pending = false; });
@@ -101,5 +101,5 @@ export function useFlight(dock: Dock) {
       stop(false);
     };
   }, []);
-  return { root, flying, epoch, start, stop, restore };
+  return { root, flying: !!flight, gliding: flight === "glide", tossing: flight === "toss", epoch, start, stop, restore };
 }

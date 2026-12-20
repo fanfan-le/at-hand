@@ -27,11 +27,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Fail before creating a draft or starting either platform's build.
+      - name: Require a pinned Apple team and release credentials
+        env:
+          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
+          TEAM_MATCHES: ${{ secrets.APPLE_TEAM_ID == vars.MACOS_SIGNING_TEAM_ID }}
+          HAS_CREDENTIALS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_TEAM" =~ ^[A-Z0-9]{10}$ || "$TEAM_MATCHES" != true || "$HAS_CREDENTIALS" != true ]]; then
+            echo "::error::Configure MACOS_SIGNING_TEAM_ID and matching Developer ID and notarization secrets before release."
+            exit 1
+          fi
+
       - name: Create or reuse draft release
         id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MAC_SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
@@ -44,18 +56,14 @@ jobs:
           fi
           echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
 
-          MAC_NOTE="macOS 版采用临时签名，尚未经过 Apple 公证。升级后可能需要重新授权录屏和辅助功能。"
-          if [[ "$MAC_SIGNED" == true ]]; then
-            MAC_NOTE="macOS 版已使用 Developer ID 签名并通过 Apple 公证。"
-          fi
           BODY=$(cat <<EOF
           ## 手边 ${TAG} 更新说明
 
-          - **Windows 启动与升级**　修复部分电脑启动时出现初始化异常的问题。升级时沿用原安装目录，并修复 Parallels 共享桌面快捷方式失效或重复的问题。
-          - **伙伴与降落伞**　11 位伙伴各有专属降落伞，三只犀牛会面向屏幕内侧。修复 Windows 上拖到顶部松手后快速移开鼠标可能导致开伞失败的问题。
-          - **搜索与 VDI**　搜索框左侧的图标会随伙伴切换。应用、安装包和官网统一使用「手边」这个名字。
+          - **比特伙伴**　新增赛博像素猫、比特机器人和像素史莱姆。它们会陪你敲键盘、打盹、探头和开伞，快速甩动时还会回弹。对话气泡和霓虹护目镜可在偏好设置中开关。
+          - **面板与小口袋**　恢复 macOS 面板右上角的退出按钮，退出前会提示确认。红色小口袋收窄约 17%，拖放区域保持不变。
+          - **macOS 截图**　修复首次允许屏幕录制后仍可能提示缺少权限的问题，减少 F1 框选失败时的错误提示。
 
-          Windows 用户可在官网核对 EXE 的 SHA-256。${MAC_NOTE}
+          Windows 用户可在官网核对 EXE 的 SHA-256。macOS 版使用 Developer ID 签名并通过 Apple 公证。从临时签名版首次升级后，可能需要重新授权录屏和辅助功能。
 
           [官网下载](https://fanfan-le.github.io/at-hand/#downloads)
           EOF
@@ -161,44 +169,21 @@ jobs:
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
           }
 
-      - name: Validate optional Apple signing configuration
-        if: runner.os == 'macOS'
-        id: apple
-        env:
-          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$EXPECTED_TEAM" && "$APPLE_TEAM_ID" != "$EXPECTED_TEAM" ]]; then
-            echo "::error::The configured macOS signing team changed or is missing."
-            exit 1
-          fi
-          if [[ -z "$APPLE_CERTIFICATE$APPLE_CERTIFICATE_PASSWORD$APPLE_ID$APPLE_PASSWORD$APPLE_TEAM_ID" ]]; then
-            echo "::warning::No Apple credentials. This release uses ad hoc signing without notarization."
-            exit 0
-          fi
-          for key in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            if [[ -z "${!key}" ]]; then echo "::error::Missing $key"; exit 1; fi
-          done
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-
       - name: Import the Developer ID certificate into a temporary keychain
-        if: steps.apple.outputs.enabled == 'true'
+        if: runner.os == 'macOS'
         uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3.0.0
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
 
       - name: Select the Developer ID Application certificate for this team
-        if: steps.apple.outputs.enabled == 'true'
+        if: runner.os == 'macOS'
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPECTED_TEAM: ${{ vars.MACOS_SIGNING_TEAM_ID }}
         run: |
           set -euo pipefail
+          [[ "$EXPECTED_TEAM" == "$APPLE_TEAM_ID" && "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || exit 1
           identity=$(security find-identity -v -p codesigning | awk -F'"' -v team="($APPLE_TEAM_ID)" '$2 ~ /^Developer ID Application: / && index($2,team) {print $2}')
           [[ -n "$identity" && "$identity" != *$'\n'* ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
           echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
@@ -210,9 +195,10 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_ID: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ steps.apple.outputs.enabled == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          REQUIRE_MACOS_SIGNING: "1"
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:

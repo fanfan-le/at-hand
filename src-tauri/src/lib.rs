@@ -4,6 +4,7 @@ mod clipboard_write;
 mod commands;
 mod db;
 mod desk;
+mod desktop_tray;
 #[cfg(windows)]
 mod chat_drop;
 #[cfg(target_os = "macos")]
@@ -21,8 +22,6 @@ mod screenshot;
 mod shot_ocr;
 mod selection;
 mod vdi;
-#[cfg(windows)]
-mod windows_tray;
 
 use commands::AppState;
 use db::Database;
@@ -160,8 +159,7 @@ fn show_island(app: &tauri::AppHandle) {
 
 fn collapse(app: &tauri::AppHandle) {
     // A native exit dialog temporarily owns focus. Cancel must keep the current tab.
-    #[cfg(windows)]
-    if windows_tray::confirming(app) {
+    if desktop_tray::confirming(app) {
         return;
     }
     // Ignore the blur and idle timers while the screenshot editor owns focus.
@@ -232,8 +230,7 @@ fn preview_contains_cursor(window: tauri::WebviewWindow) -> bool {
 
 // Only the preview suppresses activation. Explicit clicks and shortcuts still focus search.
 fn show_launcher(app: &tauri::AppHandle, preview: bool) {
-    #[cfg(windows)]
-    if windows_tray::confirming(app) {
+    if desktop_tray::confirming(app) {
         return;
     }
     if let Some(win) = app.get_webview_window("main") {
@@ -400,11 +397,10 @@ pub fn run() {
     // report exit activity while the island's WebView is still starting.
     let builder = tauri::Builder::default();
     #[cfg(windows)]
-    let builder = builder
-        .manage(windows_tray::ExitState::default())
-        .manage(chat_drop::Attachments::default());
+    let builder = builder.manage(chat_drop::Attachments::default());
 
     let result = builder
+        .manage(desktop_tray::ExitState::default())
         .manage(app_state)
         .manage(desk::Paste::default())
         .manage(selection::Binding::default())
@@ -459,7 +455,7 @@ pub fn run() {
             {
                 chat_drop::install(app.handle());
                 // Explorer may be unavailable. The launcher and companion must still work.
-                if let Err(error) = windows_tray::install(app.handle()) {
+                if let Err(error) = desktop_tray::install(app.handle()) {
                     eprintln!("Windows tray unavailable: {error}");
                 }
                 open_launcher(app.handle().clone());
@@ -496,7 +492,7 @@ pub fn run() {
                     MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
                 let update_i =
                     MenuItem::with_id(app, "check_update", "检查软件更新", true, None::<&str>)?;
-                let quit_i = MenuItem::with_id(app, "quit", "退出 手边", true, None::<&str>)?;
+                let quit_i = MenuItem::with_id(app, "quit", "退出手边", true, None::<&str>)?;
                 let menu = Menu::with_items(
                     app,
                     &[
@@ -547,14 +543,7 @@ pub fn run() {
                                 let _ = win.emit("flashfind:check-update", ());
                             }
                         }
-                        "quit" => {
-                            if let Some(win) = app.get_webview_window("main") {
-                                if win.is_visible().unwrap_or(false) {
-                                    layout::remember(&win);
-                                }
-                            }
-                            app.exit(0);
-                        }
+                        "quit" => desktop_tray::confirm_exit(app),
                         _ => {}
                     })
                     .on_tray_icon_event(|tray, event| {
@@ -648,10 +637,8 @@ pub fn run() {
             layout::pocket_frame,
             #[cfg(windows)]
             chat_drop::pocket_drop_mode,
-            #[cfg(windows)]
-            windows_tray::request_exit,
-            #[cfg(windows)]
-            windows_tray::set_exit_activity,
+            desktop_tray::request_exit,
+            desktop_tray::set_exit_activity,
             layout::get_dock,
             layout::set_dock,
             commands::search_all,

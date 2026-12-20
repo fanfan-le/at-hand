@@ -44,11 +44,12 @@ Rust + Tauri 2 驱动 · macOS & Windows 双端原生 · ~7.5 MB · 核心功能
 - **统一检索**：同时搜索本地文档正文（PDF / Word / Excel / PPT / 代码 / 日志）、图片 OCR 文字、剪贴板历史与常用速查库（支持中文全拼与拼音首字母）。
 - **划词处理与顺序填表**：选中文字按 `Ctrl + Shift + 6` 提取链接/邮箱/IP 或转换格式；多选记录可合并、对比，或按 `F8` 在目标表单中逐格顺序粘贴；常用开票资料可单独复制抬头或税号。
 
-### 4. 11 位悬浮伙伴与陪伴微情绪
-- **全局换色**：默认伙伴为「小口袋」，另有葡萄紫的「啵啵口袋」、向日葵黄的「飞信口袋」、3 位石犀和 5 位个性伙伴。升级保留已选伙伴，点选任意一位即可同步更换悬浮入口与整套面板配色；支持贴边停靠或自由摆放，默认**悬停预览**。鼠标停稳约 360 毫秒即可查看，移开约半秒自动收起。拖动时暂停唤出，松手后移开再移回才重新预览。点击或滚动后保持展开，点击外部或按 Esc 收起。在「偏好设置 → 灵宠唤出方式」可改为「悬停直接展开」或「仅点击展开」。
+### 4. 14 位悬浮伙伴与陪伴微情绪
+- **全局换色**：默认伙伴为「小口袋」，另有葡萄紫的「啵啵口袋」、向日葵黄的「飞信口袋」、3 位石犀、5 位个性伙伴和 3 位比特伙伴。升级保留已选伙伴，点选任意一位即可同步更换悬浮入口与整套面板配色；支持贴边停靠或自由摆放，默认**悬停预览**。鼠标停稳约 360 毫秒即可查看，移开约半秒自动收起。拖动时暂停唤出，松手后移开再移回才重新预览。点击或滚动后保持展开，点击外部或按 Esc 收起。在「偏好设置 → 灵宠唤出方式」可改为「悬停直接展开」或「仅点击展开」。
 - **关闭偏好设置**　点设置框外的遮罩或按 Esc 回到原页面。切到其他应用时面板收回灵宠，未保存的编辑按取消处理。系统目录选择框不会关闭设置。
-- **Windows 收起与退出**　「收起」会回到桌边灵宠，快捷键仍可用。要停止后台运行，点主面板右上角的电源图标，或右键系统托盘里的「手边」选择「退出手边」并确认。托盘图标可能在任务栏右侧的 ∧ 内。左键图标可打开主面板，右键还能进入随手口袋、截图和识字。退出会清空暂存清单，原文件保留。
+- **收起与退出**　「收起」会回到桌边灵宠，快捷键仍可用。要停止后台运行，点击主面板右上角的电源图标并确认退出。也可以从 macOS 菜单栏或 Windows 系统托盘的「手边」菜单选择「退出手边」。退出会清空暂存清单，原文件保留。截图、VDI 投递或更新期间请先完成当前操作。
 - **最高层级不遮挡**：呼出面板自动置顶于浏览器与全屏空间之上，用完自动收起。
+- **比特伙伴**　在偏好设置选择赛博像素猫、比特机器人或像素史莱姆。可单独开关「对话气泡」和「霓虹护目镜」。悬停摸头，空闲时小步走动再打盹，手边搜索框输入时敲键盘，处理任务时亮灯泡。拖到侧边探头，按住 Shift 拖到顶部挂住，直接在顶部松手开伞。快速甩动会在屏幕内回弹，最后停在松手处。台词来自本地，不会读取其他应用的输入。像素图、台词和交互改编自 [Liquid Glass Workbench](https://github.com/ZerOOOoo111/liquid-glass-workbench/blob/ee0e7ef93cd06e3a4b4ab4b26787eac037ff7b1c/src/client/pixel-pet.js)，随应用和官网附带 [MIT 许可](public/liquid-glass-workbench-LICENSE.txt)。
 - **微情绪与柔和护眼**　小口袋会眨眼、晃拉链，啵啵口袋收好文件后会弹两下，飞信口袋会扑扇翅膀，其他伙伴也有各自的待机动作。叼住文件、复制成功时灵宠会做出轻盈反馈；可选柔和护眼/喝水轻提醒（默认 45 分钟，支持关闭或自定义 1–480 分钟间隔），并在本机记录每周陪伴小统计。
 
 <p align="center">
@@ -123,16 +124,16 @@ node --test tests/capture.test.cjs tests/companions.test.cjs tests/records.test.
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-### macOS 安装盘与可选 Apple 公证
+### macOS 测试安装盘与正式签名
 本地运行 `npm run tauri:build` 与 CI 共用 `scripts/tauri.mjs` + `scripts/package-dmg.sh`：先构建 `.app`，再生成干净的 APFS 安装盘并自动做只读挂载、签名与逐文件校验。若本地仅验证打包且无更新签名私钥，可运行：
 
 ```bash
 npm run tauri:build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 
-如需正式签名与公证，在仓库 Actions Secrets 中配置 `APPLE_CERTIFICATE`（Base64 `.p12`）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`（参阅 [Tauri macOS 签名文档](https://v2.tauri.app/distribute/sign/macos/)）。
+正式发布必须使用 Developer ID Application 签名并通过 Apple 公证。在仓库 Actions Secrets 中配置 `APPLE_CERTIFICATE`（Base64 `.p12`）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`（参阅 [Tauri macOS 签名文档](https://v2.tauri.app/distribute/sign/macos/)）。
 
-macOS 通过[代码签名的指定要求](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)识别应用。临时签名随构建变化，录屏和辅助功能等权限可能需要重新授予。首次切换到 Developer ID 签名时也可能需要授权一次。后续版本请保持同一开发团队和 `io.github.fanfanle.flashfind` 标识。在 Actions Variables 中设置 `MACOS_SIGNING_TEAM_ID` 可锁定团队，避免凭据丢失后回退为临时签名。打包时会校验应用的实际签名和标识。
+macOS 通过[代码签名的指定要求](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)识别应用。临时签名随构建变化，录屏和辅助功能等权限可能需要重新授予。首次切换到 Developer ID 签名时也可能需要授权一次。后续版本请保持同一开发团队和 `io.github.fanfanle.flashfind` 标识。在 Actions Variables 中将 `MACOS_SIGNING_TEAM_ID` 设为与 `APPLE_TEAM_ID` 一致的 10 位团队 ID。缺少配置或团队不匹配时，发布流程在创建草稿前停止。无效签名或公证失败会阻止双端正式发布及官网更新。本地测试仍可使用临时签名。打包时会校验应用的实际签名和标识。
 
 ### 发布新版本
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 `src-tauri/tauri.conf.json` 中的 `version`；

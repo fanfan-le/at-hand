@@ -742,3 +742,22 @@ test("magic return switches locations while invisible and never crosses interven
   const end = sample(duration+1);
   assert.deepEqual([end.x,end.y,end.opacity,end.smoke,end.scale],[...f.home,1,0,1]);
 });
+
+test("a pixel pet toss rebounds inside the work area and returns to the committed drop point", () => {
+  const { toss } = helpers("flight");
+  for (const start of [[0,0], [900,510], [1.5, 260.5], [550,300]]) {
+    for (const velocity of [[-2200,300], [2500,-450], [-600,-1250], [300,2800]]) {
+      const { sample, duration } = toss({ width: 900, height: 510, start }, velocity);
+      let moved = false;
+      for (let ms = 0; ms < duration; ms += 7) {
+        const { x,y,open } = sample(ms);
+        assert.ok(x >= 0 && x <= 900 && y >= 0 && y <= 510);
+        assert.equal(open, 0);
+        if (x !== start[0] || y !== start[1]) moved = true;
+      }
+      assert.ok(moved);
+      const end = sample(duration + 100);
+      assert.deepEqual([end.x,end.y],start);
+    }
+  }
+});
