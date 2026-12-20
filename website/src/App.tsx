@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUpRight,
@@ -15,6 +15,7 @@ import {
   LockKeyhole,
   Monitor,
   Moon,
+  CirclePlay,
   Paperclip,
   Search,
   Clipboard,
@@ -203,6 +204,66 @@ function focusDemo() {
   });
 }
 
+const chapters = [
+  [7, "伙伴与降落伞"],
+  [19, "在应用间传文件"],
+  [32, "筛选口袋文件"],
+  [38, "截图识字与对比"],
+  [49, "常用与剪贴板"],
+  [61, "VDI 投递入口"],
+] as const;
+
+function ProductFilm() {
+  const player = useRef<HTMLVideoElement>(null);
+  const [current, setCurrent] = useState(-1);
+  const [failed, setFailed] = useState(false);
+  const src = base + "media/at-hand-v3.mp4";
+
+  useEffect(() => {
+    if (location.hash === "#film") document.getElementById("film")?.scrollIntoView({ behavior: "instant" });
+  }, []);
+
+  function jump(seconds: number) {
+    const video = player.current;
+    if (!video) return;
+    video.currentTime = seconds;
+    void video.play().catch(() => {
+      if (video.error) setFailed(true);
+      else video.focus();
+    });
+  }
+
+  return (
+    <section id="film" className="wrap product-film" aria-labelledby="film-title">
+      <div className="film-screen">
+        <video ref={player} controls playsInline preload="none" width="1920" height="1080"
+          poster={base + "media/at-hand-v3.jpg"} src={src} aria-label="手边产品演示，中文配音与字幕"
+          onError={() => setFailed(true)}
+          onTimeUpdate={event => {
+            const at = event.currentTarget.currentTime;
+            setCurrent(chapters.reduce<number>((prev, [start], i) => at >= start ? i : prev, -1));
+          }}/>
+      </div>
+      <div className="film-guide">
+        <span className="section-tag">01:14　·　中文配音与字幕</span>
+        <h2 id="film-title">看看手边怎么用</h2>
+        {failed ? <p role="alert">视频加载失败，请尝试打开下方原片。</p> :
+          <ol aria-label="视频章节">
+            {chapters.map(([seconds, title], i) => (
+              <li key={seconds}>
+                <button type="button" aria-current={current === i ? "true" : undefined} onClick={() => jump(seconds)}>
+                  <span>{String(Math.floor(seconds / 60)).padStart(2, "0")}:{String(seconds % 60).padStart(2, "0")}</span>
+                  {title}
+                </button>
+              </li>
+            ))}
+          </ol>}
+        <a href={src}>打开 MP4 原片 <ArrowUpRight size={14}/></a>
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState<SiteTheme>(readInitialTheme);
   const [shape, choose] = useState<keyof typeof dockShapes>(defaultShape);
@@ -332,6 +393,7 @@ export default function App() {
               </p>
               <div className="hero-actions">
                 <a href="#downloads" className="btn-glow"><Download size={17}/> 免费下载</a>
+                <a href="#film" className="btn-glass"><CirclePlay size={18}/> 看演示</a>
                 <a href="#demo" className="btn-glass" onClick={focusDemo}>试用一下 <ArrowUpRight size={16}/></a>
               </div>
             </div>
@@ -363,6 +425,8 @@ export default function App() {
           <Demo shape={shape} />
         </div>
       </main>
+
+      <ProductFilm />
 
       <section className="wrap telemetry-bar reveal" aria-label="核心规格">
         {telemetry.map(([num, label]) => (
