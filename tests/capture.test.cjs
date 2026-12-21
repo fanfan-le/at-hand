@@ -40,6 +40,80 @@ test("global capture defaults, saved opt-out and custom shortcuts", async () => 
   ]);
 });
 
+// A failed OCR registration must not make a working native screenshot fire twice.
+test("one unavailable global key only enables its own panel fallback", async () => {
+  const calls = [];
+  let press;
+  const keys = load("keys", {
+    document: {
+      querySelector: () => null,
+      addEventListener: (_, fn) => { press = fn; },
+      removeEventListener() {},
+    },
+  }, {
+    "../api": { isTauriEnv: () => true },
+    "../launcher": { isMac: false },
+    "@tauri-apps/api/core": { invoke: async () => ["Ctrl+Shift+2"] },
+  });
+  const fallback = await keys.bindKey(keys.defaultKeys);
+  assert.deepEqual(Array.from(fallback), ["Ctrl+Shift+2"]);
+  keys.listenForCapture(keys.defaultKeys, fallback, quick => calls.push(quick));
+  for (const code of ["Digit1", "Digit2"]) {
+    press({ code, ctrlKey: true, shiftKey: true, preventDefault() {}, stopPropagation() {} });
+  }
+  assert.deepEqual(calls, [true]);
+});
+
+// A startup conflict belongs to its own key, never to editor tools or unrelated preferences.
+test("editing only a tool never retries an occupied global key", async () => {
+  let stored;
+  const keys = load("keys", {
+    localStorage: { getItem: () => stored, setItem: (_, value) => { stored = value; } },
+  }, {
+    "../api": { isTauriEnv: () => true },
+    "../launcher": { isMac: false },
+    "@tauri-apps/api/core": { invoke: () => { throw Error("occupied"); } },
+  });
+  const draft = structuredClone(keys.defaultKeys);
+  draft.keys.pin = "F7";
+  await keys.saveKeys(draft);
+  assert.equal(keys.readKeys().keys.pin, "F7");
+  draft.keys.capture = "F2";
+  await assert.rejects(keys.saveKeys(draft), /occupied/);
+  assert.equal(keys.readKeys().keys.capture, "Ctrl+Shift+1");
+});
+
+// A remap must validate the new chord, without forcing the existing fallback to register.
+test("a rejected sibling does not block a new chord or rollback to a local-only profile", async () => {
+  let stored;
+  const calls = [];
+  const keys = load("keys", {
+    localStorage: { getItem: () => stored, setItem: (_, value) => { stored = value; } },
+  }, {
+    "../api": { isTauriEnv: () => true },
+    "../launcher": { isMac: false },
+    "@tauri-apps/api/core": { invoke: async (_, args) => {
+      calls.push([...args.allowLocal]);
+      return Array.from(args.keys).filter(key => key === "Ctrl+Shift+2");
+    } },
+  });
+  const next = structuredClone(keys.defaultKeys);
+  next.keys.capture = "F1";
+  assert.deepEqual(await keys.saveKeys(next), ["Ctrl+Shift+2"]);
+  next.keys.quick = "F2";
+  assert.deepEqual(await keys.saveKeys(next), []);
+  assert.deepEqual(await keys.saveKeys(keys.defaultKeys, true), ["Ctrl+Shift+2"]);
+  assert.deepEqual(calls, [[false, true], [true, false], [true, true]]);
+});
+
+test("recording handles missing physical codes and keeps numpad digits distinct", () => {
+  const keys = load("keys", {}, { "../launcher": { isMac: false } });
+  assert.equal(keys.chord({ code: "", key: "p", ctrlKey: true }), "Ctrl+P");
+  assert.equal(keys.chord({ code: "Numpad2", key: "2", altKey: true }), "Alt+Numpad2");
+  assert.equal(keys.chord({ code: "Digit2", key: "@", ctrlKey: true, shiftKey: true }), "Ctrl+Shift+2");
+  assert.equal(keys.chord({ code: "ControlLeft", key: "Control" }), "");
+});
+
 const { adjust, edges } = load("crop");
 const image = { width: 300, height: 180 };
 const box = { x: 20, y: 15, width: 70, height: 45 };
@@ -83,14 +157,14 @@ test("settings and editors keep local capture and OCR without duplicating global
   });
   const settings = { global: true, keys: { capture: "F1", quick: "F2" } };
   const press = (key, extra = {}) => handlers.keydown({ key, preventDefault() {}, stopPropagation() {}, ...extra });
-  const start = (fallback = false) => keys.listenForCapture(settings, fallback, quick => calls.push(quick));
+  const start = (fallback = []) => keys.listenForCapture(settings, fallback, quick => calls.push(quick));
   const stop = start();
   press("F1");
   press("F2");
   assert.deepEqual(calls, []);
   stop();
   assert.deepEqual(Object.keys(handlers), []);
-  const stopFallback = start(true);
+  const stopFallback = start(["F1", "F2"]);
   press("F2");
   stopFallback();
   settings.global = false;

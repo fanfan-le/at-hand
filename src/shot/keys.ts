@@ -66,8 +66,13 @@ const functionKey = /^F([1-9]|1\d|2[0-4])$/;
 
 // Use physical key codes so Shift+1 is recorded as 1 instead of an exclamation mark.
 export function chord(e: KeyboardEvent) {
-  const code = functionKey.test(e.key) ? e.key : e.code;
-  if (!/^(Key[A-Z]|Digit[0-9])$/.test(code) && !functionKey.test(code)) return "";
+  // Some WebViews omit code. Only fall back to an unambiguous printable key.
+  let code = functionKey.test(e.key) ? e.key : e.code;
+  if (!code || code === "Unidentified") {
+    if (/^[a-z]$/i.test(e.key)) code = "Key" + e.key.toUpperCase();
+    if (/^[0-9]$/.test(e.key)) code = "Digit" + e.key;
+  }
+  if (!/^(Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(code) && !functionKey.test(code)) return "";
   return [
     e.ctrlKey && "Ctrl",
     e.metaKey && "Super",
@@ -99,28 +104,39 @@ export function validateKey(settings: ShotKeys, action: Action, key: string) {
   return conflict ? "已用于「" + keyLabels[conflict] + "」，请换一组按键。" : "";
 }
 
-export async function bindKey(settings: ShotKeys) {
-  if (isTauriEnv())
-    await invoke("bind_capture", {
-      keys: settings.global ? [settings.keys.capture, settings.keys.quick] : [],
-    });
+// Only capture and quick OCR own OS registrations. A previously unavailable key can
+// stay local while its sibling changes. A newly chosen key must pass registration.
+export async function bindKey(settings: ShotKeys, previous?: ShotKeys): Promise<string[]> {
+  if (!isTauriEnv()) return [];
+  const { capture, quick } = settings.keys;
+  return invoke<string[]>("bind_capture", {
+    keys: settings.global ? [capture, quick] : [],
+    allowLocal: previous
+      ? [previous.global && previous.keys.capture === capture, previous.global && previous.keys.quick === quick]
+      : [true, true],
+  });
 }
 
-// Reject conflicts before persisting, and roll back the OS binding on storage failure.
-export async function saveKeys(settings: ShotKeys) {
+// Editor-only changes must not depend on global availability. Undefined keeps the
+// current per-action fallback list when no native bindings changed.
+export async function saveKeys(settings: ShotKeys, restore = false) {
   const old = readKeys();
-  await bindKey(settings);
+  const rebind = old.global !== settings.global || (settings.global &&
+    (old.keys.capture !== settings.keys.capture || old.keys.quick !== settings.keys.quick));
+  // A rollback may return to a profile that already had one local-only action.
+  const local = rebind ? await bindKey(settings, restore ? undefined : old) : undefined;
   try {
     localStorage.setItem(storage, JSON.stringify(settings));
+    return local;
   } catch (e) {
-    await bindKey(old);
+    if (rebind) await bindKey(old);
     throw e;
   }
 }
 
 // Global shortcuts launch in Rust. The WebView handles local bindings and registration failures
 // before a form can consume the event, without starting a second editor for an OS-owned key.
-export function listenForCapture(settings: ShotKeys, fallback: boolean, capture: (quick: boolean) => void) {
+export function listenForCapture(settings: ShotKeys, fallback: readonly string[], capture: (quick: boolean) => void) {
   const native = isTauriEnv();
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -129,7 +145,7 @@ export function listenForCapture(settings: ShotKeys, fallback: boolean, capture:
     if (key !== settings.keys.capture && key !== settings.keys.quick) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat && (!native || !settings.global || fallback)) capture(key === settings.keys.quick);
+    if (!event.repeat && (!native || !settings.global || fallback.includes(key))) capture(key === settings.keys.quick);
   };
   document.addEventListener("keydown", onKey, true);
   return () => document.removeEventListener("keydown", onKey, true);

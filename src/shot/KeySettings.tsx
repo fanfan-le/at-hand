@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   chord,
@@ -17,67 +17,74 @@ import { isTauriEnv } from "../api";
 export function KeySettings({
   value,
   change,
+  localShortcuts,
 }: {
+  /** Warn only on the affected global action, never on unrelated settings. */
+  localShortcuts: readonly string[];
   /** Pending key bindings for this settings dialog. */
   value: ShotKeys;
   /** Replace the draft without registering global shortcuts during recording. */
   change: (next: ShotKeys) => void;
 }) {
   const [recording, record] = useState<Action>();
-  const [warning, warn] = useState("");
+  const [warning, warn] = useState<{ action: Action; message: string }>();
 
   // macOS WKWebView does not focus <button> elements on click. Capture keys on window
   // instead so shortcut recording works reliably on macOS and intercepts Esc before modal close.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!recording) return;
-    const applyKey = (key: string) => {
-      const issue = validateKey(value, recording, key);
-      warn(issue);
-      if (issue) return;
-      change({ ...value, keys: { ...value.keys, [recording]: key } });
+    // The DOM and the OS can report the same press. Settle the attempt once, even
+    // when validation fails, so subsequent keys always return to the application.
+    let finished = false;
+    const cancel = () => {
+      finished = true;
       record(undefined);
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Tab") {
-        record(undefined);
+    const applyKey = (key: string) => {
+      if (finished) return;
+      cancel();
+      const issue = validateKey(value, recording, key);
+      if (issue) {
+        warn({ action: recording, message: issue });
         return;
       }
+      if (key !== value.keys[recording]) change({ ...value, keys: { ...value.keys, [recording]: key } });
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (finished) return;
+      if (e.key === "Tab") return cancel();
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
-      if (e.key === "Escape") {
-        record(undefined);
-        warn("");
-        return;
-      }
-      if (e.repeat || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      if (e.key === "Escape") return cancel();
+      // Right Alt can arrive as AltGraph. A modifier alone is never a completed chord.
+      if (e.repeat || ["Shift", "Control", "Alt", "AltGraph", "Meta", "OS"].includes(e.key) ||
+        /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;
       applyKey(chord(e));
     };
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("[data-recording-shortcut]")) return;
-      record(undefined);
+      cancel();
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pointerdown", onPointerDown, true);
     // Only a focused recorder can consume a system shortcut. End the lease on blur or unmount.
-    const cancel = () => record(undefined);
     window.addEventListener("blur", cancel);
     const channel = isTauriEnv() ? new Channel<boolean>() : null;
-    let disposed = false;
     if (channel) {
       channel.onmessage = quick => {
-        if (!disposed) applyKey(quick ? readKeys().keys.quick : readKeys().keys.capture);
+        applyKey(quick ? readKeys().keys.quick : readKeys().keys.capture);
       };
       void invoke("record_capture_key", { channel }).catch(() => {
-        if (!disposed) {
-          warn("无法录入全局按键，请重试");
+        if (!finished) {
           cancel();
+          warn({ action: recording, message: "无法录入全局按键，请重试" });
         }
       });
     }
     return () => {
-      disposed = true;
+      finished = true;
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("blur", cancel);
@@ -93,7 +100,7 @@ export function KeySettings({
           type="button"
           onClick={() => {
             change(defaultKeys);
-            warn("");
+            warn(undefined);
             record(undefined);
           }}
         >
@@ -109,7 +116,10 @@ export function KeySettings({
           <input
             type="checkbox"
             checked={value.global}
-            onChange={(e) => change({ ...value, global: e.target.checked })}
+            onChange={(e) => {
+              warn(undefined);
+              change({ ...value, global: e.target.checked });
+            }}
           />
           全局快捷键（默认开启，面板收起后也能截图和框选识字）
         </label>
@@ -125,22 +135,27 @@ export function KeySettings({
             onClick={(e) => {
               if (recording === action) {
                 record(undefined);
-                warn("");
+                warn(undefined);
                 return;
               }
               e.currentTarget.focus();
               record(action);
-              warn("");
+              warn(undefined);
             }}
           >
             {keyLabels[action]}
             <kbd>{recording === action ? "请按键…" : labelKey(value.keys[action])}</kbd>
+            {warning?.action === action ? (
+              <span role="alert">{warning.message}</span>
+            ) : value.global && (action === "capture" || action === "quick") &&
+              localShortcuts.includes(value.keys[action]) && (
+                <span role="alert">全局不可用，仅面板内生效</span>
+              )}
           </button>
         ))}
       </div>
-      {warning && <p role="alert">{warning}</p>}
       <p>
-        {isTauriEnv() && (value.global ? "全局截图已选择，保存后检查系统占用。" : "仅展开面板时响应快捷键。")}
+        {isTauriEnv() && (value.global ? "更换全局快捷键时，保存后检查系统占用。" : "仅展开面板时响应快捷键。")}
         框选识字后自动复制。聚焦钉图时，「提取文字」直接复制文字，「复制」复制图片。
       </p>
     </section>

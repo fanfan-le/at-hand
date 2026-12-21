@@ -10,14 +10,12 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut}
 
 // Register a replacement before releasing the working shortcut.
 #[derive(Default)]
-pub struct CaptureKey(Mutex<Vec<Shortcut>>);
+pub struct CaptureKey(Mutex<[Option<Shortcut>; 2]>);
 
 impl CaptureKey {
     // Order is fixed: regular screenshot, then direct OCR.
     pub fn quick(&self, shortcut: &Shortcut) -> bool {
-        self.0
-            .lock()
-            .is_ok_and(|keys| keys.get(1) == Some(shortcut))
+        self.0.lock().is_ok_and(|keys| keys[1] == Some(*shortcut))
     }
 }
 
@@ -92,47 +90,87 @@ fn valid_capture_key(key: &Shortcut) -> bool {
     )
 }
 
-// Treat both registrations as a unit so a failed replacement leaves the original pair active.
-#[tauri::command]
-pub fn bind_capture(window: WebviewWindow, keys: Vec<String>) -> Result<(), String> {
-    if window.label() != "main" || !matches!(keys.len(), 0 | 2) {
-        return Err("请从主面板设置截图快捷键".into());
+// Keep fixed action slots even if only OCR can be registered. Startup may fall back
+// per action, but an occupied replacement must never discard the user's working keys.
+fn replace_capture_keys(
+    previous: &mut [Option<Shortcut>; 2],
+    keys: &[String],
+    allow_local: [bool; 2],
+    mut register: impl FnMut(Shortcut) -> bool,
+    mut unregister: impl FnMut(Shortcut) -> Result<(), String>,
+) -> Result<Vec<String>, String> {
+    let mut next = [None; 2];
+    for (i, value) in keys.iter().enumerate() {
+        let key = value.parse::<Shortcut>().map_err(err)?;
+        if !valid_capture_key(&key) || next.contains(&Some(key)) {
+            return Err("请使用两个不同的功能键或组合键".into());
+        }
+        next[i] = Some(key);
     }
-    let next = keys
-        .iter()
-        .map(|v| v.parse::<Shortcut>().map_err(err))
-        .collect::<Result<Vec<_>, _>>()?;
-    if next.windows(2).any(|k| k[0] == k[1]) || !next.iter().all(valid_capture_key) {
-        return Err("请使用两个不同的功能键或组合键".into());
-    }
-    let state = window.state::<CaptureKey>();
-    let mut previous = state.0.lock().map_err(err)?;
-    let manager = window.global_shortcut();
     let mut added = Vec::new();
     let mut removed = Vec::new();
-    for &value in next.iter().filter(|k| !previous.contains(k)) {
-        if manager.is_registered(value) || manager.register(value).is_err() {
-            for k in added {
-                let _ = manager.unregister(k);
-            }
-            return Err(format!("快捷键 {value} 已被占用或系统不支持，请换一组键"));
+    let mut local = Vec::new();
+    for (i, slot) in next.iter_mut().enumerate() {
+        let Some(key) = *slot else { continue };
+        if previous.contains(slot) {
+            continue;
         }
-        added.push(value);
-    }
-    for &old in previous.iter().filter(|k| !next.contains(k)) {
-        if let Err(error) = manager.unregister(old) {
+        if register(key) {
+            added.push(key);
+        } else if allow_local[i] {
+            *slot = None;
+            local.push(keys[i].clone());
+        } else {
             for k in added {
-                let _ = manager.unregister(k);
+                let _ = unregister(k);
+            }
+            let action = ["开始截图", "框选识字"][i];
+            return Err(format!(
+                "「{action}」{} 已被占用或系统不支持，已保留原快捷键",
+                keys[i]
+            ));
+        }
+    }
+    for &old in previous
+        .iter()
+        .flatten()
+        .filter(|&&key| !next.contains(&Some(key)))
+    {
+        if let Err(error) = unregister(old) {
+            for k in added {
+                let _ = unregister(k);
             }
             for k in removed {
-                let _ = manager.register(k);
+                register(k);
             }
-            return Err(error.to_string());
+            return Err(error);
         }
         removed.push(old);
     }
     *previous = next;
-    Ok(())
+    Ok(local)
+}
+
+// Only the launcher may change the two global bindings, or release both on opt-out.
+#[tauri::command]
+pub fn bind_capture(
+    window: WebviewWindow,
+    keys: Vec<String>,
+    allow_local: Option<[bool; 2]>,
+) -> Result<Vec<String>, String> {
+    if window.label() != "main" || !matches!(keys.len(), 0 | 2) {
+        return Err("请从主面板设置截图快捷键".into());
+    }
+    let state = window.state::<CaptureKey>();
+    let mut previous = state.0.lock().map_err(err)?;
+    let manager = window.global_shortcut();
+    replace_capture_keys(
+        &mut previous,
+        &keys,
+        allow_local.unwrap_or_default(),
+        |key| !manager.is_registered(key) && manager.register(key).is_ok(),
+        |key| manager.unregister(key).map_err(err),
+    )
 }
 
 // Only one selection may cover the screen. Pinned windows are independent.
@@ -962,6 +1000,77 @@ mod tests {
         for value in ["P", "Shift+A", "1", "Alt+F4"] {
             assert!(!valid_capture_key(&value.parse().unwrap()));
         }
+    }
+
+    // Simulate both orders of an OS conflict without registering shortcuts on the test desktop.
+    #[test]
+    fn startup_preserves_the_available_action_and_retries_only_missing_keys() {
+        let keys = ["Ctrl+Shift+1".to_owned(), "Ctrl+Shift+2".to_owned()];
+        for missing in 0..2 {
+            let busy = keys[missing].parse::<Shortcut>().unwrap();
+            let active = keys[1 - missing].parse::<Shortcut>().unwrap();
+            let state = CaptureKey::default();
+            let local = replace_capture_keys(
+                &mut state.0.lock().unwrap(),
+                &keys,
+                [true; 2],
+                |key| key != busy,
+                |_| panic!("working key must survive"),
+            )
+            .unwrap();
+            assert_eq!(local, [keys[missing].clone()]);
+            assert_eq!(state.quick(&active), missing == 0);
+            let mut previous = state.0.lock().unwrap();
+            assert_eq!(previous[1 - missing], Some(active));
+            assert!(replace_capture_keys(
+                &mut previous,
+                &keys,
+                [true; 2],
+                |key| {
+                    assert_eq!(key, busy);
+                    true
+                },
+                |_| panic!("no replacement"),
+            )
+            .unwrap()
+            .is_empty());
+            assert!(previous.iter().all(Option::is_some));
+        }
+    }
+
+    // A rejected remap releases only the provisional key. Opt-out then releases the original pair.
+    #[test]
+    fn rejected_remap_keeps_old_pair_and_reports_the_display_chord() {
+        let old = [Some("F1".parse().unwrap()), Some("F2".parse().unwrap())];
+        let mut previous = old;
+        let mut released = Vec::new();
+        let error = replace_capture_keys(
+            &mut previous,
+            &["F3".into(), "Ctrl+Shift+2".into()],
+            [false; 2],
+            |key| key.key == Code::F3,
+            |key| {
+                released.push(key.key);
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("框选识字") && error.contains("Ctrl+Shift+2"));
+        assert_eq!(previous, old);
+        assert_eq!(released, [Code::F3]);
+        replace_capture_keys(
+            &mut previous,
+            &[],
+            [false; 2],
+            |_| panic!("no registration"),
+            |key| {
+                released.push(key.key);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(released, [Code::F3, Code::F1, Code::F2]);
+        assert_eq!(previous, [None; 2]);
     }
 
     // Check both shortcuts before, during and after the settings recorder owns the keyboard.

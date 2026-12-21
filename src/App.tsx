@@ -133,7 +133,7 @@ export function App() {
   const side = dockSide(dock);
   const [shotKeys, setShotKeys] = useState(readKeys);
   const [capturing, setCapturing] = useState(false);
-  const [shortcutError, setShortcutError] = useState("");
+  const [localShortcuts, setLocalShortcuts] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const [active, setActive] = useState(false);
@@ -399,9 +399,14 @@ export function App() {
         if (pair) setAppContext(classifyAppContext(pair[0], pair[1]));
       })
       .catch(() => {});
-    void bindKey(readKeys()).catch(e => {
-      setShortcutError(String(e));
-      notify("全局快捷键不可用，请在偏好设置中更换或点击面板截图");
+    // Leave healthy OS shortcuts alone when just one of the two is occupied.
+    const initial = readKeys();
+    void bindKey(initial).then(local => {
+      setLocalShortcuts(local);
+      if (local.length) notify(local.map(labelKey).join("、") + " 全局不可用，可在面板内使用或前往设置更换");
+    }).catch(() => {
+      setLocalShortcuts([initial.keys.capture, initial.keys.quick]);
+      notify("全局快捷键注册失败，可在面板内使用截图和识字");
     }).finally(intake.start);
     return () => {
       for (const event of [errors, started, ended, queueError, ctxListener]) void event.then(off => off());
@@ -469,8 +474,8 @@ export function App() {
   useEffect(() => {
     // The current tab, form draft and download state never own screenshot or OCR shortcuts.
     if (!active || capturing) return;
-    return listenForCapture(shotKeys, !!shortcutError, capture);
-  }, [active, capturing, capture, shotKeys, shortcutError]);
+    return listenForCapture(shotKeys, localShortcuts, capture);
+  }, [active, capturing, capture, shotKeys, localShortcuts]);
 
   async function resize() {
     if (!isTauriEnv()) {
@@ -1807,7 +1812,7 @@ export function App() {
           <SettingsModal
             dock={dock}
             shotKeys={shotKeys}
-            shortcutError={shortcutError}
+            localShortcuts={localShortcuts}
             pocketLimit={pocketLimit}
             pocketCount={basket.length}
             onChangePocketLimit={limit}
@@ -1816,10 +1821,10 @@ export function App() {
             openMode={openMode}
             onChangeOpenMode={updateOpenMode}
             weekStats={weekStats}
-            onSaveKeys={async next => {
-              await saveKeys(next);
+            onSaveKeys={async (next, restore) => {
+              const local = await saveKeys(next, restore);
               setShotKeys(next);
-              setShortcutError("");
+              if (local) setLocalShortcuts(local);
             }}
             settings={settings}
             stats={stats}

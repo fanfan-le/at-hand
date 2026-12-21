@@ -34,8 +34,8 @@ interface Props {
   dock: Dock;
   /** Key bindings last committed successfully. */
   shotKeys: ShotKeys;
-  /** Global capture registration failure at startup. */
-  shortcutError: string;
+  /** Only the shortcuts that could not be registered globally. */
+  localShortcuts: readonly string[];
   /** Configurable pocket max file limit (default 10). */
   pocketLimit: number;
   /** A pending change must keep all staged references. */
@@ -52,7 +52,7 @@ interface Props {
   /** Local-only weekly companion activity summary. */
   weekStats: CompanionWeekStats;
   /** Verify OS availability and persist the complete key map. */
-  onSaveKeys: (keys:ShotKeys) => Promise<void>;
+  onSaveKeys: (keys: ShotKeys, restore?: boolean) => Promise<void>;
   settings: AppSettings;
   stats: IndexStats | null;
   updateState: UpdateState;
@@ -69,7 +69,7 @@ interface Props {
 export const SettingsModal: React.FC<Props> = ({
   dock,
   shotKeys,
-  shortcutError,
+  localShortcuts,
   pocketLimit,
   pocketCount,
   onChangePocketLimit,
@@ -104,10 +104,19 @@ export const SettingsModal: React.FC<Props> = ({
     careMinutes > 0 ? String(careMinutes) : String(DEFAULT_CARE_MINUTES),
   );
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(shortcutError);
+  const [saveError, setSaveError] = useState("");
+  const [bindingError, setBindingError] = useState("");
+  // A parent refresh must not disconnect the native recorder mid-chord.
+  const updateKeys = React.useCallback((next: ShotKeys) => {
+    changeKeys(next);
+    setBindingError("");
+  }, []);
   const [floating, setFloating] = useState(dock);
   const pixel = floating.pixel ?? { speech: true, visor: false };
   const [draft, setDraft] = useState<AppSettings>(settings);
+  // Saved preferences may be normalized by the parent. Track the submitted drafts
+  // so correcting a rejected shortcut never repeats an already successful write.
+  const committed = React.useRef({ settings, dock, pocketLimit, careMinutes });
   const [importText, setImportText] = useState("");
   const [showImportBox, setShowImportBox] = useState(false);
 
@@ -160,7 +169,8 @@ export const SettingsModal: React.FC<Props> = ({
     }
   };
 
-  // Check OS availability first. Restore the old bindings if remaining settings fail.
+  // A rejected key map leaves the working bindings in place. Still commit independent
+  // preferences, and keep the dialog open so the user can correct the shortcut.
   const handleSave = async () => {
     if (saving) return;
     // Validate the complete number on save. Typing "20" must not apply a temporary limit of 2.
@@ -179,21 +189,49 @@ export const SettingsModal: React.FC<Props> = ({
       setSaveError(`自定义提醒间隔需为 ${MIN_CARE_MINUTES} 至 ${MAX_CARE_MINUTES} 的整数分钟`);
       return;
     }
+    setSaveError("");
     setSaving(true);
     let rebound = false;
+    let rejectedKeys = false;
     try {
-      if (keys !== shotKeys || shortcutError) {
-        await onSaveKeys(keys);
-        rebound = true;
+      // A startup warning is not an edit. Do not retry it on unrelated saves.
+      if (keys !== shotKeys) {
+        try {
+          await onSaveKeys(keys);
+          setBindingError("");
+          rebound = true;
+        } catch (error) {
+          rejectedKeys = true;
+          setBindingError(String(error));
+        }
       }
-      if (draft !== settings) await onSaveSettings(draft);
-      if (floating !== dock) await setDock(floating);
-      if (capacity !== pocketLimit) await onChangePocketLimit(capacity);
-      if (nextCareMinutes !== careMinutes) onChangeCareMinutes(nextCareMinutes);
+      const saved = committed.current;
+      const changedOther = draft !== saved.settings || floating !== saved.dock ||
+        capacity !== saved.pocketLimit || nextCareMinutes !== saved.careMinutes;
+      if (draft !== saved.settings) {
+        await onSaveSettings(draft);
+        saved.settings = draft;
+      }
+      if (floating !== saved.dock) {
+        await setDock(floating);
+        saved.dock = floating;
+      }
+      if (capacity !== saved.pocketLimit) {
+        await onChangePocketLimit(capacity);
+        saved.pocketLimit = capacity;
+      }
+      if (nextCareMinutes !== saved.careMinutes) {
+        onChangeCareMinutes(nextCareMinutes);
+        saved.careMinutes = nextCareMinutes;
+      }
+      if (rejectedKeys) {
+        if (changedOther) onNotify("其他设置已保存，快捷键仍用原配置");
+        return;
+      }
       onNotify("设置已保存");
       onClose();
     } catch (e) {
-      if (rebound) await onSaveKeys(shotKeys).catch(() => {});
+      if (rebound) await onSaveKeys(shotKeys, true).catch(() => {});
       setSaveError(String(e));
     } finally {
       setSaving(false);
@@ -360,7 +398,7 @@ export const SettingsModal: React.FC<Props> = ({
                 : "鼠标经过时不展开。点击灵宠或按快捷键打开面板。"}</p>
             </div>
           </section>
-          <KeySettings value={keys} change={next => { changeKeys(next); setSaveError(""); }} />
+          <KeySettings value={keys} change={updateKeys} localShortcuts={localShortcuts} />
           {stats && <div className="text-slate-600">本机索引 · {stats.totalFiles} 个文件　{stats.totalQuickItems} 条常用内容　{stats.totalClipboard} 条剪贴板记录</div>}
           {/* Watched Folders */}
           <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2.5">
@@ -579,7 +617,14 @@ export const SettingsModal: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center justify-between px-4 py-3 border-t border-slate-300/60 shrink-0 text-xs">
-          {saveError ? <span role="alert" className="text-rose-700 flex-1">{saveError}</span> : <span className="text-slate-600">
+          {saveError ? <span role="alert" className="text-rose-700 flex-1">{saveError}</span> : bindingError ? (
+            <div className="flex-1 min-w-0 pr-2">
+              <span role="alert" className="text-rose-700">{bindingError}</span>
+              <button type="button" className="ml-2 underline" onClick={() => updateKeys(shotKeys)}>
+                还原快捷键
+              </button>
+            </div>
+          ) : <span className="text-slate-600">
             呼出 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">{summon}</kbd>
           </span>}
           <div className="flex items-center gap-2">
