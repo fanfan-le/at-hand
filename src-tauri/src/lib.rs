@@ -352,7 +352,12 @@ pub fn run() {
     #[cfg(windows)]
     let original_hook = {
         let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|info| {
+        let startup_thread = std::thread::current().id();
+        std::panic::set_hook(Box::new(move |info| {
+            // Hooks run before catch_unwind, including for recoverable background indexing errors.
+            if std::thread::current().id() != startup_thread {
+                return;
+            }
             let location = info
                 .location()
                 .map(|loc| {
@@ -363,7 +368,7 @@ pub fn run() {
                 })
                 .unwrap_or_default();
             startup_error(&format!(
-                "初始化异常。请记录此信息并检查 WebView2 运行时。\n手边 {} · {location}",
+                "初始化异常。请记录以下版本和错误位置。\n手边 {} · {location}",
                 env!("CARGO_PKG_VERSION")
             ));
         }));

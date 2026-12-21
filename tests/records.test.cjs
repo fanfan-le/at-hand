@@ -607,6 +607,29 @@ test("pocket filtering keeps directories copyable and excludes them from VDI and
   assert.deepEqual(Array.from(pocketSelection(paths, folders, "").files), [paths[0], paths[2]]);
 });
 
+test("release builds let the indexer recover from document parser panics", () => {
+  const manifest = readFileSync(path.join(__dirname, "../src-tauri/Cargo.toml"), "utf8");
+  const release = manifest.split("[profile.release]")[1].split("\n[")[0];
+  assert.match(release, /^panic\s*=\s*"unwind"/m);
+});
+
+test("both pocket views select beyond six and never process hidden or newly added entries", () => {
+  const { pocketSelection } = helpers("pocket");
+  const { selectAllItems, toggleTrayItem, trayDragPaths } = helpers("../assets/pocketTray");
+  const paths = Array.from({ length: 10 }, (_, i) => "group/" + i);
+  const folders = new Set([paths[0]]);
+  const all = selectAllItems(paths);
+  assert.deepEqual([...trayDragPaths(paths, all.paths, paths[9])], paths);
+  const some = toggleTrayItem(all, paths, paths[3], false);
+  const panel = pocketSelection([...paths, "group/new", "other"], folders, "group", some.paths);
+  assert.equal(panel.visible.length, 11);
+  assert.deepEqual([...panel.basket], paths.filter(p => p !== paths[3]));
+  assert.deepEqual([...panel.files], [...panel.basket].slice(1));
+  assert.deepEqual([...pocketSelection(paths, folders, "/1", all.paths).basket], [paths[1]]);
+  assert.equal(pocketSelection(paths, folders, "", ["removed"]).basket.length, 0);
+  assert.equal(pocketSelection(paths, folders, "", []).basket.length, 10);
+});
+
 test("pocket helpers detect image formats and build stable dated filenames", () => {
   const { isImagePath, imageMime, pocketImagePaths, datedPocketName } = helpers("pocket");
   assert.equal(isImagePath("/tmp/a.PNG"), true);

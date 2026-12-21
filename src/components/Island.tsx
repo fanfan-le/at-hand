@@ -53,7 +53,7 @@ export function Island({
   const { snapshot: { count, paths, folders }, remove } = usePocket(true);
   const pocket = previewPaths?.length ?? count;
   const caught = usePocketCatch(pocket);
-  const recent = previewPaths ? previewPaths.slice(-3).reverse() : paths;
+  const recent = previewPaths ? previewPaths.slice().reverse() : paths;
   const [offset, setOffset] = useState<[number, number]>([0, 0]);
   const pocketPointer = useRef<((x: number, y: number) => void) | null>(null);
   const [orbitKey, resetOrbit] = useState(0);

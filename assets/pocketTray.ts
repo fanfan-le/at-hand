@@ -26,6 +26,11 @@ export function pocketTray(pet: Rect, stage: Rect, count: number) {
 export type TraySelection = { paths: string[]; anchor?: string };
 export const emptySelection: TraySelection = { paths: [] };
 
+// Snapshot the current order so a later drop is never silently included.
+export function selectAllItems(items: string[]): TraySelection {
+  return { paths: [...items], anchor: items[0] };
+}
+
 export function keepRecent(selection: TraySelection, items: string[]): TraySelection {
   const paths = selection.paths.filter(path => items.includes(path));
   return paths.length === selection.paths.length ? selection

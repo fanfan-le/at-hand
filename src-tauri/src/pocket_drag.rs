@@ -130,12 +130,22 @@ mod win {
         let file = dir.path().join("聊天附件.ini");
         std::fs::write(&file, b"fixture").unwrap();
         let other = tempfile::tempdir().unwrap();
+        // Exercise the real Windows shell payload with off-screen files and a folder.
+        let batch: Vec<_> = (0..9)
+            .map(|i| dir.path().join(format!("item-{i}.txt")))
+            .collect();
+        for path in &batch {
+            std::fs::write(path, b"fixture").unwrap();
+        }
+        let mut mixed: Vec<_> = batch.iter().map(|path| path.as_path()).collect();
+        mixed.push(other.path());
         unsafe {
             OleInitialize(None).unwrap();
             for paths in [
                 vec![file.as_path()],
                 vec![dir.path()],
                 vec![file.as_path(), other.path()],
+                mixed,
             ] {
                 let names: Vec<_> = paths
                     .iter()

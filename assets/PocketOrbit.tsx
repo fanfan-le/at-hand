@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Paperclip, X } from "lucide-react";
-import { emptySelection, keepRecent, pocketTray, toggleTrayItem, trayDragPaths, type Edge } from "./pocketTray";
+import { emptySelection, keepRecent, pocketTray, selectAllItems, toggleTrayItem, trayDragPaths, type Edge } from "./pocketTray";
 import "./pocket-orbit.css";
 
 // A new reference triggers one nod. Deletion, reopening and hovering never replay it.
@@ -23,7 +23,7 @@ type Props = {
   /** AppKit points are local to the WebView, including when another app is active. */
   pointer?: React.MutableRefObject<((x: number, y: number) => void) | null>;
   receiving?: boolean;
-  /** Total pocket size, including items outside the tray. */
+  /** Total pocket size, including items outside the viewport. */
   count: number;
   /** Most recently added paths, newest first. */
   recent: string[];
@@ -37,11 +37,11 @@ type Props = {
   offsetY?: number;
   /** Cancel normal hover and reserve native space only while browsing files. */
   expand?: (open: boolean) => void;
-  /** Open the full pocket for older files and batch operations. */
+  /** Open the full pocket for filtering and batch operations. */
   open: () => void;
   /** Use the native file manager. The website preview can only copy demo paths. */
   reveal?: (path: string) => Promise<void>;
-  /** Resolve only after the clipboard accepts the selected path. */
+  /** Copy one path or newline-separated selected paths. */
   copy: (path: string) => Promise<void>;
   /** Discard the reference only, without opening the panel or touching the original. */
   remove: (path: string) => Promise<void>;
@@ -106,14 +106,23 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   const dismissed = useRef(false);
   const grip = useRef<{ id: number; x: number; y: number }>();
   const dragged = useRef(false);
-  const items = dragFiles ? recent : recent.slice(0, 3);
-  const multi = !!dragFiles && items.length > 1;
+  const items = recent;
+  const multi = items.length > 1;
   const selected = multi ? keepRecent(selection, items) : emptySelection;
   const picked = selected.paths.length;
+  // Batch copies follow the displayed order, even after reverse or Shift selection.
+  const selectedText = items.filter(path => selected.paths.includes(path)).join("\n");
 
   useLayoutEffect(() => {
     if (selected !== selection) setSelection(selected);
   }, [selection, selected]);
+
+  // Select the entire snapshot, not just rows currently visible in the scroll area.
+  function selectAll() {
+    if (pending.current) return;
+    report("");
+    setSelection(selectAllItems(items));
+  }
 
   function toggleItem(path: string, shift: boolean) {
     if (pending.current) return;
@@ -275,7 +284,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
 
   // A normal desktop click reveals the reference without launching the file or changing the clipboard.
   async function activate(path: string) {
-    if (!reveal) return copyOne(path);
+    if (!reveal) return copyPaths(path);
     if (pending.current) return;
     pending.current = true;
     try {
@@ -289,11 +298,11 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   }
 
   // Keep the tray open for successive copies, without claiming success on a rejected write.
-  async function copyOne(path: string) {
+  async function copyPaths(text: string) {
     if (pending.current) return;
     pending.current = true;
     try {
-      await copy(path);
+      await copy(text);
       report("已复制路径");
     } catch {
       report("复制失败");
@@ -320,34 +329,39 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
 
   return (
     <div ref={anchorRef} className="pocket-orbit" data-edge={side}
+      onKeyDown={e => {
+        if (!visible || !multi || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+        if (e.key.toLowerCase() === "a") {
+          e.preventDefault();
+          if (!e.repeat) selectAll();
+        }
+      }}
       onPointerEnter={keepOpen}
       onPointerLeave={() => { dismissed.current = false; retractAfterLeave(); }}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setVisible(false); }}>
       <button className="orbit-count" aria-label={"暂存文件，共 " + count + " 项"}
         onPointerEnter={(e) => { if (!e.buttons && e.pointerType === "mouse" && !dismissed.current) showTray(); }}
         onMouseMove={(e) => { if (!e.buttons && !dismissed.current && !visible) showTray(); }}
-        title="悬停或单击查看最近文件" aria-expanded={visible}
+        title="悬停或单击查看随手口袋" aria-expanded={visible}
         onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showTray(); }}
         onClick={toggleTray}>
         <Paperclip size={12}/>{count}
       </button>
       {visible && placement && (
-        <div className="orbit-tray" role="group" aria-label="最近暂存的文件" style={placement}>
+        <div className="orbit-tray" role="group" aria-label="随手口袋中的文件" style={placement}>
           <div className="orbit-header">
             <button className="orbit-all" aria-label="查看全部暂存文件" onClick={open}>
-              <span role="status">{status || (picked ? `已选 ${picked} 项 · 可拖出` : "随手口袋 · " + count)}</span>
+              <span role="status">{status || (picked ? `已选 ${picked} 项` : "随手口袋 · " + count)}</span>
               <ChevronRight size={15}/>
             </button>
             {multi && <>
+              {!!picked && <button className="orbit-batch" title="复制所选路径" aria-label="复制所选路径"
+                onClick={() => void copyPaths(selectedText)}><Copy size={14}/></button>}
               {!!picked && <button className="orbit-batch" onClick={() => {
                 report("");
                 setSelection(emptySelection);
               }}>取消</button>}
-              {picked < items.length && <button className="orbit-batch" title={`选择最近 ${items.length} 项`}
-                onClick={() => {
-                  report("");
-                  setSelection({ paths: items, anchor: items[0] });
-                }}>全选 {items.length}</button>}
+              {picked < items.length && <button className="orbit-batch" title="全选口袋中的文件和文件夹" onClick={selectAll}>全选 {items.length}</button>}
             </>}
           </div>
           <div className="orbit-rows">
@@ -361,7 +375,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
                   onPointerEnter={() => inspect(path)} onFocus={() => inspect(path)}
                   onPointerLeave={leaveItem}>
                   {multi && <button className="orbit-check" aria-pressed={checked} aria-label={"选择 " + name}
-                    title="勾选多项，拖动已选文件一起送出" onClick={event => toggleItem(path, event.shiftKey)}>
+                    title={dragFiles ? "勾选多项，拖动已选文件一起送出" : "勾选多项，一起复制路径"} onClick={event => toggleItem(path, event.shiftKey)}>
                     <span>{checked && <Check size={11} strokeWidth={3} aria-hidden="true"/>}</span>
                   </button>}
                   <button className="orbit-file" data-transfer={!!dragFiles}
@@ -378,7 +392,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
                     onKeyDown={(event) => {
                       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
                         event.preventDefault();
-                        if (!event.repeat) void copyOne(path);
+                        if (!event.repeat) void copyPaths(checked ? selectedText : path);
                       }
                       if (event.key === "Delete" && !event.repeat) void removeOne(path);
                     }}>
@@ -386,7 +400,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
                     <span>{name}</span>
                   </button>
                   <button className="orbit-copy" aria-label={"复制路径 " + name}
-                    title="复制路径" onClick={() => void copyOne(path)}>
+                    title="复制路径" onClick={() => void copyPaths(path)}>
                     <Copy size={12} aria-hidden="true" />
                   </button>
                   <button className="orbit-remove" aria-label={"移出口袋 " + name}

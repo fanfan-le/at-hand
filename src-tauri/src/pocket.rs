@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, Window};
 
-const TRAY_LIMIT: usize = 6;
+const MAX_POCKET_ITEMS: usize = 50;
 
 #[derive(Default)]
 pub struct Pocket(Mutex<Snapshot>);
@@ -17,14 +17,14 @@ impl Pocket {
 
     // Validate the entire request against a single snapshot, including after the UI handoff.
     pub fn in_ring(&self, paths: &[String]) -> bool {
-        if paths.is_empty() || paths.len() > TRAY_LIMIT {
+        if paths.is_empty() || paths.len() > MAX_POCKET_ITEMS {
             return false;
         }
         let bag = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let recent = &bag.paths[bag.paths.len().saturating_sub(TRAY_LIMIT)..];
-        paths.iter().enumerate().all(|(i, path)| {
-            !paths[..i].contains(path) && recent.contains(path)
-        })
+        paths
+            .iter()
+            .enumerate()
+            .all(|(i, path)| !paths[..i].contains(path) && bag.paths.contains(path))
     }
 }
 
@@ -72,12 +72,11 @@ pub struct Receipt {
 }
 
 impl Snapshot {
-    // Only the most recent six references belong in the floating webview.
+    // The tray lists newest first. Keep off-screen items and folders available for select-all.
     fn for_window(&self, label: &str) -> Self {
         let mut view = self.clone();
         if label == "island" {
-            view.paths = self.paths.iter().rev().take(TRAY_LIMIT).cloned().collect();
-            view.folders.retain(|path| view.paths.contains(path));
+            view.paths.reverse();
         }
         view
     }
@@ -106,7 +105,7 @@ impl Snapshot {
             Change::Limit { limit } => {
                 // A concurrent drop may arrive while the user is editing the limit.
                 // Reject the change without evicting anything already in the pocket.
-                let next = limit.clamp(1, 50);
+                let next = limit.clamp(1, MAX_POCKET_ITEMS);
                 if next >= self.paths.len() {
                     self.limit = next;
                 }
@@ -218,12 +217,34 @@ mod tests {
         assert!(pocket.in_ring(&tray));
         assert!(pocket.in_ring(&tray[..1]));
         assert!(!pocket.in_ring(&[]));
-        assert!(!pocket.in_ring(&paths));
-        assert!(!pocket.in_ring(&[paths[1].clone(), paths[7].clone()]));
+        assert!(pocket.in_ring(&paths));
+        assert!(pocket.in_ring(&[paths[1].clone(), paths[7].clone()]));
+        assert!(!pocket.in_ring(&[paths[0].clone(), "unknown".into()]));
         assert!(!pocket.in_ring(&[paths[6].clone(), paths[6].clone()]));
         pocket.0.lock().unwrap().apply(Change::Remove { paths: vec![paths[6].clone()] }, "main");
         assert!(!pocket.in_ring(&tray));
         assert!(pocket.in_ring(&tray[..1]));
+    }
+
+    // Select-all must include off-screen items without allowing an overflowing drop.
+    #[test]
+    fn full_tray_can_drag_every_accepted_reference() {
+        let pocket = Pocket::default();
+        let paths: Vec<_> = (0..51).map(|i| format!("item-{i}")).collect();
+        let mut bag = pocket.0.lock().unwrap();
+        bag.apply(Change::Limit { limit: 51 }, "main");
+        let receipt = bag.apply(
+            Change::Add {
+                paths: paths.clone(),
+                folders: vec![paths[0].clone()],
+            },
+            "island",
+        );
+        drop(bag);
+        assert_eq!(receipt.overflow, 1);
+        assert_eq!(receipt.snapshot.paths.len(), 50);
+        assert!(pocket.in_ring(&receipt.snapshot.paths));
+        assert!(!pocket.in_ring(&paths));
     }
 
     #[test]
@@ -241,8 +262,8 @@ mod tests {
         assert_eq!(rejected.limit, 10);
         assert_eq!(rejected.paths, paths);
         assert_eq!(rejected.folders, [paths[1].clone(), paths[7].clone()]);
-        assert_eq!(before.paths.len(), 6);
-        assert_eq!(before.folders, [paths[7].clone()]);
+        assert_eq!(before.paths, paths.iter().rev().cloned().collect::<Vec<_>>());
+        assert_eq!(before.folders, rejected.folders);
         bag.apply(
             Change::Add {
                 paths: vec!["new".into(), paths[7].clone()],
@@ -262,7 +283,7 @@ mod tests {
         assert!(after.revision > before.revision);
         assert_eq!(after.paths[0], "new");
         assert!(!after.paths.contains(&paths[7]));
-        assert!(after.folders.is_empty());
+        assert_eq!(after.folders, [paths[1].clone()]);
         bag.apply(Change::Remove { paths }, "main");
         assert_eq!(bag.paths, ["new"]);
         bag.apply(Change::Limit { limit: 1 }, "main");

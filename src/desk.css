@@ -345,6 +345,9 @@
   color: var(--muted);
 }
 .pocket-panel .desk-row { gap: 8px; }
+.pocket-panel .desk-row[data-checked=true] { background: var(--wash); border-radius: 10px; }
+.pocket-panel .desk-row button[aria-pressed=false] { color: var(--muted); }
+.pocket-tools strong span { color: var(--accent); }
 .pocket-panel .desk-row span { flex: 1; min-width: 0; direction: ltr; }
 .pocket-panel .desk-row :is(strong, small) {
   display: block;

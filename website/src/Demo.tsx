@@ -260,7 +260,7 @@ export function Demo({
               </span>
             </button>
             {pocket.length > 0 && (
-              <PocketOrbit count={pocket.length} recent={pocket.slice(-3).reverse()}
+              <PocketOrbit count={pocket.length} recent={pocket.slice().reverse()}
                 remove={async (path) => removeFromPocket(path)}
                 copy={(path) => navigator.clipboard.writeText(path)}
                 open={() => { setMode("pocket"); setRest(false); }}/>

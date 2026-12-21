@@ -123,6 +123,7 @@ fn extract_plain_text(path: &Path) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+// Unsupported font encodings may panic. Keep the filename searchable and continue indexing.
 fn extract_pdf(path: &Path) -> String {
     let path_buf = path.to_path_buf();
     let res = std::panic::catch_unwind(move || pdf_extract::extract_text(&path_buf));
@@ -355,5 +356,47 @@ if ($engine -ne $null) {
     {
         let _ = path;
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Minimal Type0 PDF with a named vertical CMap, valid but unsupported by pdf-extract 0.7.
+    fn vertical_pdf() -> String {
+        use std::fmt::Write;
+        let stream = "BT /F1 12 Tf <0041> Tj ET";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Demo /Encoding /Identity-V /DescendantFonts [5 0 R] >>",
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Demo /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>",
+            &format!("<< /Length {} >>\nstream\n{}\nendstream", stream.len(), stream),
+        ];
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offsets = String::new();
+        for (i, body) in objects.iter().enumerate() {
+            writeln!(offsets, "{:010} 00000 n ", pdf.len()).unwrap();
+            writeln!(pdf, "{} 0 obj\n{}\nendobj", i + 1, body).unwrap();
+        }
+        let offset = pdf.len();
+        write!(pdf, "xref\n0 7\n0000000000 65535 f \n{offsets}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n").unwrap();
+        pdf
+    }
+
+    #[test]
+    fn unsupported_pdf_does_not_interrupt_indexing() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("vertical.pdf");
+        std::fs::write(&pdf, vertical_pdf()).unwrap();
+        assert_eq!(
+            extract_file_content(&pdf, "pdf", false),
+            (String::new(), false)
+        );
+        let text = dir.path().join("next.txt");
+        std::fs::write(&text, "still indexed").unwrap();
+        assert_eq!(extract_file_content(&text, "txt", false).0, "still indexed");
     }
 }

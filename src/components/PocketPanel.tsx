@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Briefcase, FolderOpen, Plus, X } from "lucide-react";
+import { Briefcase, FolderOpen, Plus, Square, SquareCheck, X } from "lucide-react";
 import { api, isTauriEnv, withPicker } from "../api";
 import { basename, EntryIcon } from "./VdiBrowser";
 import { imageMime, pocketImagePaths, pocketSelection, previewDrop, stitchCanvases } from "../pocket";
 import { fromImage } from "../shot/source";
 import { PartnerScene } from "../../assets/PartnerScene";
 import type { Shape } from "../../assets/Greeter";
+import { emptySelection, keepRecent, selectAllItems, toggleTrayItem } from "../../assets/pocketTray";
 import { PocketFormats } from "./PocketFormats";
 
 interface Props {
@@ -45,13 +46,18 @@ export function PocketPanel({
   const [busy, wait] = useState(false);
   const [status, say] = useState("");
   const [clearSnapshot, armClear] = useState<string[]>();
-  const clearPending = clearSnapshot === paths;
-  const { query, visible: basket, files } = pocketSelection(paths, folders, filter);
+  const [selection, setSelection] = useState(emptySelection);
+  const picked = selection.paths.length;
+  const { query, visible, basket, files } = pocketSelection(paths, folders, filter, selection.paths);
+  const allPicked = picked > 0 && picked === visible.length;
   const hasFolder = files.length !== basket.length;
   const fileCount = hasFolder && files.length ? " · " + files.length + " 个文件" : "";
-  // A new drop or query invalidates the previous confirmation, including any unseen items.
-  useEffect(() => { armClear(undefined); }, [paths, filter]);
-  useEffect(() => { say(""); }, [filter]);
+  // New drops stay unchecked. Changing the filter starts a fresh selection without hidden rows.
+  useLayoutEffect(() => { setSelection(current => keepRecent(current, paths)); }, [paths]);
+  useLayoutEffect(() => { setSelection(emptySelection); }, [query]);
+  // Never reuse a removal confirmation after its scope has changed.
+  useLayoutEffect(() => { armClear(undefined); }, [paths, query, selection]);
+  useEffect(() => { say(""); }, [filter, selection]);
 
   // Native file pickers take focus temporarily. Keep this tab open until they return.
   async function run(task: () => Promise<unknown>) {
@@ -183,37 +189,53 @@ export function PocketPanel({
           e.preventDefault();
           if (!e.repeat) void pasteFiles();
         }
-        if (e.key === "Escape" && (busy || clearPending)) {
+        // Leave native text selection alone when editing the limit or search field.
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && !(e.target instanceof HTMLInputElement)) {
           e.preventDefault();
-          armClear(undefined);
+          if (!busy && !e.repeat && visible.length) setSelection(selectAllItems(visible));
+        }
+        if (e.key === "Escape" && (busy || clearSnapshot || picked)) {
+          e.preventDefault();
+          if (clearSnapshot) armClear(undefined);
+          else if (!busy) setSelection(emptySelection);
         }
       }}
     >
       <div className="desk-body">
         <article>
           <div className="desk-actions pocket-tools">
-            <strong>{query ? "匹配 " + basket.length + " 项" : "暂存 " + paths.length + " / " + pocketLimit}</strong>
+            <strong>{query ? "匹配 " + visible.length + " 项" : "暂存 " + paths.length + " / " + pocketLimit}
+              {!!picked && <span> · 已选 {picked} 项</span>}
+            </strong>
             <PocketFormats paths={basket} folders={folders} />
             <button disabled={!native || busy} onClick={() => run(async () => {
               const chosen = await open({ multiple: true, directory: false });
               if (chosen) return collect(Array.isArray(chosen) ? chosen : [chosen]);
             })}><Plus size={15} />选取文件</button>
             <button disabled={!native || busy} onClick={() => void pasteFiles()}>粘贴文件</button>
-            {paths.length > 0 && !query && !clearPending && (
-              <button className="pocket-clear" disabled={busy} onClick={() => armClear(paths)}>清空口袋</button>
+            {!!basket.length && (!query || !!picked) && !clearSnapshot && (
+              <button className="pocket-clear" disabled={busy} onClick={() => armClear(basket)}>
+                {picked ? "移出所选" : "清空口袋"}
+              </button>
             )}
           </div>
-          {clearPending && !query && (
+          {clearSnapshot && (
             <div className="desk-actions pocket-confirm">
-              <span>移出全部 {paths.length} 项？原件会保留。</span>
+              <span>移出{picked ? "所选" : "全部"} {clearSnapshot.length} 项？原件会保留。</span>
               <button autoFocus onClick={() => armClear(undefined)}>取消</button>
-              <button onClick={() => { armClear(undefined); removePaths(clearSnapshot); }}>确认移出</button>
+              <button disabled={busy} onClick={() => { armClear(undefined); removePaths(clearSnapshot); }}>确认移出</button>
             </div>
           )}
           {basket.length > 0 && (
             <div className="desk-actions pocket-batch">
-              {query && <span>仅处理匹配项</span>}
-              <button disabled={busy} onClick={() => copy(basket)}>{query ? "复制匹配路径" : "复制全部路径"}</button>
+              {!allPicked && <button disabled={busy} onClick={() => setSelection(selectAllItems(visible))}>
+                <Square size={16} />{query ? "全选匹配项" : "全选"} {visible.length}
+              </button>}
+              {!!picked && <button disabled={busy} onClick={() => setSelection(emptySelection)}>
+                <SquareCheck size={16} />{allPicked ? "取消全选" : "取消选择"}
+              </button>}
+              {query && !picked && <span>仅处理匹配项</span>}
+              <button disabled={busy} onClick={() => copy(basket)}>{picked ? "复制所选路径" : query ? "复制匹配路径" : "复制全部路径"}</button>
               <button disabled={!native || busy} onClick={() => run(() => invoke("desk_files", { paths: basket, zip: false }))}>复制文件</button>
               <button disabled={!files.length || busy} onClick={() => send(files)}>加入 VDI{fileCount}</button>
               <button disabled={!native || busy || !files.length} onClick={() => run(() => invoke("desk_files", { paths: files, zip: true }))}>打包 ZIP{fileCount}</button>
@@ -228,7 +250,7 @@ export function PocketPanel({
           )}
           {hasFolder && !files.length && <p>{native && "点击文件夹名称直接打开。"}VDI 和 ZIP 仅支持文件。</p>}
           {pocketImages.length > 12 && <p>拼图仅使用前 12 张图片。</p>}
-          {!basket.length && (
+          {!visible.length && (
             <div className="pocket-empty">
               {query ? <Briefcase size={30} /> : <PartnerScene shape={shape} incoming={dragging} />}
               <strong>{query ? "没有匹配的文件或文件夹" : dragging ? dropLabel : "拖入文件或文件夹，暂存在这里"}</strong>
@@ -236,7 +258,8 @@ export function PocketPanel({
                 <p>也可以拖给桌边灵宠。移出口袋会保留原件。</p>}
             </div>
           )}
-          {basket.map(path => {
+          {visible.map(path => {
+            const checked = selection.paths.includes(path);
             const folder = folders.has(path);
             const name = basename(path);
             const action = folder ? "打开文件夹" : "在文件夹中显示";
@@ -248,7 +271,12 @@ export function PocketPanel({
               </span>
             </>;
             return (
-              <div className="desk-row" key={path}>
+              <div className="desk-row" key={path} data-checked={checked}>
+                <button disabled={busy} aria-label={"选择 " + name} aria-pressed={checked}
+                  title="选择此项，按住 Shift 可连续选择"
+                  onClick={e => setSelection(toggleTrayItem(selection, visible, path, e.shiftKey))}>
+                  {checked ? <SquareCheck size={17} /> : <Square size={17} />}
+                </button>
                 {native ? (
                   <button className="pocket-location" disabled={busy} aria-label={action + " " + name}
                     title={action} onClick={() => run(() => api.revealInFolder(path, true))}>
@@ -277,7 +305,7 @@ export function PocketPanel({
             </div>
           </details>
         </article>
-        {dragging && (basket.length > 0 || query) && (
+        {dragging && (visible.length > 0 || query) && (
           <div className="pocket-drop" role="status">
             <PartnerScene shape={shape} incoming />
             <strong>{dropLabel}</strong>
