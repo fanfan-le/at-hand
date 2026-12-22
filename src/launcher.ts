@@ -1,4 +1,4 @@
-import type { QuickKind, SearchScope, SearchResponse, UnifiedResult } from "./types";
+import type { QuickItem, QuickKind, SearchScope, SearchResponse, UnifiedResult } from "./types";
 
 export const scopes: [SearchScope, string][] = [
   ["all", "手边"],
@@ -10,6 +10,11 @@ export const scopes: [SearchScope, string][] = [
 export const isMac = /Mac/i.test(navigator.platform);
 export const modifier = isMac ? "⌘" : "Ctrl+";
 export const summon = isMac ? "⌥ Space" : "Alt + Space";
+
+// A blank form uses null, and a clipboard import has an empty id. Undefined means closed.
+export function isQuickDraft(item: QuickItem | null | undefined) {
+  return item !== undefined && !item?.id;
+}
 
 export function primaryLabel(entry: UnifiedResult) {
   if (entry.type === "file") return "打开文件";

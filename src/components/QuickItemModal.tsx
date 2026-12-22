@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Globe, X, Pin } from "lucide-react";
 import { sitePage, websiteAddress } from "../siteIcons";
+import { isQuickDraft } from "../launcher";
 import { tagTone } from "./QuickTags";
 import type { QuickItem, QuickKind } from "../types";
 
@@ -19,7 +20,8 @@ const KIND_OPTIONS: { value: QuickKind; label: string; placeholder: string }[] =
   { value: "snippet", label: "常用文本 / 话术", placeholder: "输入回复、地址或一段常用文字" },
 ];
 
-export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose, onSave }) => {
+export const QuickItemModal: React.FC<Props> = ({ initial = null, defaultKind, onClose, onSave }) => {
+  const adding = isQuickDraft(initial);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [kind, setKind] = useState<QuickKind>(initial?.kind ?? defaultKind);
   const [value, setValue] = useState(initial?.value ?? "");
@@ -86,11 +88,11 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
       role="dialog"
       aria-modal="true"
       aria-label="常用速查项"
-      // Close only on a deliberate backdrop click, never on a selection dragged out of the form.
+      // Only existing entries dismiss on backdrop clicks. Dragging a selection out never cancels.
       onPointerDown={event => { backdropPress.current = event.button === 0 && event.target === event.currentTarget; }}
       onPointerCancel={() => { backdropPress.current = false; }}
       onClick={event => {
-        if (backdropPress.current && event.target === event.currentTarget) onClose();
+        if (!adding && backdropPress.current && event.target === event.currentTarget) onClose();
         backdropPress.current = false;
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-800/25 backdrop-blur-sm p-4"
@@ -98,7 +100,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial, defaultKind, onClose,
       <div className="quick-modal w-full max-w-lg rounded-2xl bg-slate-50 border border-white/90 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300/60">
           <h2 className="text-sm font-semibold text-slate-950">
-            {initial?.id ? "编辑常用内容" : "存到常用"}
+            {adding ? "存到常用" : "编辑常用内容"}
           </h2>
           <button
             aria-label="关闭编辑"

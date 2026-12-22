@@ -92,6 +92,7 @@ import {
   arrangeResults,
   kindNames,
   invoiceFields,
+  isQuickDraft,
   primaryLabel,
   scopes,
   modifier,
@@ -601,6 +602,8 @@ export function App() {
     };
   }, [addFiles, notify, pocketOpen, stashInPanel]);
 
+  // Keep a new item open while the user switches apps to copy fields into it.
+  const addingQuick = isQuickDraft(editingQuick);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
   // Enable the native Windows drop target only while the pocket owns the main panel.
   useEffect(() => {
@@ -615,7 +618,7 @@ export function App() {
 
   // Hover previews do not own focus, so blur alone cannot tell when the user has left.
   useEffect(() => {
-    if (!active || !preview || capturing) return;
+    if (!active || !preview || capturing || addingQuick) return;
     let disposed = false;
     let check: number;
     let leave: number | undefined;
@@ -642,7 +645,7 @@ export function App() {
       clearTimeout(check);
       panel?.removeEventListener("pointerenter", cancel);
     };
-  }, [active, preview, capturing, collapse]);
+  }, [active, preview, capturing, addingQuick, collapse]);
 
   // The first interaction upgrades this same window, retaining the selected tab and drafts.
   function activatePreview() {
@@ -663,7 +666,7 @@ export function App() {
   useEffect(() => {
     // VDI stays mounted when collapsed. The pending files and delivery progress survive reopening.
     // Settings accepts outside clicks but never expires just because the user stopped typing.
-    if (!active || preview || capturing || updateState.downloading) return;
+    if (!active || preview || capturing || addingQuick || updateState.downloading) return;
     if (!showSettings && editingQuick === undefined && modal && !popup) return;
     let composing = false;
     let idle: number;
@@ -740,7 +743,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
-  }, [active, preview, capturing, modal, popup, showSettings, editingQuick, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
+  }, [active, preview, capturing, addingQuick, modal, popup, showSettings, editingQuick, vdiOpen, pocketOpen, draft, collapse, updateState.downloading]);
 
   const unified = useMemo(
     () => {

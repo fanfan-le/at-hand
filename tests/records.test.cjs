@@ -199,6 +199,14 @@ test("pet hover requires a stationary pointer and ignores re-entry from snapping
   assert.equal(clock.timers.size, 0);
 });
 
+test("outside clicks preserve blank and clipboard drafts but still dismiss existing entries", () => {
+  const { isQuickDraft } = helpers("launcher", { navigator: { platform: "Win32" } });
+  assert.equal(isQuickDraft(null), true);
+  assert.equal(isQuickDraft({ id: "", value: "clipboard text" }), true);
+  assert.equal(isQuickDraft({ id: "saved" }), false);
+  assert.equal(isQuickDraft(undefined), false);
+});
+
 test("desktop drag survives blur, cancellation folds the panel, focus cancels stale checks", async () => {
   const clock = fakeClock();
   const { outsideClick } = helpers("vdiBlur", { window: clock });
