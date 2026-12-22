@@ -111,7 +111,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial = null, defaultKind, o
           </button>
         </div>
 
-        <form ref={form} data-website={website} onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+        <form id="quick-item-form" ref={form} data-website={website} onSubmit={handleSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
           {website && error && <p role="alert" className="text-red-700">{error}</p>}
           <div className="grid gap-3">
             <div className="site-field">
@@ -211,37 +211,40 @@ export const QuickItemModal: React.FC<Props> = ({ initial = null, defaultKind, o
               {error}
             </p>
           )}
-          <div className="flex items-center justify-between pt-2 border-t border-slate-300/60">
+        </form>
+
+        {/* Keep actions outside the scrolling fields so the last row stays unobstructed. */}
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-slate-300/60 text-xs">
+          <button
+            type="button"
+            onClick={() => setPinned((p) => !p)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
+              pinned
+                ? "bg-amber-500/15 border-amber-500/50 text-amber-800"
+                : "bg-white/85 border-slate-300 text-slate-600 hover:text-slate-800"
+            }`}
+          >
+            <Pin className="w-3.5 h-3.5" />
+            {pinned ? "已置顶" : "置顶显示"}
+          </button>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setPinned((p) => !p)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
-                pinned
-                  ? "bg-amber-500/15 border-amber-500/50 text-amber-800"
-                  : "bg-white/85 border-slate-300 text-slate-600 hover:text-slate-800"
-              }`}
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-lg bg-slate-200/65 text-slate-700 hover:bg-slate-200"
             >
-              <Pin className="w-3.5 h-3.5" />
-              {pinned ? "已置顶" : "置顶显示"}
+              取消
             </button>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 rounded-lg bg-slate-200/65 text-slate-700 hover:bg-slate-200"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={saving || (!website && !title.trim()) || !value.trim()}
-                className="px-4 py-1.5 rounded-lg primary-glass disabled:opacity-50"
-              >
-                {saving ? "保存中..." : "保存"}
-              </button>
-            </div>
+            <button
+              type="submit"
+              form="quick-item-form"
+              disabled={saving || (!website && !title.trim()) || !value.trim()}
+              className="px-4 py-1.5 rounded-lg primary-glass disabled:opacity-50"
+            >
+              {saving ? "保存中..." : "保存"}
+            </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

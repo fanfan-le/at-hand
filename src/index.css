@@ -609,7 +609,7 @@ textarea:focus-visible {
 .quick-modal > div {
   flex: none;
 }
-/* Keep the URL, detected name and network preference above the compact panel's sticky footer. */
+/* Keep the URL, detected name and network preference above the compact panel's action bar. */
 .quick-modal form[data-website="true"] {
   padding-top: 10px;
   font-size: 13px;
@@ -633,13 +633,6 @@ textarea:focus-visible {
 .quick-modal .site-status {
   color: var(--accent);
   white-space: nowrap;
-}
-.quick-modal form > div:last-child {
-  position: sticky;
-  bottom: -16px;
-  background: var(--wash);
-  padding-bottom: 12px;
-  margin-bottom: -14px;
 }
 
 @container frame (max-width: 699px) {
