@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "icons": "node scripts/icons.mjs",
+    "aispace": "python -X utf8 scripts/publish-aispace.py",
     "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "node scripts/tauri.mjs build",
