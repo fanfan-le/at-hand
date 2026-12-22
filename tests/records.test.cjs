@@ -719,6 +719,40 @@ test("wrapped pocket names grow the tray within the screen without moving the pe
   }
 });
 
+test("larger trays show up to six rows and keep search and batch actions inside the work area", () => {
+  const { pocketTray } = helpers("../assets/pocketTray");
+  for (const count of [4, 6, 7, 10, 11, 30, 50]) {
+    for (const height of [380, 384]) for (const top of [0, 146, height - 79]) for (const left of [0, 332]) {
+      const pet = { left, top, width: 81, height: 79 };
+      const stage = { left: 0, top: 0, width: 413, height };
+      const tray = pocketTray(pet, stage, count);
+      const batch = pocketTray(pet, stage, count, 0, true);
+      assert.equal(tray.height, 46 + Math.min(count, 6) * 42 + (count > 10 ? 36 : 0));
+      assert.equal(batch.height, Math.min(height - 8, tray.height + 40));
+      assert.equal(batch.top, tray.top);
+      assert.ok(top + batch.top >= 0 && top + batch.top + batch.height <= stage.height);
+      assert.equal(left ? tray.left + tray.width : tray.left - pet.width, 0);
+    }
+  }
+});
+
+test("tray search, selection and drag use only matching basenames in display order", () => {
+  const { filterTray, selectAllItems, trayDragPaths, keepRecent, compactName } = helpers("../assets/pocketTray");
+  const paths = ["C:\\PDF\\demo.zip", "/tmp/报告.PDF", "/docs/说明.pdf"];
+  const hits = filterTray(paths, " PDF ");
+  assert.deepEqual([...hits], paths.slice(1));
+  const selected = selectAllItems(hits);
+  assert.deepEqual([...trayDragPaths(hits, selected.paths, hits[1])], paths.slice(1));
+  assert.equal(keepRecent(selected, filterTray(paths, ".zip")).paths.length, 0);
+  assert.equal(filterTray(paths, "不存在").length, 0);
+  assert.equal(filterTray(paths, "  "), paths);
+  const fit = text => Array.from(text).length <= 9;
+  assert.equal(compactName("file.pdf", fit), "file.pdf");
+  assert.equal(compactName("1234567890.zip", fit), "123456789\n0.zip");
+  assert.equal(compactName("build-amd64.zip", fit), "build-\namd64.zip");
+  assert.equal(compactName("12345678🐳-server-linux.tar.gz", fit), "12345678🐳\n…x.tar.gz");
+});
+
 test("the quick list stays inside the expanded native frame at either edge and every scale", () => {
   const { pocketTray } = helpers("../assets/pocketTray");
   for (const [width,height] of [[67,65],[81,79],[111,108]]) {

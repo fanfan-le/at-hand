@@ -188,8 +188,9 @@ export function Demo({
     setPocketNote(`${label} · ${value.slice(0, 28)}`);
   }
 
-  function removeFromPocket(path: string) {
-    setPocket(items => items.filter(item => item !== path));
+  // Apply a batch in one update so the demo and the companion keep the same selection scope.
+  function removeFromPocket(paths: string[]) {
+    setPocket(items => items.filter(item => !paths.includes(item)));
     setPocketNote("");
   }
 
@@ -261,7 +262,7 @@ export function Demo({
             </button>
             {pocket.length > 0 && (
               <PocketOrbit count={pocket.length} recent={pocket.slice().reverse()}
-                remove={async (path) => removeFromPocket(path)}
+                remove={async (paths) => removeFromPocket(paths)}
                 copy={(path) => navigator.clipboard.writeText(path)}
                 open={() => { setMode("pocket"); setRest(false); }}/>
             )}
@@ -757,7 +758,7 @@ export function Demo({
                       <button onClick={() => void copy(path, "已复制路径")}>复制路径</button>
                       <button
                         aria-label={`移出 ${name}`}
-                        onClick={() => removeFromPocket(path)}
+                        onClick={() => removeFromPocket([path])}
                       >
                         <X size={12} />
                       </button>

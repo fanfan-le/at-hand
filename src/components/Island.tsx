@@ -88,12 +88,12 @@ export function Island({
   }
 
   // Reserve desktop space only while the tray is open. The pet keeps its screen coordinates.
-  const expand = useCallback((expanded: boolean, fileTray = false) => {
+  const expand = useCallback((expanded: boolean, fileTray = false, large = false, searchable = false) => {
     clearHover();
     browsing.current = expanded;
     if (!isTauriEnv()) return;
     const id = ++frameRequest.current;
-    void invoke<[number, number]>("pocket_frame", { expanded, fileTray }).then((next) => {
+    void invoke<[number, number]>("pocket_frame", { expanded, fileTray, large, searchable }).then((next) => {
       if (id === frameRequest.current) setOffset(next);
     }).catch(() => {
       if (expanded && id === frameRequest.current) resetOrbit((n) => n + 1);
@@ -101,9 +101,9 @@ export function Island({
   }, []);
 
   // Only one popover may own the extra native window space at a time.
-  const expandPocket = useCallback((open: boolean) => {
+  const expandPocket = useCallback((open: boolean, large: boolean, searchable: boolean) => {
     setTray(open ? "pocket" : null);
-    expand(open, true);
+    expand(open, true, large, searchable);
   }, [expand]);
   const expandUpdate = useCallback((open: boolean) => {
     setTray(open ? "update" : null);
@@ -389,7 +389,7 @@ export function Island({
       {pocket > 0 && tray !== "update" && !moving && !flight.flying && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
           pointer={pocketPointer} receiving={drag}
-          remove={(path) => (onRemove ?? remove)([path])}
+          remove={onRemove ?? remove}
           reveal={isTauriEnv() ? (path) => api.revealInFolder(path, true) : undefined}
           dragFiles={isTauriEnv() ? (paths) => invoke<void>("drag_pocket_files", { paths }) : undefined}
           expand={expandPocket} open={openPocket} copy={api.copyText} offsetY={offset[1]}/>

@@ -2,26 +2,69 @@ export type Edge = "top" | "bottom" | "left" | "right";
 type Rect = { left: number; top: number; width: number; height: number };
 
 // Screen corners and fractional DPI can shift the anchor after the native resize.
-export function pocketTray(pet: Rect, stage: Rect, count: number, rowsHeight = 0) {
+export function pocketTray(pet: Rect, stage: Rect, count: number, rowsHeight = 0, selected = false, search = count > 10) {
   const x = pet.left - stage.left, y = pet.top - stage.top;
   const right = stage.width - x - pet.width;
   const room = Math.max(x, right);
   const below = stage.height - y - pet.height;
   const verticalRoom = Math.max(y, below);
-  const stacked = room < 213 && verticalRoom >= 88 && (room < 158 || verticalRoom >= 180);
-  const width = Math.min(274, (stacked ? stage.width : room) - 8);
-  // Start with compact rows, then fit wrapped names. Scroll within the native 208px frame.
-  const content = Math.max(42 * Math.min(3, count), Math.ceil(rowsHeight));
-  const height = Math.min((stacked ? verticalRoom : stage.height) - 8, 200, 46 + content);
+  const dense = count > 3 || search;
+  const controls = (search ? 36 : 0) + (selected ? 40 : 0);
+  const minimum = 88 + controls;
+  const stacked = room < 213 && verticalRoom >= minimum + 8 && (room < 158 || verticalRoom >= 180);
+  const width = Math.min(dense ? 322 : 274, (stacked ? stage.width : room) - 8);
+  // Keep the search field still as matches change. Only small lists grow with wrapped names.
+  const content = dense ? 42 * Math.min(count, 6) : Math.min(154, Math.max(42 * count, Math.ceil(rowsHeight)));
+  const available = (stacked ? verticalRoom : stage.height) - 8;
+  const height = Math.min(available, 46 + controls + content);
   if (width < 150 || height < 80) return;
+  // Leave room below for batch actions without shifting a checkbox under the pointer.
+  const reserve = !selected && count > 1 ? Math.min(40, available - height) : 0;
   const clamp = (value: number, max: number) => Math.max(4, Math.min(value, max - 4));
   return {
     width, height,
     left: stacked ? clamp(x + (pet.width - width) / 2, stage.width - width) - x
       : x > right ? -width : pet.width,
     top: stacked ? (y > below ? -height : pet.height)
-      : clamp(y + (pet.height - height) / 2, stage.height - height) - y,
+      : clamp(y + (pet.height - height - reserve) / 2, stage.height - height - reserve) - y,
   };
+}
+
+// Search only the visible basename, including compound extensions, never parent directories.
+export function pocketName(path: string) {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+export function filterTray(items: string[], filter: string) {
+  const query = filter.trim().toLowerCase();
+  return query ? items.filter(path => pocketName(path).toLowerCase().includes(query)) : items;
+}
+
+// Fit two measured lines. Keep the end of the filename (architecture, extension) when space runs out.
+export function compactName(name: string, fits: (text: string) => boolean) {
+  if (fits(name)) return name;
+  const chars = Array.from(name);
+  const fit = (slice: (length: number) => string) => {
+    let low = 0, high = chars.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (fits(slice(mid))) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+  const first = fit(n => chars.slice(0, n).join(""));
+  const rest = chars.slice(first).join("");
+  // Keep tokens such as linux-amd64.tar.gz together when both lines can fit in full.
+  if (fits(rest)) {
+    const head = chars.slice(0, first).join("");
+    const before = head.match(/^.*[-_ ]/)?.[0];
+    if (before && fits(name.slice(before.length))) return before + "\n" + name.slice(before.length);
+    return head + "\n" + rest;
+  }
+  const tail = (n: number) => "…" + chars.slice(chars.length - n).join("");
+  const last = tail(fit(tail));
+  return chars.slice(0, first).join("") + "\n" + last;
 }
 
 // Native tray selection is keyed by path, never by a slot that can be reused after a drop.

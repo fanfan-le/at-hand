@@ -18,7 +18,7 @@ export function useFlight(dock: Dock) {
 
   function restore() {
     if (isTauriEnv()) {
-      void invoke("pocket_frame", { expanded: false, fileTray: false }).catch(console.error);
+      void invoke("pocket_frame", { expanded: false, fileTray: false, large: false, searchable: false }).catch(console.error);
     } else previewPosition(anchor.current.dock_x, anchor.current.dock_y);
   }
 

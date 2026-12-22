@@ -249,6 +249,8 @@ pub fn pocket_frame(
     window: WebviewWindow,
     expanded: bool,
     file_tray: bool,
+    large: bool,
+    searchable: bool,
 ) -> Result<(f64, f64), String> {
     if window.label() != "island" {
         return Err("不是悬浮窗口".into());
@@ -263,9 +265,14 @@ pub fn pocket_frame(
     let pet = layout.pet_size(scale);
     let x = dock(area.position.x, area.size.width, pet.width, layout.dock_x);
     let y = dock(area.position.y, area.size.height, pet.height, layout.dock_y);
-    // Leave room for three files, the full-list action and a short status line.
-    let (width, height) = if file_tray {
-        (f64::from(pet.width) / scale + 284., 208.)
+    // Reserve six rows plus search and batch actions only for larger file lists.
+    // Allow a click to focus search without activating the app on hover.
+    // Even a platform that cannot change focusability must still resize and retract.
+    let _ = window.set_focusable(expanded && file_tray && searchable);
+    let (width, height) = if file_tray && large {
+        (f64::from(pet.width) / scale + 332., 384.)
+    } else if file_tray {
+        (f64::from(pet.width) / scale + 284., 248.)
     } else {
         (316_f64.max(f64::from(pet.width) / scale + 230.), 240.)
     };
@@ -546,6 +553,20 @@ mod tests {
                     assert!(edge <= pos && pos + 154 <= edge + 553);
                     assert_eq!(tray_axis(start, 1920, 154, 154, pos, inward), pos);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn expanded_file_tray_stays_on_monitor_without_moving_pet() {
+        for (origin, extent, frame, pet, inward) in [
+            (-1920, 1920, 723, 142, true),
+            (0, 1080, 672, 138, false),
+        ] {
+            for position in [origin, origin + extent as i32 / 2, origin + (extent - pet) as i32] {
+                let start = tray_axis(origin, extent, pet, frame, position, inward);
+                assert!(start >= origin && start + frame as i32 <= origin + extent as i32);
+                assert!(start <= position && position + pet as i32 <= start + frame as i32);
             }
         }
     }
