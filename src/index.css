@@ -848,9 +848,6 @@ textarea:focus-visible {
   --panel-width: min(100vw, 864px);
 }
 .island-dock {
-  /* A fully transparent pixel is a hole in a Windows layered window. Keep the whole
-     pet rectangle available for dropping, even where the artwork peeks off-screen. */
-  background: rgba(0, 0, 0, .008);
   position: absolute;
   --pet-base: 74px;
   --iw: calc(var(--pet-base) * var(--pet-scale, 1.1));
@@ -872,8 +869,10 @@ textarea:focus-visible {
 }
 .island[data-drag=true] ~ .pocket-orbit .orbit-count { visibility: hidden; }
 .island-dock > button.island { --iw: inherit; --ih: inherit; }
+/* Windows ignores zero-alpha pixels for drops. One white alpha step keeps
+   the entire target active without darkening the desktop behind the pet. */
+.island-dock[data-win-drop=true] { background: #ffffff01; }
 .browser-stage .island-dock {
-  background: transparent;
   position: fixed;
   left: clamp(0px, calc(var(--dock-x, 100%) - var(--iw) / 2), calc(100vw - var(--iw)));
   top: clamp(0px, calc(var(--dock-y, 50%) - var(--ih) / 2), calc(100vh - var(--ih)));

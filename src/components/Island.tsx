@@ -245,6 +245,7 @@ export function Island({
 
   return (
     <div ref={flight.root} className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
+      data-win-drop={isTauriEnv() && /^Win/i.test(navigator.platform)}
       data-facing={dock.dock_x < 0.5 ? "right" : "left"}
       style={{
         "--pet-scale": dock.pet_percent / 100,
