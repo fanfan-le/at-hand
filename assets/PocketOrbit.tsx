@@ -131,27 +131,32 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
   }
 
 
-  // Measure again once Tauri has enlarged the transparent window without moving the pet.
+  // The initial placement mounts the rows. Observe the first three as their names wrap
+  // so the tray fits the actual content without resizing the native window or moving the pet.
+  const trayMounted = visible && !!placement;
   useLayoutEffect(() => {
     if (!visible) return;
     const anchor = anchorRef.current!;
     const stage = anchor.closest(".rest-desktop");
+    const rows = Array.from(anchor.querySelectorAll(".orbit-item:nth-child(-n+3)"));
     const measure = () => {
       const bounds = stage?.getBoundingClientRect() ??
         { left: 0, top: 0, width: innerWidth, height: innerHeight };
       if (bounds.width < 200 || bounds.height < 180) return place(undefined);
-      place(pocketTray(anchor.getBoundingClientRect(), bounds, items.length));
+      const rowsHeight = rows.reduce((sum, row) => sum + row.getBoundingClientRect().height, 0);
+      place(pocketTray(anchor.getBoundingClientRect(), bounds, items.length, rowsHeight));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage ?? document.documentElement);
     observer.observe(anchor);
+    rows.forEach(row => observer.observe(row));
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [visible, side, items.length, offsetX, offsetY]);
+  }, [visible, trayMounted, side, items, offsetX, offsetY]);
 
   // Retract even when a native drag, screenshot, or the last removal unmounts the badge.
   useEffect(() => {
@@ -378,7 +383,7 @@ export function PocketOrbit({ pointer, receiving, count, recent, folders, side =
                     title={dragFiles ? "勾选多项，拖动已选文件一起送出" : "勾选多项，一起复制路径"} onClick={event => toggleItem(path, event.shiftKey)}>
                     <span>{checked && <Check size={11} strokeWidth={3} aria-hidden="true"/>}</span>
                   </button>}
-                  <button className="orbit-file" data-transfer={!!dragFiles}
+                  <button className="orbit-file" title={name} data-transfer={!!dragFiles}
                     aria-description={path + (dragFiles ? "\n按住拖到其他应用" : "")}
                     onPointerDown={begin} onPointerMove={(event) => void move(event, path)}
                     onLostPointerCapture={() => { grip.current = undefined; }}

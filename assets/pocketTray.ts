@@ -2,7 +2,7 @@ export type Edge = "top" | "bottom" | "left" | "right";
 type Rect = { left: number; top: number; width: number; height: number };
 
 // Screen corners and fractional DPI can shift the anchor after the native resize.
-export function pocketTray(pet: Rect, stage: Rect, count: number) {
+export function pocketTray(pet: Rect, stage: Rect, count: number, rowsHeight = 0) {
   const x = pet.left - stage.left, y = pet.top - stage.top;
   const right = stage.width - x - pet.width;
   const room = Math.max(x, right);
@@ -10,7 +10,9 @@ export function pocketTray(pet: Rect, stage: Rect, count: number) {
   const verticalRoom = Math.max(y, below);
   const stacked = room < 213 && verticalRoom >= 88 && (room < 158 || verticalRoom >= 180);
   const width = Math.min(274, (stacked ? stage.width : room) - 8);
-  const height = Math.min((stacked ? verticalRoom : stage.height) - 8, 46 + 42 * Math.min(3, count));
+  // Start with compact rows, then fit wrapped names. Scroll within the native 208px frame.
+  const content = Math.max(42 * Math.min(3, count), Math.ceil(rowsHeight));
+  const height = Math.min((stacked ? verticalRoom : stage.height) - 8, 200, 46 + content);
   if (width < 150 || height < 80) return;
   const clamp = (value: number, max: number) => Math.max(4, Math.min(value, max - 4));
   return {

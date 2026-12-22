@@ -64,7 +64,7 @@
   font: 600 11.5px system-ui, sans-serif;
 }
 .orbit-header .orbit-batch:hover { background: var(--wash); }
-.orbit-item .orbit-check { flex: none; width: 21px; height: 100%; padding: 0; }
+.orbit-item .orbit-check { flex: none; width: 21px; align-self: stretch; padding: 0; }
 .orbit-check span {
   display: grid; place-items: center; width: 15px; height: 15px;
   border-radius: 5px; border: 1.5px solid #a49b92;
@@ -98,11 +98,13 @@
   padding: 0 8px;
   font-weight: 650;
 }
-.orbit-item { height: 42px; padding: 3px 4px; }
+.orbit-item { min-height: 42px; padding: 3px 4px; }
 .orbit-item[data-active=true], .orbit-tray .orbit-all:hover { background: var(--wash); }
-.orbit-item .orbit-file { flex: 1; min-width: 0; padding: 0; height: 100%; }
+.orbit-item .orbit-file { flex: 1; min-width: 0; padding: 0; min-height: 36px; text-align: start; }
 .orbit-item .orbit-file[data-transfer=true] { cursor: grab; }
-.orbit-tray button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orbit-header button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Keep version numbers and extensions readable even for unbroken filenames. */
+.orbit-file span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
 .orbit-item :is(.orbit-copy,.orbit-remove) {
   width: 27px;
   height: 27px;

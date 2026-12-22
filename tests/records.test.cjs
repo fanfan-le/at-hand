@@ -705,6 +705,20 @@ test("companion care enforces configurable pocket limits and rolls weekly local 
   assert.equal(s2.savedChars, 200);
 });
 
+test("wrapped pocket names grow the tray within the screen without moving the pet", () => {
+  const { pocketTray } = helpers("../assets/pocketTray");
+  const stage = { left: 0, top: 0, width: 365, height: 208 };
+  for (const left of [0, 284]) for (const top of [0, 129]) {
+    const pet = { left, top, width: 81, height: 79 };
+    assert.equal(pocketTray(pet, stage, 1, 42).height, 88);
+    assert.equal(pocketTray(pet, stage, 1, 70.5).height, 117);
+    const tall = pocketTray(pet, stage, 3, 315);
+    assert.equal(tall.height, 200);
+    assert.equal(top + tall.top, 4);
+    assert.equal(left ? tall.left + tall.width : tall.left - pet.width, 0);
+  }
+});
+
 test("the quick list stays inside the expanded native frame at either edge and every scale", () => {
   const { pocketTray } = helpers("../assets/pocketTray");
   for (const [width,height] of [[67,65],[81,79],[111,108]]) {
