@@ -55,10 +55,11 @@ jobs:
             *) echo "::error::Unsupported MACOS_SIGNING_MODE"; exit 1 ;;
           esac
           echo "signing=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
+          test -s RELEASE_NOTES.md
           BODY=$(cat <<EOF
           ## 手边 ${TAG} 更新说明
 
-          - **优化常用内容弹窗**　新增和编辑时，底部按钮两侧留出间距。滚动表单时，操作栏保持可见，不再遮挡标签。
+          $(cat RELEASE_NOTES.md)
 
           Windows 用户可在官网核对 EXE 的 SHA-256。
 
@@ -70,8 +71,8 @@ jobs:
 
           EXISTING_ID=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n 1 || true)
           if [ -n "${EXISTING_ID}" ]; then
-            # A retry can use a newer commit. Keep the future tag on the same source as its assets.
-            gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e '.draft == true'
+            # Never mix assets from two commits in a retry.
+            gh api "repos/${{ github.repository }}/releases/$EXISTING_ID" | jq -e --arg sha "$GITHUB_SHA" '.draft == true and .target_commitish == $sha'
             gh api --silent --method PATCH "repos/${{ github.repository }}/releases/$EXISTING_ID" \
               -f tag_name="${TAG}" -f name="手边 ${TAG}" -f target_commitish="${{ github.sha }}" -f body="${BODY}"
             echo "Reusing existing release ID: ${EXISTING_ID}"
@@ -90,6 +91,13 @@ jobs:
 
           echo "Created draft release ID: ${RELEASE_ID}"
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+
+      # Reserve the tag with GITHUB_TOKEN while the source is still at the branch tip.
+      # The release and its installers stay in draft until all publication checks pass.
+      - name: Pin release tag before building
+        env:
+          TAG: ${{ steps.create.outputs.tag_name }}
+        run: node scripts/release-tag.mjs
 
   windows:
     needs: create-release

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+import { checkReleaseTag } from "./release-tag.mjs";
 
 export function releasePlan({ release, tag, sha, repo, mac, signature, publicKey }) {
   assert.match(tag, /^v\d+\.\d+\.\d+$/);
@@ -74,8 +75,10 @@ async function publish() {
   assert.equal(response.status, 201, "Failed to upload latest.json");
   const uploaded = await response.json();
   assert.deepEqual(JSON.parse(api("-H", "Accept: application/octet-stream", base + "assets/" + uploaded.id)), manifest);
-  const published = JSON.parse(api("-X", "PATCH", base + id, "-f", "tag_name=" + tag, "-f",
-    "target_commitish=" + sha, "-f", "body=" + manifest.notes, "-F", "draft=false", "-f", "make_latest=true"));
+  // Publication must never need to create a tag for a commit that has fallen behind main.
+  checkReleaseTag(tag, sha);
+  const published = JSON.parse(api("-X", "PATCH", base + id,
+    "-f", "body=" + manifest.notes, "-F", "draft=false", "-f", "make_latest=true"));
   assert.equal(published.draft, false);
   assert.equal(JSON.parse(api("repos/" + repo + "/commits/" + tag)).sha, sha);
 }

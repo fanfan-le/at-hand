@@ -191,5 +191,7 @@ Mac 签名或构建失败时，Windows 可独立发布，官网会标注并保�
 
 ### 发布新版本
 1. 同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 `src-tauri/tauri.conf.json` 中的 `version`；
-2. 更新 `.github/workflows/release.yml` 中的发布说明；
+2. 更新 `RELEASE_NOTES.md` 中的本版说明，每条以短横线和空格开头。
 3. 以 `release: vX.Y.Z` 为提交标题推送到 `main`（自动构建 macOS arm64/x64 + Windows x64、发布 GitHub Release、生成 `latest.json` 并同步部署官网）。
+
+构建前会先创建指向发布提交的版本标签。安装包和更新清单校验通过后才会公开草稿并同步官网。重试同一版本时请重新运行原提交的工作流。代码有改动时请使用新版本号，不要移动已有标签。
