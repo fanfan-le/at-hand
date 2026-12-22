@@ -26,6 +26,15 @@ impl Pocket {
             .enumerate()
             .all(|(i, path)| !paths[..i].contains(path) && bag.paths.contains(path))
     }
+
+    // The tray may remove current references in one batch, never add paths or change capacity.
+    fn check_window_change(&self, label: &str, change: &Change) -> Result<(), String> {
+        match (label, change) {
+            ("main", _) => Ok(()),
+            ("island", Change::Remove { paths }) if self.in_ring(paths) => Ok(()),
+            _ => Err("无法修改口袋".into()),
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -154,13 +163,9 @@ pub fn pocket_read(window: Window) -> Result<Snapshot, String> {
 
 #[tauri::command]
 pub fn pocket_change(window: Window, change: Change) -> Result<Receipt, String> {
-    // The ring only removes one path. It never owns a file deletion capability.
-    if window.label() != "main"
-        && !(window.label() == "island"
-            && matches!(&change, Change::Remove { paths } if paths.len()==1))
-    {
-        return Err("无法修改口袋".into());
-    }
+    window
+        .state::<Pocket>()
+        .check_window_change(window.label(), &change)?;
     Ok(commit(window.app_handle(), change, window.label()))
 }
 
@@ -206,6 +211,62 @@ pub fn test_paths(app: &AppHandle) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the same command guard as the tray before applying the selected references.
+    #[test]
+    fn island_can_remove_all_or_only_the_filtered_selection() {
+        for total in [2, 3, MAX_POCKET_ITEMS] {
+            let pocket = Pocket::default();
+            let paths: Vec<_> = (0..total).map(|i| format!("item-{i}")).collect();
+            let mut bag = pocket.0.lock().unwrap();
+            bag.apply(Change::Limit { limit: MAX_POCKET_ITEMS }, "main");
+            let mut selected = bag.apply(
+                Change::Add { paths: paths.clone(), folders: paths[..2].to_vec() },
+                "island",
+            ).snapshot.paths;
+            drop(bag);
+            // A filtered batch must leave the unmatched folder in both views.
+            if total == 3 {
+                selected.pop();
+            }
+            let change = Change::Remove { paths: selected };
+            pocket.check_window_change("island", &change).unwrap();
+            let mut bag = pocket.0.lock().unwrap();
+            let after = bag.apply(change, "island").snapshot;
+            let remaining = if total == 3 { &paths[..1] } else { &paths[..0] };
+            assert_eq!(after.count, remaining.len());
+            assert_eq!(after.paths, remaining);
+            assert_eq!(after.folders, remaining);
+            assert_eq!(bag.for_window("main").paths, remaining);
+        }
+    }
+
+    // Batch support must not grant other windows permission to manage the pocket.
+    #[test]
+    fn island_only_accepts_distinct_current_references_for_removal() {
+        let pocket = Pocket::default();
+        let paths = vec!["present".to_string()];
+        pocket.0.lock().unwrap().apply(
+            Change::Add { paths: paths.clone(), folders: vec![] },
+            "main",
+        );
+        let single = Change::Remove { paths: paths.clone() };
+        assert!(pocket.check_window_change("island", &single).is_ok());
+        assert!(pocket.check_window_change("other", &single).is_err());
+        let limit = Change::Limit { limit: 20 };
+        assert!(pocket.check_window_change("main", &limit).is_ok());
+        assert!(pocket.check_window_change("island", &limit).is_err());
+        let add = Change::Add { paths, folders: vec![] };
+        assert!(pocket.check_window_change("island", &add).is_err());
+        for paths in [
+            vec![],
+            vec!["missing".into()],
+            vec!["present".into(), "missing".into()],
+            vec!["present".into(), "present".into()],
+        ] {
+            assert!(pocket.check_window_change("island", &Change::Remove { paths }).is_err());
+        }
+    }
 
     #[test]
     fn drag_only_accepts_distinct_references_still_in_the_tray() {
