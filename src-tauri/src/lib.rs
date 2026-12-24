@@ -592,6 +592,8 @@ pub fn run() {
                     let _ = window.emit("companion-mood", serde_json::json!({
                         "mood":"catch", "text":"请先另存再拖入"
                     }));
+                } else if window.label() == "main" && paths.is_empty() {
+                    let _ = window.emit_to("main", "pocket-error", "请先下载或另存再拖入");
                 } else if matches!(window.label(), "main" | "island") && !paths.is_empty() {
                     drops::receive(window, paths, [position.x, position.y]);
                 }

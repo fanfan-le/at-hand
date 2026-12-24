@@ -576,14 +576,19 @@ test("website icon lookup is explicit, coalesces same-site requests and backs of
 
 test("native and internal drops use the same pet, pocket and folder-only courier boundaries", () => {
   const rect = (left, top) => ({ getBoundingClientRect: () => ({ left, top, right: left + 40, bottom: top + 40 }) });
+  const queries = [];
   const { overPocket, pocketZones } = helpers("pocket", {
     document: {
       querySelectorAll: () => [rect(10, 10), rect(280, 80)],
-      querySelector: () => rect(480, 140),
+      querySelector: (selector) => {
+        queries.push(selector);
+        return rect(480, 140);
+      },
     },
   });
   assert.deepEqual(Array.from(pocketZones(1.5).zones[0]), [15, 15, 75, 75]);
   assert.deepEqual(Array.from(pocketZones().courier), [480, 140, 520, 180]);
+  assert.ok(queries.every((s) => s.includes(".vdi-empty .greeter") && s.includes(".vdi-empty .companion-motion")));
   assert.equal(overPocket(10, 10, true), true);
   assert.equal(overPocket(50, 50, true), false);
   assert.equal(overPocket(289, 98, false), true);

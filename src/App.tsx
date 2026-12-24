@@ -605,16 +605,22 @@ export function App() {
   // Keep a new item open while the user switches apps to copy fields into it.
   const addingQuick = isQuickDraft(editingQuick);
   const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
-  // Enable the native Windows drop target only while the pocket owns the main panel.
+  // Enable the native Windows OLE drop overlay while pocket or VDI owns the main panel.
+  const mainDropMode = !modal && active ? (pocketOpen ? "pocket" : vdiOpen ? "vdi" : "") : "";
   useEffect(() => {
-    if (!isTauriEnv() || !/Win/i.test(navigator.platform) || !pocketOpen || modal || !active) return;
-    const error = listen<string>("pocket-error", ({ payload }) => notify(payload));
-    void invoke("pocket_drop_mode", { enabled: true }).catch(() => notify("请选取或粘贴文件"));
-    return () => {
+    if (!isTauriEnv() || !/Win/i.test(navigator.platform)) return;
+    if (!mainDropMode) {
       void invoke("pocket_drop_mode", { enabled: false }).catch(() => {});
+      return;
+    }
+    const error = listen<string>("pocket-error", ({ payload }) => notify(payload));
+    void invoke("pocket_drop_mode", { enabled: true, mode: mainDropMode }).catch(() =>
+      notify(mainDropMode === "pocket" ? "请选取或粘贴文件" : "请点击添加文件或从左侧拖入"),
+    );
+    return () => {
       void error.then((off) => off());
     };
-  }, [pocketOpen, modal, active, notify]);
+  }, [mainDropMode, notify]);
 
   // Hover previews do not own focus, so blur alone cannot tell when the user has left.
   useEffect(() => {
@@ -696,16 +702,26 @@ export function App() {
     const onBlur = () => {
       if (!disposed && !pickerActive() && !hovering) outside.start();
     };
+    // Sync external drag hover state for both Tauri's handler and the Windows OLE drop overlay.
+    const updateDropHover = (inside: boolean, left: boolean) => {
+      if (disposed) return;
+      if (inside === hovering && !left) return;
+      hovering = inside;
+      if (vdiOpen) setIncoming(inside);
+      if (left) onBlur();
+      else outside.cancel();
+    };
     // Native Tauri drop events carry the visual state only. Rust checks and queues the full paths once.
     const dropListener = isTauriEnv() && (vdiOpen || pocketOpen) && !popup && !showSettings
       ? getCurrentWindow().onDragDropEvent(({ payload }) => {
-          if (disposed) return;
           const inside = payload.type === "enter" || payload.type === "over";
-          if (inside === hovering && payload.type === "over") return;
-          hovering = inside;
-          if (vdiOpen) setIncoming(inside);
-          if (payload.type === "leave") onBlur();
-          else outside.cancel();
+          updateDropHover(inside, payload.type === "leave");
+        })
+      : null;
+    // Windows OLE overlay drops bypass Wry's DragDropEvent and emit vdi-drag / pocket-drag directly.
+    const overlayDropListener = isTauriEnv() && (vdiOpen || pocketOpen) && !popup && !showSettings
+      ? listen<boolean>(vdiOpen ? "vdi-drag" : "pocket-drag", ({ payload }) => {
+          updateDropHover(payload, !payload);
         })
       : null;
     const nativeFocus = isTauriEnv()
@@ -733,6 +749,10 @@ export function App() {
       if (dropListener) {
         setIncoming(false);
         void dropListener.then(off => off()).catch(() => {});
+      }
+      if (overlayDropListener) {
+        setIncoming(false);
+        void overlayDropListener.then(off => off()).catch(() => {});
       }
       events.forEach((name) => window.removeEventListener(name, reset));
       window.removeEventListener("compositionstart", pause);

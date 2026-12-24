@@ -49,7 +49,7 @@ export function pocketZones(scale = 1) {
     const { left, top, right, bottom } = target.getBoundingClientRect();
     return [left * scale, top * scale, right * scale, bottom * scale];
   };
-  const courier = document.querySelector(".vdi-empty .greeter");
+  const courier = document.querySelector(".vdi-empty .greeter, .vdi-empty .companion-motion");
   return {
     zones: Array.from(document.querySelectorAll("[data-pocket-drop]"), bounds),
     courier: courier ? bounds(courier) : null,

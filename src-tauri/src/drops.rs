@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
-use tauri::{Emitter, Manager, State, Window};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 // Queue drops until the main webview has mounted its listener, including cold starts.
 #[derive(Default)]
@@ -12,13 +12,8 @@ struct PanelDrop {
     position: [f64; 2],
 }
 
-pub fn receive(window: &Window, paths: &[PathBuf], position: [f64; 2]) {
-    if window.label() == "island" {
-        crate::pocket::receive(window.app_handle(), "island", paths.to_vec());
-        return;
-    }
-    window
-        .state::<Pending>()
+pub fn receive_panel(app: &AppHandle, paths: &[PathBuf], position: [f64; 2]) {
+    app.state::<Pending>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -27,8 +22,16 @@ pub fn receive(window: &Window, paths: &[PathBuf], position: [f64; 2]) {
             position,
         });
     // Explorer retains focus after an OS drop. Re-focus the queue before the blur timeout.
-    crate::open_launcher(window.app_handle().clone());
-    let _ = window.emit_to("main", "flashfind:drop-ready", ());
+    crate::open_launcher(app.clone());
+    let _ = app.emit_to("main", "flashfind:drop-ready", ());
+}
+
+pub fn receive(window: &Window, paths: &[PathBuf], position: [f64; 2]) {
+    if window.label() == "island" {
+        crate::pocket::receive(window.app_handle(), "island", paths.to_vec());
+        return;
+    }
+    receive_panel(window.app_handle(), paths, position);
 }
 
 // Only query the primary pointer button after VDI loses focus, before a drag reaches the webview.
@@ -118,6 +121,7 @@ fn route_drop(drop: PanelDrop, zones: &[[f64; 4]], courier: Option<[f64; 4]>) ->
     {
         collect_pocket(drop.paths)
     } else {
+        wait_readable(&drop.paths);
         collect(drop.paths, false)
     }
 }
@@ -144,7 +148,7 @@ pub async fn take_dropped_files(
 }
 
 // Some senders finish writing after mouse-up. Share one retry budget across the whole drop.
-pub(crate) fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
+fn wait_readable(paths: &[PathBuf]) {
     for _ in 0..6 {
         if paths
             .iter()
@@ -154,6 +158,10 @@ pub(crate) fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
     }
+}
+
+pub(crate) fn collect_pocket(paths: Vec<PathBuf>) -> DropBatch {
+    wait_readable(&paths);
     collect(paths, true)
 }
 
