@@ -40,10 +40,11 @@ pub fn set_exit_activity(
     }
 }
 
-fn blocked(activity: u8, capturing: bool) -> Option<&'static str> {
+fn blocked(activity: u8, capturing: bool, recording: bool) -> Option<&'static str> {
     match activity {
         2 => Some("手边正在更新，请等待更新完成。"),
         1 => Some("VDI 正在投递文件，请等待投递完成。"),
+        _ if recording => Some("请先停止或取消当前录屏。"),
         _ if capturing => Some("请先完成或取消当前截图。"),
         _ => None,
     }
@@ -58,6 +59,7 @@ pub(crate) fn confirm_exit(app: &AppHandle) {
     let busy = blocked(
         state.activity.load(Ordering::Acquire),
         app.state::<crate::screenshot::Capture>().active(),
+        app.state::<crate::recorder::RecorderState>().active(),
     );
     let mut prompt =
         app.dialog()
@@ -92,6 +94,7 @@ pub(crate) fn confirm_exit(app: &AppHandle) {
         if blocked(
             state.activity.load(Ordering::Acquire),
             app.state::<crate::screenshot::Capture>().active(),
+            app.state::<crate::recorder::RecorderState>().active(),
         )
         .is_some()
         {
@@ -121,9 +124,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let pocket = MenuItem::with_id(app, "tray-pocket", "随手口袋", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "tray-capture", "区域截图", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "tray-ocr", "框选识字", true, None::<&str>)?;
+    let record = MenuItem::with_id(app, "tray-record", "屏幕录制", true, None::<&str>)?;
     let divider = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "tray-quit", "退出手边", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &pocket, &capture, &ocr, &divider, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &pocket, &capture, &ocr, &record, &divider, &quit])?;
     let mut tray = TrayIconBuilder::with_id("at-hand")
         .tooltip("手边  |  左键打开，右键菜单")
         .menu(&menu)
@@ -148,6 +152,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             }
             "tray-capture" => crate::start_capture(app, false),
             "tray-ocr" => crate::start_capture(app, true),
+            "tray-record" => crate::start_recording(app),
             "tray-quit" => confirm_exit(app),
             _ => {}
         });

@@ -172,3 +172,62 @@ char *shot_vision_read(const uint8_t *pixels, uint32_t width, uint32_t height) {
         return json ? strdup([[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding].UTF8String) : NULL;
     }
 }
+
+// Capture a logical display rect directly into an RGBA8888 buffer for smooth macOS screen recording.
+bool record_capture_rect(
+    double x,
+    double y,
+    double w,
+    double h,
+    uint32_t out_w,
+    uint32_t out_h,
+    uint8_t *out_rgba
+) {
+    if (!out_rgba || out_w == 0 || out_h == 0 || w <= 0 || h <= 0) return false;
+    @autoreleasepool {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        CGImageRef image = CGWindowListCreateImage(
+            CGRectMake(x, y, w, h),
+            kCGWindowListOptionOnScreenOnly,
+            kCGNullWindowID,
+            kCGWindowImageBoundsIgnoreFraming
+        );
+#pragma clang diagnostic pop
+        if (!image) return false;
+        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+        CGContextRef ctx = CGBitmapContextCreate(
+            out_rgba,
+            out_w,
+            out_h,
+            8,
+            (size_t)out_w * 4,
+            rgb,
+            kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big
+        );
+        CGColorSpaceRelease(rgb);
+        if (!ctx) {
+            CGImageRelease(image);
+            return false;
+        }
+        CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+        CGContextDrawImage(ctx, CGRectMake(0, 0, out_w, out_h), image);
+        CGContextRelease(ctx);
+        CGImageRelease(image);
+        return true;
+    }
+}
+
+// Read global top-left logical cursor coordinates and pressed mouse button bitmask.
+void record_cursor_state(double *out_x, double *out_y, uint32_t *out_buttons) {
+    @autoreleasepool {
+        CGEventRef ev = CGEventCreate(NULL);
+        if (ev) {
+            CGPoint pt = CGEventGetLocation(ev);
+            if (out_x) *out_x = pt.x;
+            if (out_y) *out_y = pt.y;
+            CFRelease(ev);
+        }
+        if (out_buttons) *out_buttons = (uint32_t)[NSEvent pressedMouseButtons];
+    }
+}

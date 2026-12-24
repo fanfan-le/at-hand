@@ -17,6 +17,7 @@ mod layout;
 mod models;
 mod pocket;
 mod pocket_drag;
+mod recorder;
 mod replay;
 mod screenshot;
 mod shot_ocr;
@@ -162,8 +163,10 @@ fn collapse(app: &tauri::AppHandle) {
     if desktop_tray::confirming(app) {
         return;
     }
-    // Ignore the blur and idle timers while the screenshot editor owns focus.
-    if app.state::<screenshot::Capture>().active() {
+    // Ignore the blur and idle timers while screenshot or recording overlays own focus.
+    if app.state::<screenshot::Capture>().active()
+        || app.state::<recorder::RecorderState>().active()
+    {
         return;
     }
     if let Some(win) = app.get_webview_window("main") {
@@ -206,6 +209,7 @@ fn hover_launcher(window: tauri::WebviewWindow, preview: bool) {
         && window.is_visible().unwrap_or(false)
         && !drops::primary_held()
         && !app.state::<screenshot::Capture>().active()
+        && !app.state::<recorder::RecorderState>().active()
     {
         show_launcher(app, preview);
     }
@@ -314,7 +318,8 @@ fn start_capture(app: &tauri::AppHandle, quick: bool) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    if app.state::<screenshot::Capture>().active() {
+    if app.state::<screenshot::Capture>().active() || app.state::<recorder::RecorderState>().active()
+    {
         return;
     }
     tauri::async_runtime::spawn(async move {
@@ -324,6 +329,23 @@ fn start_capture(app: &tauri::AppHandle, quick: bool) {
                 open_launcher(window.app_handle().clone());
                 let _ = window.emit("capture-error", error);
             }
+        }
+    });
+}
+
+// Launch the screen recording region picker from tray menus or shortcuts.
+pub(crate) fn start_recording(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if app.state::<screenshot::Capture>().active() || app.state::<recorder::RecorderState>().active()
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = recorder::start_record_picker(window.clone(), true).await {
+            open_launcher(window.app_handle().clone());
+            let _ = window.emit("capture-error", error);
         }
     });
 }
@@ -415,6 +437,7 @@ pub fn run() {
         .manage(selection::Binding::default())
         .manage(screenshot::ReportFrame::default())
         .manage(screenshot::PinnedStore::default())
+        .manage(recorder::RecorderState::default())
         .manage(replay::ReplayRing::default())
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
@@ -496,6 +519,7 @@ pub fn run() {
                     MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
                 let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
                 let ocr_i = MenuItem::with_id(app, "quick-ocr", "框选识字", true, None::<&str>)?;
+                let record_i = MenuItem::with_id(app, "record", "屏幕录制", true, None::<&str>)?;
                 let replay_i = MenuItem::with_id(app, "replay", "回看刚才 30 秒", true, None::<&str>)?;
                 let reindex_i =
                     MenuItem::with_id(app, "reindex", "立即刷新本地索引", true, None::<&str>)?;
@@ -505,7 +529,7 @@ pub fn run() {
                 let menu = Menu::with_items(
                     app,
                     &[
-                        &show_i, &capture_i, &ocr_i, &replay_i, &island_i, &reindex_i, &update_i, &quit_i,
+                        &show_i, &capture_i, &ocr_i, &record_i, &replay_i, &island_i, &reindex_i, &update_i, &quit_i,
                     ],
                 )?;
 
@@ -517,6 +541,7 @@ pub fn run() {
                         "show" => toggle_window(app),
                         "capture" => start_capture(app, false),
                         "quick-ocr" => start_capture(app, true),
+                        "record" => start_recording(app),
                         "replay" => {
                             if let Some(window) = app.get_webview_window("main") {
                                 tauri::async_runtime::spawn(async move {
@@ -596,10 +621,16 @@ pub fn run() {
                     drops::receive(window, paths, [position.x, position.y]);
                 }
             }
-            // Screenshot windows are disposable. Closing a pin must release its image.
+            // Screenshot and recording overlays are disposable; clean up state on destroy.
             if window.label().starts_with("shot-") {
                 if matches!(event, tauri::WindowEvent::Destroyed) {
                     screenshot::finish(window.app_handle(), window.label());
+                }
+                return;
+            }
+            if window.label().starts_with("record-") {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    recorder::handle_window_destroyed(window.app_handle(), window.label());
                 }
                 return;
             }
@@ -674,6 +705,21 @@ pub fn run() {
             screenshot::register_pin,
             screenshot::take_compare_pin,
             screenshot::export_frame,
+            recorder::start_record_picker,
+            recorder::record_from_shot,
+            recorder::record_picker_meta,
+            recorder::record_take_picker_frame,
+            recorder::record_present_picker,
+            recorder::record_begin,
+            recorder::record_meta,
+            recorder::record_pull_frame,
+            recorder::record_set_paused,
+            recorder::record_stop_capture,
+            recorder::record_finish,
+            recorder::record_store_variant,
+            recorder::record_read_file,
+            recorder::record_save_as,
+            recorder::record_cancel,
             replay::replay_status,
             replay::open_replay,
             replay::replay_frames,
@@ -692,8 +738,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .map(|app| app.run(|_handle, _event| {
             // Tauri exits the process after Exit, so do not rely on static state destructors.
-            #[cfg(windows)]
             if matches!(_event, tauri::RunEvent::Exit) {
+                recorder::cleanup(_handle);
+                #[cfg(windows)]
                 chat_drop::cleanup(_handle);
             }
         }));

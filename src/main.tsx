@@ -6,6 +6,7 @@ import { isTauriEnv } from "./api";
 import { Island } from "./components/Island";
 import App from "./App";
 import { ShotHost } from "./shot/Editor";
+import { RecordHost } from "./record/RecordHost";
 import "./index.css";
 import "../assets/material.css";
 import "./themes.css";
@@ -16,14 +17,16 @@ import "./arcade.css";
 
 const label = isTauriEnv() ? getCurrentWindow().label : "preview";
 if (!isTauriEnv()) document.body.classList.add("browser-stage");
+const isRecordWindow = label.startsWith("record-");
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <>
     {label.startsWith("shot-") || label === "preview" ? <ShotHost /> : null}
+    {isRecordWindow || label === "preview" ? <RecordHost /> : null}
     <React.StrictMode>
       {label === "island" ? (
         <Island onOpen={(preview) => invoke(preview === undefined ? "open_launcher" : "hover_launcher", { preview })} />
       ) : (
-        !label.startsWith("shot-") && <App />
+        !label.startsWith("shot-") && !isRecordWindow && <App />
       )}
     </React.StrictMode>
   </>,

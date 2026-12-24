@@ -8,6 +8,7 @@ import {
   Minimize2,
   Maximize2,
   Scissors,
+  Video,
   X,
   CornerDownLeft,
   ChevronLeft,
@@ -58,6 +59,8 @@ import {
 import { dockSide, useDock } from "./dock";
 import { Island } from "./components/Island";
 import { VdiPanel } from "./components/VdiPanel";
+import { RecordPreview } from "./record/RecordPreview";
+import type { RecordedAsset } from "./record/encode";
 import { outsideClick } from "./vdiBlur";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -249,6 +252,7 @@ export function App() {
     hideAfterCopy: true,
   });
   const [toast, setToast] = useState<string | null>(null);
+  const [recordedAsset, setRecordedAsset] = useState<RecordedAsset | null>(null);
   const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
   const [focusUpdate, setFocusUpdate] = useState(false);
@@ -384,6 +388,44 @@ export function App() {
       notify("无法截图 · " + String(e));
     }
   }, [notify]);
+
+  // Launch the screen recording region/fullscreen picker (or preview simulation in browser).
+  const startRecording = useCallback(async () => {
+    if (!isTauriEnv()) {
+      window.dispatchEvent(new CustomEvent("preview-record"));
+      return;
+    }
+    try {
+      setCapturing(true);
+      await invoke("start_record_picker", { clearPanel: true });
+    } catch (e) {
+      setCapturing(false);
+      notify("无法启动录屏 · " + String(e));
+    }
+  }, [notify]);
+
+  // Listen for completed recordings in both desktop and browser preview modes.
+  useEffect(() => {
+    if (!isTauriEnv()) {
+      const onDemo = (e: Event) => {
+        const asset = (e as CustomEvent<RecordedAsset>).detail;
+        if (asset) {
+          setRecordedAsset(asset);
+          setActive(true);
+        }
+      };
+      window.addEventListener("preview-record-ready", onDemo);
+      return () => window.removeEventListener("preview-record-ready", onDemo);
+    }
+    const ready = listen<RecordedAsset>("record:ready", ({ payload }) => {
+      setCapturing(false);
+      setRecordedAsset(payload);
+      setActive(true);
+    });
+    return () => {
+      void ready.then((off) => off());
+    };
+  }, []);
 
   // Keep global capture available while browsing either file pane.
   useEffect(() => {
@@ -604,7 +646,7 @@ export function App() {
 
   // Keep a new item open while the user switches apps to copy fields into it.
   const addingQuick = isQuickDraft(editingQuick);
-  const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null;
+  const modal = !!desk || !!popup || showSettings || editingQuick !== undefined || batch !== null || !!recordedAsset;
   // Enable the native Windows OLE drop overlay while pocket or VDI owns the main panel.
   const mainDropMode = !modal && active ? (pocketOpen ? "pocket" : vdiOpen ? "vdi" : "") : "";
   useEffect(() => {
@@ -1217,8 +1259,8 @@ export function App() {
               <button
                 className="capture"
                 onClick={() => capture(false, true)}
-                title={`点击暂时隐藏面板截图 · 保留当前画面按 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
-                aria-label="区域截图"
+                title={`点击截图或录屏 · 保留当前画面按 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
+                aria-label="区域截图与录屏"
               >
                 <Scissors size={17} />
                 <span>截图</span>
@@ -1250,6 +1292,7 @@ export function App() {
                 <summary aria-label="更多工具" title="更多工具"><Ellipsis size={17}/></summary>
                 <div onClick={() => { if (moreTools.current) moreTools.current.open = false; }}>
                   <button onClick={() => setDesk("便笺")}><LayoutGrid size={15}/>工具箱</button>
+                  <button onClick={() => void startRecording()} title="区域或全屏录屏（支持 MP4 与 GIF）"><Video size={15}/>屏幕录制</button>
                   <button onClick={() => void openReplay()} title="需先在工具箱的隐私设置开启"><Rewind size={15}/>30 秒回看</button>
                 </div>
               </details>
@@ -1819,6 +1862,19 @@ export function App() {
               notify(count ? "已删除 " + count + " 条记录" : "选中的记录已不存在");
               void refreshSearch();
               void refreshStats();
+            }}
+          />
+        )}
+        {recordedAsset && (
+          <RecordPreview
+            asset={recordedAsset}
+            onClose={() => setRecordedAsset(null)}
+            notify={notify}
+            onAddPocket={async (path) => {
+              await stash([path], []);
+            }}
+            onSendVdi={(path) => {
+              addFiles([path]);
             }}
           />
         )}

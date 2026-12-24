@@ -326,6 +326,17 @@ pub fn take_report_frame(window: WebviewWindow) -> Result<Response, String> {
     Ok(Response::new(bytes))
 }
 
+// Hand off an active screenshot session directly to the screen recorder without flashing the launcher.
+pub(crate) fn handoff_to_record(
+    app: &tauri::AppHandle,
+    label: &str,
+) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>, bool)> {
+    let state = app.state::<Capture>();
+    let mut active = state.0.lock().ok()?;
+    let session = active.take_if(|s| s.label == label)?;
+    Some((session.origin, session.size, session.panel != Panel::Hidden))
+}
+
 // A closed editor releases the frozen frame, including on Alt+F4 or failed startup.
 pub fn finish(app: &tauri::AppHandle, label: &str) {
     end_session(app, label, false);
@@ -853,6 +864,14 @@ fn screencapture_error_message(has_access: bool, stderr: &str) -> String {
         return "未能读取当前屏幕，请将鼠标移到要截图的显示器后重试。".into();
     }
     format!("无法读取当前屏幕（{detail}）")
+}
+
+pub(crate) fn freeze_monitor(
+    origin: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+) -> Result<Vec<u8>, String> {
+    freeze(origin, size, scale)
 }
 
 #[cfg(target_os = "macos")]

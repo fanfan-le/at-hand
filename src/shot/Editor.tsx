@@ -24,6 +24,7 @@ import {
   Square,
   Type,
   Undo2,
+  Video,
   X,
 } from "lucide-react";
 import { api, isTauriEnv } from "../api";
@@ -549,6 +550,39 @@ function Editor({
     return () => window.removeEventListener("keydown", keys);
   });
 
+  // Hand off the active screenshot overlay (and any selected region) directly to screen recording.
+  async function switchToRecord(region?: Box | null) {
+    if (busy || replay) return;
+    if (!native) {
+      const detail = region && image
+        ? {
+            x: Math.round(left + region.x * ratio),
+            y: Math.round(top + region.y * ratio),
+            w: Math.round(region.width * ratio),
+            h: Math.round(region.height * ratio),
+          }
+        : null;
+      close();
+      window.dispatchEvent(new CustomEvent("preview-record", { detail }));
+      return;
+    }
+    setBusy(true);
+    try {
+      const initialBox = region
+        ? {
+            x: Math.round(region.x),
+            y: Math.round(region.y),
+            width: Math.round(region.width),
+            height: Math.round(region.height),
+          }
+        : null;
+      await invoke("record_from_shot", { initialBox });
+    } catch (error) {
+      setBusy(false);
+      setMessage("无法切换到录屏 · " + String(error));
+    }
+  }
+
   // Prefer the nearest clear space, then keep all controls reachable on small screens.
   const crop = box && {
     left: left + box.x * ratio,
@@ -698,6 +732,15 @@ function Editor({
             <TextSelect size={17} />
             {instant ? "松手复制文字" : "框选识字"}
           </button>
+          {!replay && (
+            <button
+              title="切换到屏幕录制（支持区域 / 全屏、MP4 与 GIF）"
+              onClick={() => void switchToRecord(null)}
+            >
+              <Video size={16} />
+              录屏
+            </button>
+          )}
           {!native && (
             <>
               <label>
@@ -870,6 +913,11 @@ function Editor({
             <button title="读取二维码" onClick={() => extra("qr")}><QrCode size={15} />二维码</button>
             <button title="提取表格" onClick={() => extra("table")}><Table2 size={15} />表格</button>
             <button title="遮挡敏感行" onClick={() => extra("mask")}><EyeOff size={15} />脱敏</button>
+            {!replay && (
+              <button title="录制当前框选区域（支持 MP4 与 GIF）" onClick={() => void switchToRecord(box)}>
+                <Video size={15} />录屏
+              </button>
+            )}
             {isTauriEnv() && (
               <button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={() => extra("scroll")}>
                 <ChevronsDown size={15} />接长图<span className="shot-scroll-tip">· 3 秒内下滚</span>
