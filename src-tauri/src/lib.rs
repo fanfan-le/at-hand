@@ -253,6 +253,10 @@ fn show_launcher(app: &tauri::AppHandle, preview: bool) {
             let _ = win.set_focusable(true);
             return;
         }
+        #[cfg(windows)]
+        if !was_visible {
+            chat_drop::refresh_main(app);
+        }
         app.state::<Previewing>().0.store(preview, Ordering::Relaxed);
         if let Some(pill) = app.get_webview_window("island") {
             let _ = pill.emit("pocket-close", ());
@@ -581,12 +585,6 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            #[cfg(windows)]
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
-                if let Ok(hwnd) = window.hwnd() {
-                    chat_drop::align(hwnd);
-                }
-            }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
                 if window.label() == "island" && paths.is_empty() {
                     let _ = window.emit("companion-mood", serde_json::json!({

@@ -1,17 +1,18 @@
 //! Native Windows OLE drop target supporting Desktop/Explorer paths and promised app attachments.
-//! Used by the floating companion (`island`) and the main panel (`pocket` and `vdi` tabs), where
-//! WebView2's out-of-process render HWND may lack an OLE drop target registration.
+//! Registers directly on both `island` and `main` and all of their WebView2 child HWNDs (including
+//! out-of-process `Chrome_WidgetWin_1` / `Chrome_RenderWidgetHostHWND`), avoiding `WS_CHILD`
+//! `WS_EX_LAYERED` overlays which fail without a Windows 8+ compatibility manifest.
 use std::{cell::Cell, ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 use windows::{
-    core::{implement, w, Ref, PCWSTR},
+    core::{implement, Ref, PCWSTR},
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINTL, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, POINTL},
         System::{
             Com::*, DataExchange::RegisterClipboardFormatW, Memory::*, Ole::*,
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::{Shell::*, WindowsAndMessaging::*},
+        UI::{Shell::*, WindowsAndMessaging::EnumChildWindows},
     },
 };
 
@@ -270,7 +271,6 @@ struct PocketTarget {
     app: tauri::AppHandle,
     label: &'static str,
     accepted: Cell<bool>,
-    vdi_drag: Cell<bool>,
 }
 
 impl PocketTarget_Impl {
@@ -309,22 +309,27 @@ impl IDropTarget_Impl for PocketTarget_Impl {
         _: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        // Do not feed a drag begun on a ring item back to the same companion.
-        if self.label == "island" && crate::pocket_drag::in_progress() {
+        // Do not feed a drag begun on a ring item back into our own windows.
+        if crate::pocket_drag::in_progress() {
             self.accepted.set(false);
             self.effect(out);
             return Ok(());
         }
-        let is_vdi = self.label == "main" && MAIN_VDI.get();
-        if self.label == "main" {
-            IN_DRAG.set(true);
-        }
-        self.vdi_drag.set(is_vdi);
         let copy = unsafe { out.as_ref() }.is_some_and(|v| v.0 & DROPEFFECT_COPY.0 != 0);
         self.accepted.set(copy && data.as_ref().is_some());
         self.effect(out);
-        let event = if is_vdi { "vdi-drag" } else { "pocket-drag" };
-        let _ = self.app.emit_to(self.label, event, true);
+        if self.label == "main" {
+            let depth = MAIN_DRAG_DEPTH.get();
+            MAIN_DRAG_DEPTH.set(depth.saturating_add(1));
+            if depth == 0 {
+                let is_vdi = MAIN_MODE.get() != MainMode::Pocket;
+                MAIN_DRAG_VDI.set(is_vdi);
+                let event = if is_vdi { "vdi-drag" } else { "pocket-drag" };
+                let _ = self.app.emit_to("main", event, true);
+            }
+        } else {
+            let _ = self.app.emit_to(self.label, "pocket-drag", true);
+        }
         if !copy {
             self.feedback("请先另存再拖入");
         }
@@ -342,16 +347,21 @@ impl IDropTarget_Impl for PocketTarget_Impl {
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        if self.label == "main" {
-            IN_DRAG.set(false);
-        }
         self.accepted.set(false);
-        let event = if self.vdi_drag.replace(false) {
-            "vdi-drag"
+        if self.label == "main" {
+            let depth = MAIN_DRAG_DEPTH.get().saturating_sub(1);
+            MAIN_DRAG_DEPTH.set(depth);
+            if depth == 0 {
+                let event = if MAIN_DRAG_VDI.get() {
+                    "vdi-drag"
+                } else {
+                    "pocket-drag"
+                };
+                let _ = self.app.emit_to("main", event, false);
+            }
         } else {
-            "pocket-drag"
-        };
-        let _ = self.app.emit_to(self.label, event, false);
+            let _ = self.app.emit_to(self.label, "pocket-drag", false);
+        }
         Ok(())
     }
 
@@ -363,14 +373,14 @@ impl IDropTarget_Impl for PocketTarget_Impl {
         pt: &POINTL,
         out: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        let is_vdi = self.label == "main" && MAIN_VDI.get();
+        let is_pocket = self.label == "main" && MAIN_MODE.get() == MainMode::Pocket;
         if self.accepted.get() {
             match data
                 .as_ref()
                 .ok_or(UNAVAILABLE)
                 .and_then(|d| read_drop(d, &self.app.state::<Attachments>()))
             {
-                Ok(paths) if is_vdi => {
+                Ok(paths) if self.label == "main" && !is_pocket => {
                     let pos = client_position(&self.app, pt);
                     crate::drops::receive_panel(&self.app, &paths, pos);
                 }
@@ -388,22 +398,43 @@ impl IDropTarget_Impl for PocketTarget_Impl {
         }
         self.effect(out);
         if self.label == "main" {
-            EXTERNAL_DRAG.set(false);
-            hide_overlay(&self.app);
+            self.accepted.set(false);
+            MAIN_DRAG_DEPTH.set(0);
+            let event = if MAIN_DRAG_VDI.get() {
+                "vdi-drag"
+            } else {
+                "pocket-drag"
+            };
+            let _ = self.app.emit_to("main", event, false);
+            return Ok(());
         }
         self.DragLeave()
     }
 }
 
-// The main window attaches this app-owned overlay for both pocket and VDI tabs so drops work
-// reliably even when WebView2's out-of-process render HWND lacks an OLE drop target.
-const DROP_ID: i32 = 0x4174;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MainMode {
+    Default,
+    Pocket,
+    Vdi,
+}
+
+impl MainMode {
+    fn from_args(enabled: bool, mode: Option<&str>) -> Self {
+        if !enabled {
+            return Self::Default;
+        }
+        match mode {
+            Some("vdi") => Self::Vdi,
+            _ => Self::Pocket,
+        }
+    }
+}
+
 thread_local! {
-    static IN_DRAG: Cell<bool> = const { Cell::new(false) };
-    static MAIN_VDI: Cell<bool> = const { Cell::new(false) };
-    static WAS_HELD: Cell<bool> = const { Cell::new(false) };
-    static LAST_OUTSIDE: Cell<bool> = const { Cell::new(false) };
-    static EXTERNAL_DRAG: Cell<bool> = const { Cell::new(false) };
+    static MAIN_MODE: Cell<MainMode> = const { Cell::new(MainMode::Default) };
+    static MAIN_DRAG_DEPTH: Cell<u32> = const { Cell::new(0) };
+    static MAIN_DRAG_VDI: Cell<bool> = const { Cell::new(false) };
 }
 
 // Convert OLE screen physical coordinates to main window client physical coordinates.
@@ -421,217 +452,80 @@ fn client_position(app: &tauri::AppHandle, pt: &POINTL) -> [f64; 2] {
     [0.0, 0.0]
 }
 
-// Hide the drop overlay immediately after Drop so clicks in the panel never wait for the timer.
-fn hide_overlay(app: &tauri::AppHandle) {
-    if let Some(Ok(parent)) = app.get_webview_window("main").map(|w| w.hwnd()) {
-        // SAFETY: runs on the owning UI thread inside IDropTarget::Drop.
-        unsafe {
-            if let Ok(child) = GetDlgItem(Some(parent), DROP_ID) {
-                let _ = SetWindowPos(
-                    child,
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW,
-                );
-            }
-        }
+struct RegisterCtx<'a> {
+    app: &'a tauri::AppHandle,
+    label: &'static str,
+}
+
+// Tao and Wry register their default handlers on only a subset of WebView2 child windows,
+// often leaving Chrome_WidgetWin_1 and Chrome_RenderWidgetHostHWND without an OLE drop target.
+// Replace or attach our target across the whole HWND tree. Both frameworks revoke on teardown.
+unsafe fn register_hwnd(hwnd: HWND, app: &tauri::AppHandle, label: &'static str) {
+    let target: IDropTarget = PocketTarget {
+        app: app.clone(),
+        label,
+        accepted: Cell::new(false),
     }
-}
-
-// Decide on a primary button press whether the drag began outside the main window, so internal
-// VdiBrowser drags, scrollbar drags and clicks inside WebView2 are never intercepted.
-fn should_arm_external_drag(
-    cursor_outside: bool,
-    last_outside: bool,
-    foreground_is_root: bool,
-) -> bool {
-    cursor_outside || (last_outside && !foreground_is_root)
-}
-
-// Check whether the cursor currently sits over a window other than the main panel root.
-unsafe fn cursor_outside_root(root: HWND) -> bool {
-    use windows_sys::Win32::{
-        Foundation::POINT,
-        UI::WindowsAndMessaging::{
-            GetAncestor as SysGetAncestor, GetCursorPos, WindowFromPoint, GA_ROOT as SYS_GA_ROOT,
-        },
-    };
-    let mut pt = POINT { x: 0, y: 0 };
-    if GetCursorPos(&mut pt) == 0 {
-        return false;
-    }
-    let hit = WindowFromPoint(pt);
-    hit.is_null() || SysGetAncestor(hit, SYS_GA_ROOT) != root.0
-}
-
-// HTTRANSPARENT alone cannot pass clicks to WebView2's out-of-process renderer.
-// Show the child only when a drag started outside the main window. No global mouse hooks.
-unsafe extern "system" fn drop_proc(
-    hwnd: HWND,
-    msg: u32,
-    wp: WPARAM,
-    lp: LPARAM,
-    _: usize,
-    _: usize,
-) -> LRESULT {
-    unsafe {
-        match msg {
-            WM_TIMER if wp.0 == DROP_ID as usize => {
-                let root = GetAncestor(hwnd, GA_ROOT);
-                let visible = IsWindowVisible(root).as_bool();
-                let held = crate::drops::primary_held();
-                let outside_now = visible && cursor_outside_root(root);
-                if !held {
-                    WAS_HELD.set(false);
-                    EXTERNAL_DRAG.set(false);
-                    LAST_OUTSIDE.set(outside_now);
-                } else if !WAS_HELD.get() {
-                    WAS_HELD.set(true);
-                    let fg_is_root =
-                        windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()
-                            == root.0;
-                    EXTERNAL_DRAG.set(
-                        visible
-                            && should_arm_external_drag(
-                                outside_now,
-                                LAST_OUTSIDE.get(),
-                                fg_is_root,
-                            ),
-                    );
-                }
-                let mut show = IN_DRAG.get();
-                if !show && visible && held && EXTERNAL_DRAG.get() {
-                    let mut info = GUITHREADINFO {
-                        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-                        ..Default::default()
-                    };
-                    // An external OLE source need not be the foreground window.
-                    let thread = GetWindowThreadProcessId(hwnd, None);
-                    show = GetGUIThreadInfo(thread, &mut info).is_ok()
-                        && info.hwndCapture.is_invalid();
-                }
-                if show != IsWindowVisible(hwnd).as_bool() {
-                    if show {
-                        let mut rect = RECT::default();
-                        if GetClientRect(root, &mut rect).is_ok() {
-                            let _ = SetWindowPos(
-                                hwnd,
-                                Some(HWND_TOP),
-                                0,
-                                0,
-                                rect.right,
-                                rect.bottom,
-                                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                            );
-                        } else {
-                            let _ = SetWindowPos(
-                                hwnd,
-                                Some(HWND_TOP),
-                                0,
-                                0,
-                                0,
-                                0,
-                                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                            );
-                        }
-                    } else {
-                        let _ = SetWindowPos(
-                            hwnd,
-                            Some(HWND_TOP),
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW,
-                        );
-                    }
-                }
-                return LRESULT(0);
-            }
-            WM_DESTROY => {
-                IN_DRAG.set(false);
-                WAS_HELD.set(false);
-                LAST_OUTSIDE.set(false);
-                EXTERNAL_DRAG.set(false);
-                let _ = KillTimer(Some(hwnd), DROP_ID as usize);
-                let _ = RevokeDragDrop(hwnd);
-            }
-            _ => {}
-        }
-        DefSubclassProc(hwnd, msg, wp, lp)
-    }
-}
-
-// Keep the panel overlay in physical pixels across resizes and DPI changes.
-pub fn align(parent: HWND) {
-    unsafe {
-        let Ok(child) = GetDlgItem(Some(parent), DROP_ID) else {
-            return;
-        };
-        let mut rect = RECT::default();
-        if GetClientRect(parent, &mut rect).is_ok() {
-            let _ = SetWindowPos(
-                child,
-                Some(HWND_TOP),
-                0,
-                0,
-                rect.right,
-                rect.bottom,
-                SWP_NOACTIVATE,
-            );
-        }
-    }
-}
-
-// Tao and Wry register their default handlers on the root and the WebView children.
-// Replace only the companion's registrations. Both frameworks revoke them at teardown.
-unsafe fn register_island(hwnd: HWND, target: &IDropTarget) {
+    .into();
     unsafe {
         if RevokeDragDrop(hwnd) == Err(windows::Win32::Foundation::DRAGDROP_E_INVALIDHWND.into()) {
             return;
         }
-        if let Err(error) = RegisterDragDrop(hwnd, target) {
-            eprintln!("Cannot attach companion drop target: {error}");
+        if let Err(error) = RegisterDragDrop(hwnd, &target) {
+            eprintln!("Cannot attach {label} drop target: {error}");
         }
     }
 }
 
 unsafe extern "system" fn register_child(hwnd: HWND, param: LPARAM) -> windows::core::BOOL {
-    // EnumChildWindows runs synchronously; the reference is valid for this call only.
+    // EnumChildWindows runs synchronously; the context reference is valid for this call only.
     unsafe {
-        register_island(hwnd, &*(param.0 as *const IDropTarget));
+        let ctx = &*(param.0 as *const RegisterCtx<'_>);
+        register_hwnd(hwnd, ctx.app, ctx.label);
     }
     windows::core::BOOL(1)
 }
 
-pub fn install(app: &tauri::AppHandle) {
-    let Some(Ok(hwnd)) = app.get_webview_window("island").map(|w| w.hwnd()) else {
+fn register_tree(app: &tauri::AppHandle, label: &'static str) {
+    let Some(Ok(hwnd)) = app.get_webview_window(label).map(|w| w.hwnd()) else {
         return;
     };
-    let target: IDropTarget = PocketTarget {
-        app: app.clone(),
-        label: "island",
-        accepted: Cell::new(false),
-        vdi_drag: Cell::new(false),
+    if label == "main" {
+        MAIN_DRAG_DEPTH.set(0);
     }
-    .into();
-    // SAFETY: setup runs on the UI thread. OLE keeps a reference per registration.
-    // Like Wry, include the WebView2 renderer children even when owned by another thread.
-    // The root alone misses drops on the visible artwork.
+    let ctx = RegisterCtx { app, label };
+    // SAFETY: runs on the UI thread. OLE keeps a COM reference per registered HWND.
+    // Include WebView2 renderer children even when owned by another thread/process;
+    // the root alone misses drops on the visible webview area.
     unsafe {
-        register_island(hwnd, &target);
+        register_hwnd(hwnd, app, label);
         let _ = EnumChildWindows(
             Some(hwnd),
             Some(register_child),
-            LPARAM(&target as *const _ as isize),
+            LPARAM(&ctx as *const _ as isize),
         );
     }
 }
 
-// The main panel attaches the overlay for pocket and VDI tabs and releases it on search tabs.
+pub fn install(app: &tauri::AppHandle) {
+    register_tree(app, "island");
+    register_tree(app, "main");
+}
+
+// Re-attach the main panel's OLE drop target whenever the window is shown so any lazily
+// created or recreated WebView2 render HWND (Chrome_RenderWidgetHostHWND) is covered.
+pub fn refresh_main(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let handle = app.clone();
+    let _ = window.run_on_main_thread(move || {
+        register_tree(&handle, "main");
+    });
+}
+
+// Switch the main panel drop routing between pocket, VDI and default modes and ensure
+// every current WebView2 child HWND has our OLE drop target registered.
 #[tauri::command]
 pub fn pocket_drop_mode(
     window: tauri::WebviewWindow,
@@ -641,71 +535,16 @@ pub fn pocket_drop_mode(
     if window.label() != "main" {
         return Err("不是主窗口".into());
     }
-    let is_vdi = enabled && mode.as_deref() == Some("vdi");
+    let next = MainMode::from_args(enabled, mode.as_deref());
     let app = window.app_handle().clone();
     window
         .run_on_main_thread(move || {
-            MAIN_VDI.set(is_vdi);
-            let Some(Ok(hwnd)) = app.get_webview_window("main").map(|w| w.hwnd()) else {
-                return;
-            };
-            // SAFETY: both registration and destruction run on the owning UI thread.
-            unsafe {
-                match (enabled, GetDlgItem(Some(hwnd), DROP_ID)) {
-                    (true, Err(_)) => attach(&app, hwnd, "main"),
-                    (false, Ok(child)) => {
-                        let _ = DestroyWindow(child);
-                    }
-                    _ => {}
-                }
+            MAIN_MODE.set(next);
+            if enabled {
+                register_tree(&app, "main");
             }
         })
         .map_err(|err| err.to_string())
-}
-
-// Use a dedicated child so disabling the overlay restores the window cleanly.
-fn attach(app: &tauri::AppHandle, hwnd: HWND, label: &'static str) {
-    let target: IDropTarget = PocketTarget {
-        app: app.clone(),
-        label,
-        accepted: Cell::new(false),
-        vdi_drag: Cell::new(false),
-    }
-    .into();
-    // SAFETY: setup runs on the parent UI thread. Windows destroys the child with its parent.
-    // A nonzero alpha is necessary for the system to hit-test a layered window.
-    unsafe {
-        IN_DRAG.set(false);
-        WAS_HELD.set(false);
-        EXTERNAL_DRAG.set(false);
-        LAST_OUTSIDE.set(cursor_outside_root(hwnd));
-        let Ok(child) = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_NOACTIVATE,
-            w!("STATIC"),
-            w!(""),
-            WS_CHILD | WINDOW_STYLE(0x0100),
-            0,
-            0,
-            1,
-            1,
-            Some(hwnd),
-            Some(HMENU(DROP_ID as usize as _)),
-            None,
-            None,
-        ) else {
-            return;
-        };
-        if !SetWindowSubclass(child, Some(drop_proc), 1, 0).as_bool()
-            || SetLayeredWindowAttributes(child, COLORREF(0), 1, LWA_ALPHA).is_err()
-            || SetTimer(Some(child), DROP_ID as usize, 35, None) == 0
-            || RegisterDragDrop(child, &target).is_err()
-        {
-            let _ = DestroyWindow(child);
-            eprintln!("Pocket drop target unavailable");
-            return;
-        }
-    }
-    align(hwnd);
 }
 
 pub fn cleanup(app: &tauri::AppHandle) {
@@ -825,15 +664,11 @@ mod tests {
     }
 
     #[test]
-    fn external_drag_guard_ignores_internal_panel_drags() {
-        // Drag starting outside main arms the overlay regardless of foreground window.
-        assert!(should_arm_external_drag(true, true, false));
-        assert!(should_arm_external_drag(true, true, true));
-        // Ultra-fast drag from outside into main before the timer tick keeps another foreground window.
-        assert!(should_arm_external_drag(false, true, false));
-        // Internal VdiBrowser drags, clicks and flick-clicks inside main never arm the overlay.
-        assert!(!should_arm_external_drag(false, false, true));
-        assert!(!should_arm_external_drag(false, false, false));
-        assert!(!should_arm_external_drag(false, true, true));
+    fn main_mode_parses_pocket_vdi_and_default() {
+        assert_eq!(MainMode::from_args(false, Some("vdi")), MainMode::Default);
+        assert_eq!(MainMode::from_args(false, None), MainMode::Default);
+        assert_eq!(MainMode::from_args(true, None), MainMode::Pocket);
+        assert_eq!(MainMode::from_args(true, Some("pocket")), MainMode::Pocket);
+        assert_eq!(MainMode::from_args(true, Some("vdi")), MainMode::Vdi);
     }
 }
