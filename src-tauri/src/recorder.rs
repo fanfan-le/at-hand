@@ -1,18 +1,21 @@
 //! Native cross-platform screen recorder (region + fullscreen) with crisp cursor & click ripple overlay.
-//! Frames are captured off the UI thread and streamed as raw RGBA buffers to the floating `record-bar`
-//! webview for real-time H.264 MP4 (WebCodecs) or GIF encoding, avoiding bundled ffmpeg binaries.
+//! - macOS: ScreenCaptureKit (12.3+, legacy dlsym fallback below) captures frames with overlay exclusion;
+//!   MP4 uses native AVAssetWriter (Hardware H.264), GIF streams compact RGBA frames to the webview.
+//! - Windows: GDI BitBlt (properly deselecting HBITMAP before GetDIBits) streams RGBA frames to WebView2
+//!   for real-time WebCodecs / MediaRecorder / GIF encoding without deadlocking the UI thread.
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
 };
 use tauri::{
     ipc::{InvokeBody, Request, Response},
-    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -63,6 +66,17 @@ pub struct ActiveRecordingMeta {
     pub format: String,
     pub show_cursor: bool,
     pub max_seconds: u32,
+    pub native_encoder: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordStatus {
+    pub elapsed_ms: u64,
+    pub frames: u32,
+    pub paused: bool,
+    pub finished: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -99,12 +113,26 @@ struct LatestFrame {
     rgba: Vec<u8>,
 }
 
+struct NativeFinished {
+    dir: PathBuf,
+    path: PathBuf,
+    duration_ms: u64,
+    frames: u32,
+}
+
 struct ActiveCapture {
     meta: ActiveRecordingMeta,
     panel_was_visible: bool,
     stop: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    elapsed_ms: Arc<AtomicU64>,
+    frames: Arc<AtomicU32>,
+    error: Arc<Mutex<Option<String>>>,
     latest: Arc<Mutex<Option<LatestFrame>>>,
+    native_result: Arc<Mutex<Option<Result<NativeFinished, String>>>>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 #[derive(Default)]
@@ -137,6 +165,18 @@ fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+fn set_capture_error(slot: &Arc<Mutex<Option<String>>>, message: String) {
+    if let Ok(mut guard) = slot.lock() {
+        if guard.is_none() {
+            *guard = Some(message);
+        }
+    }
+}
+
+fn read_capture_error(slot: &Arc<Mutex<Option<String>>>) -> Option<String> {
+    slot.lock().ok().and_then(|g| g.clone())
+}
+
 // H.264 YUV420 encoders require even dimensions; cap max side to keep real-time encoding smooth.
 fn normalize_dimensions(w: u32, h: u32, max_dim: u32) -> (u32, u32) {
     let w = w.max(32);
@@ -155,6 +195,7 @@ fn normalize_dimensions(w: u32, h: u32, max_dim: u32) -> (u32, u32) {
 }
 
 // Fast bilinear downscale into a reusable RGBA output buffer.
+#[cfg(any(windows, test))]
 fn downscale_rgba(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32, dst: &mut [u8]) {
     if src_w == dst_w && src_h == dst_h {
         dst.copy_from_slice(src);
@@ -258,7 +299,6 @@ fn draw_cursor_and_ripples(
     let Some((cx, cy)) = cursor else {
         return;
     };
-    // Crisp 12x18 arrow cursor bitmap (1 = dark border, 2 = white fill) scaled by display factor.
     const MASK: [&str; 18] = [
         "1...........",
         "11..........",
@@ -315,12 +355,37 @@ fn is_managed_recording_path(dirs: &[PathBuf], candidate: &Path) -> bool {
         .any(|dir| canon.starts_with(dir))
 }
 
+fn register_managed_dir(app: &AppHandle, dir: PathBuf) -> Result<(), String> {
+    let state = app.state::<RecorderState>();
+    let mut inner = state.0.lock().map_err(err)?;
+    inner.dirs.push(dir);
+    // Keep at most the latest 12 temporary recording directories per session.
+    while inner.dirs.len() > 12 {
+        let old = inner.dirs.remove(0);
+        let _ = std::fs::remove_dir_all(old);
+    }
+    Ok(())
+}
+
+fn alloc_recording_path(ext: &str) -> Result<(PathBuf, PathBuf), String> {
+    if !matches!(ext, "mp4" | "gif" | "webm") {
+        return Err("不支持的录屏格式".into());
+    }
+    let dir = std::env::temp_dir().join(format!("AtHand-rec-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let name = format!(
+        "手边录屏-{}.{ext}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let path = dir.join(name);
+    Ok((dir, path))
+}
+
 #[cfg(windows)]
 struct WinCapturer {
     screen: windows_sys::Win32::Graphics::Gdi::HDC,
     dc: windows_sys::Win32::Graphics::Gdi::HDC,
     bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP,
-    old: windows_sys::Win32::Graphics::Gdi::HGDIOBJ,
     w: i32,
     h: i32,
 }
@@ -349,12 +414,10 @@ impl WinCapturer {
                 ReleaseDC(null_mut(), screen);
                 return Err("无法初始化录屏画布".into());
             }
-            let old = SelectObject(dc, bitmap);
             Ok(Self {
                 screen,
                 dc,
                 bitmap,
-                old,
                 w: wi,
                 h: hi,
             })
@@ -364,8 +427,13 @@ impl WinCapturer {
     fn capture(&self, origin_x: i32, origin_y: i32, out_rgba: &mut [u8]) -> bool {
         use windows_sys::Win32::Graphics::Gdi::*;
         // SAFETY: self holds valid DC and bitmap matching self.w x self.h and out_rgba length.
+        // Per Win32 GDI rules, self.bitmap MUST be deselected from self.dc before calling GetDIBits.
         unsafe {
-            let copied = BitBlt(
+            let old = SelectObject(self.dc, self.bitmap);
+            if old.is_null() {
+                return false;
+            }
+            let mut copied = BitBlt(
                 self.dc,
                 0,
                 0,
@@ -374,8 +442,22 @@ impl WinCapturer {
                 self.screen,
                 origin_x,
                 origin_y,
-                SRCCOPY,
+                SRCCOPY | CAPTUREBLT,
             );
+            if copied == 0 {
+                copied = BitBlt(
+                    self.dc,
+                    0,
+                    0,
+                    self.w,
+                    self.h,
+                    self.screen,
+                    origin_x,
+                    origin_y,
+                    SRCCOPY,
+                );
+            }
+            SelectObject(self.dc, old);
             if copied == 0 {
                 return false;
             }
@@ -412,11 +494,8 @@ impl Drop for WinCapturer {
     fn drop(&mut self) {
         use std::ptr::null_mut;
         use windows_sys::Win32::Graphics::Gdi::*;
-        // SAFETY: restore original bitmap before releasing owned GDI handles.
+        // SAFETY: self.bitmap is not selected into self.dc between capture calls.
         unsafe {
-            if !self.old.is_null() {
-                SelectObject(self.dc, self.old);
-            }
             DeleteObject(self.bitmap);
             DeleteDC(self.dc);
             ReleaseDC(null_mut(), self.screen);
@@ -444,32 +523,232 @@ fn query_cursor_and_buttons() -> (Option<(f64, f64)>, bool, bool) {
 }
 
 #[cfg(target_os = "macos")]
-extern "C" {
-    fn record_capture_rect(
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-        out_w: u32,
-        out_h: u32,
-        out_rgba: *mut u8,
-    ) -> bool;
-    fn record_cursor_state(out_x: *mut f64, out_y: *mut f64, out_buttons: *mut u32);
+mod mac {
+    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::path::Path;
+    use tauri::WebviewWindow;
+
+    extern "C" {
+        fn desk_window_number(ns_window: *mut c_void) -> u32;
+        fn record_stream_start(
+            mon_x: f64,
+            mon_y: f64,
+            mon_w: f64,
+            mon_h: f64,
+            rel_x: f64,
+            rel_y: f64,
+            rel_w: f64,
+            rel_h: f64,
+            out_w: u32,
+            out_h: u32,
+            fps: u32,
+            excluded_window_ids: *const u32,
+            excluded_count: usize,
+            out_error: *mut *mut c_char,
+        ) -> *mut c_void;
+        fn record_stream_copy_latest(
+            handle: *mut c_void,
+            in_out_seq: *mut u64,
+            out_rgba: *mut u8,
+            out_error: *mut *mut c_char,
+        ) -> c_int;
+        fn record_stream_stop(handle: *mut c_void);
+        fn record_mp4_start(
+            path: *const c_char,
+            width: u32,
+            height: u32,
+            fps: u32,
+            out_error: *mut *mut c_char,
+        ) -> *mut c_void;
+        fn record_mp4_append(
+            handle: *mut c_void,
+            rgba: *const u8,
+            timestamp_ms: u64,
+            out_error: *mut *mut c_char,
+        ) -> bool;
+        fn record_mp4_finish(handle: *mut c_void, out_error: *mut *mut c_char) -> bool;
+        fn record_mp4_abort(handle: *mut c_void);
+        fn record_cursor_state(out_x: *mut f64, out_y: *mut f64, out_buttons: *mut u32);
+        fn free(ptr: *mut c_void);
+    }
+
+    fn take_error(ptr: *mut c_char, fallback: &str) -> String {
+        if ptr.is_null() {
+            return fallback.into();
+        }
+        // SAFETY: ptr is strdup'd by vision.m and freed once here.
+        let raw = unsafe {
+            let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+            free(ptr.cast());
+            s
+        };
+        let lower = raw.to_ascii_lowercase();
+        if lower.contains("tcc") || lower.contains("declined") || lower.contains("permission") {
+            return "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」允许手边，退出并重新打开。若升级后开关已开仍无权限，请移除旧条目并重新添加当前应用。".into();
+        }
+        if raw.trim().is_empty() {
+            fallback.into()
+        } else {
+            raw
+        }
+    }
+
+    pub fn window_number(win: &WebviewWindow) -> u32 {
+        win.ns_window()
+            .ok()
+            // SAFETY: ns_window() returns a live NSWindow* owned by Tauri.
+            .map(|ptr| unsafe { desk_window_number(ptr) })
+            .unwrap_or(0)
+    }
+
+    pub fn query_cursor_and_buttons() -> (Option<(f64, f64)>, bool, bool) {
+        let (mut x, mut y, mut buttons) = (0.0, 0.0, 0u32);
+        // SAFETY: pointers are stack-allocated primitives.
+        unsafe {
+            record_cursor_state(&mut x, &mut y, &mut buttons);
+        }
+        (Some((x, y)), (buttons & 1) != 0, (buttons & 2) != 0)
+    }
+
+    pub struct Stream(*mut c_void);
+
+    impl Stream {
+        #[allow(clippy::too_many_arguments)]
+        pub fn start(
+            mon_x: f64,
+            mon_y: f64,
+            mon_w: f64,
+            mon_h: f64,
+            rel_x: f64,
+            rel_y: f64,
+            rel_w: f64,
+            rel_h: f64,
+            out_w: u32,
+            out_h: u32,
+            fps: u32,
+            excluded_ids: &[u32],
+        ) -> Result<Self, String> {
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            // SAFETY: excluded_ids pointer/len match the slice and out_error is stack-allocated.
+            let handle = unsafe {
+                record_stream_start(
+                    mon_x,
+                    mon_y,
+                    mon_w,
+                    mon_h,
+                    rel_x,
+                    rel_y,
+                    rel_w,
+                    rel_h,
+                    out_w,
+                    out_h,
+                    fps,
+                    if excluded_ids.is_empty() {
+                        std::ptr::null()
+                    } else {
+                        excluded_ids.as_ptr()
+                    },
+                    excluded_ids.len(),
+                    &mut err_ptr,
+                )
+            };
+            if handle.is_null() {
+                return Err(take_error(err_ptr, "无法启动 macOS 屏幕录制流"));
+            }
+            Ok(Self(handle))
+        }
+
+        pub fn copy_latest(&self, seq: &mut u64, out_rgba: &mut [u8]) -> Result<bool, String> {
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            // SAFETY: self.0 is live and out_rgba matches out_w * out_h * 4 bytes.
+            let rc = unsafe {
+                record_stream_copy_latest(self.0, seq, out_rgba.as_mut_ptr(), &mut err_ptr)
+            };
+            if rc < 0 {
+                return Err(take_error(err_ptr, "屏幕采集流中断"));
+            }
+            Ok(rc > 0)
+        }
+    }
+
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: self.0 was returned by record_stream_start and is stopped once here.
+                unsafe { record_stream_stop(self.0) };
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+
+    pub struct Mp4Writer(*mut c_void);
+
+    impl Mp4Writer {
+        pub fn start(path: &Path, width: u32, height: u32, fps: u32) -> Result<Self, String> {
+            let cpath = CString::new(path.to_string_lossy().as_bytes())
+                .map_err(|_| "无效的 MP4 文件路径".to_string())?;
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            // SAFETY: cpath is nul-terminated UTF-8 and err_ptr is stack-allocated.
+            let handle = unsafe { record_mp4_start(cpath.as_ptr(), width, height, fps, &mut err_ptr) };
+            if handle.is_null() {
+                return Err(take_error(err_ptr, "无法初始化 macOS MP4 编码器"));
+            }
+            Ok(Self(handle))
+        }
+
+        pub fn append(&self, rgba: &[u8], timestamp_ms: u64) -> Result<(), String> {
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            // SAFETY: self.0 is live and rgba has width * height * 4 bytes.
+            let ok = unsafe { record_mp4_append(self.0, rgba.as_ptr(), timestamp_ms, &mut err_ptr) };
+            if !ok {
+                return Err(take_error(err_ptr, "写入 MP4 视频帧失败"));
+            }
+            Ok(())
+        }
+
+        pub fn finish(mut self) -> Result<(), String> {
+            let handle = self.0;
+            self.0 = std::ptr::null_mut();
+            if handle.is_null() {
+                return Err("MP4 编码器未就绪".into());
+            }
+            let mut err_ptr: *mut c_char = std::ptr::null_mut();
+            // SAFETY: transfers handle ownership to record_mp4_finish.
+            let ok = unsafe { record_mp4_finish(handle, &mut err_ptr) };
+            if !ok {
+                return Err(take_error(err_ptr, "封装 MP4 失败"));
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for Mp4Writer {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: transfers ownership to record_mp4_abort when not finished.
+                unsafe { record_mp4_abort(self.0) };
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
 fn query_cursor_and_buttons() -> (Option<(f64, f64)>, bool, bool) {
-    let (mut x, mut y, mut buttons) = (0.0, 0.0, 0u32);
-    // SAFETY: pointers are stack-allocated primitives.
-    unsafe {
-        record_cursor_state(&mut x, &mut y, &mut buttons);
-    }
-    (Some((x, y)), (buttons & 1) != 0, (buttons & 2) != 0)
+    mac::query_cursor_and_buttons()
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn query_cursor_and_buttons() -> (Option<(f64, f64)>, bool, bool) {
     (None, false, false)
+}
+
+fn hide_recorder_windows(app: &AppHandle) {
+    for label in ["record-pick", "record-bar", "record-frame"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.hide();
+        }
+    }
 }
 
 fn close_recorder_windows(app: &AppHandle) {
@@ -480,11 +759,73 @@ fn close_recorder_windows(app: &AppHandle) {
     }
 }
 
+async fn sleep_ms(ms: u64) {
+    if ms == 0 {
+        return;
+    }
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+    })
+    .await;
+}
+
+// Defer closing windows so WebView2/WKWebView finishes delivering the current IPC response cleanly.
+fn close_windows_deferred(app: AppHandle, labels: &'static [&'static str], delay_ms: u64) {
+    tauri::async_runtime::spawn(async move {
+        sleep_ms(delay_ms).await;
+        for label in labels {
+            if let Some(win) = app.get_webview_window(label) {
+                let _ = win.close();
+            }
+        }
+    });
+}
+
+fn close_single_deferred(window: WebviewWindow, delay_ms: u64) {
+    tauri::async_runtime::spawn(async move {
+        sleep_ms(delay_ms).await;
+        let _ = window.close();
+    });
+}
+
 fn restore_panel_or_island(app: &AppHandle, show_main: bool) {
+    #[cfg(windows)]
+    if let Some(main) = app.get_webview_window("main") {
+        crate::screenshot::suppress_transition(&main, false);
+    }
     if show_main {
         crate::open_launcher(app.clone());
     } else {
         crate::show_island(app);
+    }
+}
+
+fn wait_for_compositor() {
+    #[cfg(windows)]
+    {
+        // SAFETY: DwmFlush takes no handles and runs off the UI thread.
+        if unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() } < 0 {
+            std::thread::sleep(Duration::from_millis(70));
+        } else {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::thread::sleep(Duration::from_millis(80));
+    }
+}
+
+async fn ensure_no_stale_recorder_windows(app: &AppHandle) {
+    let mut closed_any = false;
+    for label in ["record-pick", "record-bar", "record-frame"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.close();
+            closed_any = true;
+        }
+    }
+    if closed_any {
+        sleep_ms(60).await;
     }
 }
 
@@ -503,6 +844,8 @@ pub async fn start_record_picker(window: WebviewWindow, clear_panel: bool) -> Re
     if app.state::<RecorderState>().active() {
         return Err("录屏已在进行中".into());
     }
+    ensure_no_stale_recorder_windows(&app).await;
+
     let visible = window.is_visible().unwrap_or(false);
     let monitor = if visible {
         window.current_monitor().map_err(err)?
@@ -516,7 +859,7 @@ pub async fn start_record_picker(window: WebviewWindow, clear_panel: bool) -> Re
     .ok_or("未找到当前屏幕")?;
     let origin = *monitor.position();
     let size = *monitor.size();
-    let scale = monitor.scale_factor();
+    let scale = monitor.scale_factor().max(1.0);
     if size.width as u64 * size.height as u64 > 40_000_000 {
         return Err("屏幕尺寸过大，请降低分辨率后再试".into());
     }
@@ -525,10 +868,12 @@ pub async fn start_record_picker(window: WebviewWindow, clear_panel: bool) -> Re
         let _ = entry.hide();
     }
     if visible && clear_panel {
+        #[cfg(windows)]
+        crate::screenshot::suppress_transition(&window, true);
         let _ = window.hide();
     }
     let freeze_job = tauri::async_runtime::spawn_blocking(move || {
-        std::thread::sleep(Duration::from_millis(70));
+        wait_for_compositor();
         crate::screenshot::freeze_monitor(origin, size, scale)
     });
     let frame = match freeze_job.await.map_err(err)? {
@@ -551,28 +896,27 @@ pub async fn start_record_picker(window: WebviewWindow, clear_panel: bool) -> Re
         let state = app.state::<RecorderState>();
         let mut inner = state.0.lock().map_err(err)?;
         inner.picker = Some(PickerSession {
-            meta: meta.clone(),
+            meta,
             panel_was_visible: visible,
             frame: Some(frame),
         });
     }
-    let build = WebviewWindowBuilder::new(
-        &app,
-        "record-pick",
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("选择录屏区域")
-    .decorations(false)
-    .shadow(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .resizable(false)
-    .visible(false)
-    .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
-    .position(f64::from(origin.x) / scale, f64::from(origin.y) / scale)
-    .build();
+    let build = WebviewWindowBuilder::new(&app, "record-pick", WebviewUrl::default())
+        .title("选择录屏区域")
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .resizable(false)
+        .visible(false)
+        .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
+        .position(f64::from(origin.x) / scale, f64::from(origin.y) / scale)
+        .build();
     match build {
         Ok(picker_win) => {
+            #[cfg(windows)]
+            crate::screenshot::suppress_transition(&picker_win, true);
             let _ = picker_win.set_position(origin);
             let _ = picker_win.set_size(size);
             Ok(())
@@ -604,19 +948,21 @@ pub async fn record_from_shot(
     if app.state::<RecorderState>().active() {
         return Err("录屏已在进行中".into());
     }
+    ensure_no_stale_recorder_windows(&app).await;
+
     let scale = window.scale_factor().unwrap_or(1.0).max(1.0);
     let (origin, size, panel_was_visible) =
-        crate::screenshot::handoff_to_record(&app, window.label())
-            .ok_or("截图会话已结束")?;
-    let _ = window.close();
+        crate::screenshot::handoff_to_record(&app, window.label()).ok_or("截图会话已结束")?;
+    let _ = window.hide();
 
     let freeze_job = tauri::async_runtime::spawn_blocking(move || {
-        std::thread::sleep(Duration::from_millis(70));
+        wait_for_compositor();
         crate::screenshot::freeze_monitor(origin, size, scale)
     });
     let frame = match freeze_job.await.map_err(err)? {
         Ok(bytes) => bytes,
         Err(e) => {
+            close_single_deferred(window, 40);
             let _ = app.emit_to("main", "capture-ended", false);
             restore_panel_or_island(&app, panel_was_visible);
             return Err(e);
@@ -639,23 +985,23 @@ pub async fn record_from_shot(
             frame: Some(frame),
         });
     }
-    let build = WebviewWindowBuilder::new(
-        &app,
-        "record-pick",
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("选择录屏区域")
-    .decorations(false)
-    .shadow(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .resizable(false)
-    .visible(false)
-    .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
-    .position(f64::from(origin.x) / scale, f64::from(origin.y) / scale)
-    .build();
+    let build = WebviewWindowBuilder::new(&app, "record-pick", WebviewUrl::default())
+        .title("选择录屏区域")
+        .decorations(false)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .resizable(false)
+        .visible(false)
+        .inner_size(f64::from(size.width) / scale, f64::from(size.height) / scale)
+        .position(f64::from(origin.x) / scale, f64::from(origin.y) / scale)
+        .build();
+    close_single_deferred(window, 40);
     match build {
         Ok(picker_win) => {
+            #[cfg(windows)]
+            crate::screenshot::suppress_transition(&picker_win, true);
             let _ = picker_win.set_position(origin);
             let _ = picker_win.set_size(size);
             Ok(())
@@ -705,14 +1051,34 @@ pub fn record_present_picker(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "record-pick" {
         return Err("无效的录屏选区窗口".into());
     }
+    let (origin, size) = {
+        let state = window.state::<RecorderState>();
+        let inner = state.0.lock().map_err(err)?;
+        let meta = &inner
+            .picker
+            .as_ref()
+            .ok_or("录屏选区会话已关闭")?
+            .meta;
+        (
+            PhysicalPosition::new(meta.origin_x, meta.origin_y),
+            PhysicalSize::new(meta.width, meta.height),
+        )
+    };
+    #[cfg(windows)]
+    crate::screenshot::suppress_transition(&window, true);
+    let _ = window.set_position(origin);
+    let _ = window.set_size(size);
     window.show().map_err(err)?;
+    let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
+    crate::raise_topmost(&window, true, false);
     Ok(())
 }
 
 // Begin capturing the selected monitor region and open the capture-excluded floating bar.
+// MUST be async so WebviewWindowBuilder::build() never deadlocks Windows WebView2's UI thread.
 #[tauri::command]
-pub fn record_begin(
+pub async fn record_begin(
     window: WebviewWindow,
     request: RecordRequest,
 ) -> Result<ActiveRecordingMeta, String> {
@@ -761,6 +1127,13 @@ pub fn record_begin(
     };
     let max_dim = if format == "gif" { 1080 } else { MAX_VIDEO_DIM };
     let (out_w, out_h) = normalize_dimensions(rw, rh, max_dim);
+    let native_encoder = cfg!(target_os = "macos") && format == "mp4";
+    let native_target = if native_encoder {
+        Some(alloc_recording_path("mp4")?)
+    } else {
+        None
+    };
+
     let meta = ActiveRecordingMeta {
         width: out_w,
         height: out_h,
@@ -768,24 +1141,32 @@ pub fn record_begin(
         format: format.clone(),
         show_cursor: request.show_cursor,
         max_seconds: MAX_RECORD_SECONDS,
+        native_encoder,
     };
     let stop = Arc::new(AtomicBool::new(false));
+    let discard = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
+    let elapsed_ms = Arc::new(AtomicU64::new(0));
+    let frames = Arc::new(AtomicU32::new(0));
+    let capture_error = Arc::new(Mutex::new(None));
     let latest = Arc::new(Mutex::new(None));
-    {
-        let state = app.state::<RecorderState>();
-        let mut inner = state.0.lock().map_err(err)?;
-        inner.capture = Some(ActiveCapture {
-            meta: meta.clone(),
-            panel_was_visible,
-            stop: stop.clone(),
-            paused: paused.clone(),
-            latest: latest.clone(),
-        });
-    }
+    let native_result = Arc::new(Mutex::new(None));
 
-    // Close picker first so its overlay never appears in the first recorded frame.
-    let _ = window.close();
+    // Hide picker immediately so it never appears in the first recorded frame; close after returning.
+    #[cfg(windows)]
+    crate::screenshot::suppress_transition(&window, true);
+    let _ = window.hide();
+
+    #[cfg(target_os = "macos")]
+    let mut excluded_ids: Vec<u32> = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        let pick_id = mac::window_number(&window);
+        if pick_id != 0 {
+            excluded_ids.push(pick_id);
+        }
+    }
 
     // Open a click-through border indicator for region recording (hidden from capture).
     let scale = picker_meta.scale.max(1.0);
@@ -793,89 +1174,132 @@ pub fn record_begin(
     let abs_y = picker_meta.origin_y + ry;
     if !request.fullscreen {
         let pad = (3.0 * scale).round() as i32;
-        if let Ok(frame_win) = WebviewWindowBuilder::new(
-            &app,
-            "record-frame",
-            WebviewUrl::App("index.html".into()),
-        )
-        .title("录屏区域框")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .skip_taskbar(true)
-        .always_on_top(true)
-        .resizable(false)
-        .focusable(false)
-        .content_protected(true)
-        .position(
-            f64::from(abs_x - pad) / scale,
-            f64::from(abs_y - pad) / scale,
-        )
-        .inner_size(
-            f64::from(rw + (pad * 2) as u32) / scale,
-            f64::from(rh + (pad * 2) as u32) / scale,
-        )
-        .build()
+        let frame_phys_x = abs_x - pad;
+        let frame_phys_y = abs_y - pad;
+        let frame_phys_w = rw + (pad * 2) as u32;
+        let frame_phys_h = rh + (pad * 2) as u32;
+        if let Ok(frame_win) =
+            WebviewWindowBuilder::new(&app, "record-frame", WebviewUrl::default())
+                .title("录屏区域框")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .skip_taskbar(true)
+                .always_on_top(true)
+                .resizable(false)
+                .focusable(false)
+                .content_protected(true)
+                .position(f64::from(frame_phys_x) / scale, f64::from(frame_phys_y) / scale)
+                .inner_size(f64::from(frame_phys_w) / scale, f64::from(frame_phys_h) / scale)
+                .build()
         {
+            let _ = frame_win.set_position(PhysicalPosition::new(frame_phys_x, frame_phys_y));
+            let _ = frame_win.set_size(PhysicalSize::new(frame_phys_w, frame_phys_h));
             let _ = frame_win.set_ignore_cursor_events(true);
+            crate::raise_topmost(&frame_win, false, true);
+            #[cfg(target_os = "macos")]
+            {
+                let fid = mac::window_number(&frame_win);
+                if fid != 0 {
+                    excluded_ids.push(fid);
+                }
+            }
         }
     }
 
     // Open the floating always-on-top control bar (excluded from capture on Windows & macOS).
     let bar_w = 376.0;
     let bar_h = 52.0;
-    let mon_x = f64::from(picker_meta.origin_x) / scale;
-    let mon_y = f64::from(picker_meta.origin_y) / scale;
-    let mon_w = f64::from(picker_meta.width) / scale;
-    let mon_h = f64::from(picker_meta.height) / scale;
-    let reg_left = f64::from(abs_x) / scale;
-    let reg_top = f64::from(abs_y) / scale;
-    let reg_w = f64::from(rw) / scale;
-    let reg_h = f64::from(rh) / scale;
-    let bar_x = (reg_left + (reg_w - bar_w) / 2.0).clamp(mon_x + 12.0, mon_x + mon_w - bar_w - 12.0);
-    let bar_y = if !request.fullscreen && reg_top + reg_h + bar_h + 18.0 <= mon_y + mon_h {
-        reg_top + reg_h + 12.0
-    } else if !request.fullscreen && reg_top - bar_h - 16.0 >= mon_y {
-        reg_top - bar_h - 12.0
+    let bar_phys_w = (bar_w * scale).round() as i32;
+    let bar_phys_h = (bar_h * scale).round() as i32;
+    let margin = (12.0 * scale).round() as i32;
+    let mon_left = picker_meta.origin_x;
+    let mon_top = picker_meta.origin_y;
+    let mon_right = picker_meta.origin_x + picker_meta.width as i32;
+    let mon_bottom = picker_meta.origin_y + picker_meta.height as i32;
+    let bar_phys_x = (abs_x + (rw as i32 - bar_phys_w) / 2)
+        .clamp(mon_left + margin, (mon_right - bar_phys_w - margin).max(mon_left));
+    let bar_phys_y = if !request.fullscreen && abs_y + rh as i32 + bar_phys_h + margin <= mon_bottom
+    {
+        abs_y + rh as i32 + margin
+    } else if !request.fullscreen && abs_y - bar_phys_h - margin >= mon_top {
+        abs_y - bar_phys_h - margin
     } else {
-        mon_y + 18.0
+        mon_top + (18.0 * scale).round() as i32
     };
-    let bar_build = WebviewWindowBuilder::new(
-        &app,
-        "record-bar",
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("手边录屏控制条")
-    .decorations(false)
-    .transparent(true)
-    .shadow(false)
-    .skip_taskbar(true)
-    .always_on_top(true)
-    .resizable(false)
-    .content_protected(true)
-    .position(bar_x, bar_y)
-    .inner_size(bar_w, bar_h)
-    .build();
-    if let Err(e) = bar_build {
-        stop.store(true, Ordering::Release);
-        close_recorder_windows(&app);
-        if let Ok(mut inner) = app.state::<RecorderState>().0.lock() {
-            inner.capture = None;
+
+    {
+        let state = app.state::<RecorderState>();
+        let mut inner = state.0.lock().map_err(err)?;
+        inner.capture = Some(ActiveCapture {
+            meta: meta.clone(),
+            panel_was_visible,
+            stop: stop.clone(),
+            discard: discard.clone(),
+            paused: paused.clone(),
+            finished: finished.clone(),
+            elapsed_ms: elapsed_ms.clone(),
+            frames: frames.clone(),
+            error: capture_error.clone(),
+            latest: latest.clone(),
+            native_result: native_result.clone(),
+            worker: Mutex::new(None),
+        });
+    }
+
+    let bar_build = WebviewWindowBuilder::new(&app, "record-bar", WebviewUrl::default())
+        .title("手边录屏控制条")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .resizable(false)
+        .content_protected(true)
+        .position(f64::from(bar_phys_x) / scale, f64::from(bar_phys_y) / scale)
+        .inner_size(bar_w, bar_h)
+        .build();
+    let bar_win = match bar_build {
+        Ok(win) => win,
+        Err(e) => {
+            if let Ok(mut inner) = app.state::<RecorderState>().0.lock() {
+                inner.capture = None;
+            }
+            if let Some((dir, _)) = native_target {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            close_recorder_windows(&app);
+            let _ = app.emit_to("main", "capture-ended", false);
+            restore_panel_or_island(&app, panel_was_visible);
+            return Err(e.to_string());
         }
-        let _ = app.emit_to("main", "capture-ended", false);
-        restore_panel_or_island(&app, panel_was_visible);
-        return Err(e.to_string());
+    };
+    let _ = bar_win.set_position(PhysicalPosition::new(bar_phys_x, bar_phys_y));
+    crate::raise_topmost(&bar_win, false, true);
+    #[cfg(target_os = "macos")]
+    {
+        let bid = mac::window_number(&bar_win);
+        if bid != 0 {
+            excluded_ids.push(bid);
+        }
     }
 
     // Spawn the off-thread native frame capturer.
     let show_cursor = request.show_cursor;
-    let seq_counter = Arc::new(AtomicU64::new(0));
-    std::thread::spawn(move || {
-        // Brief grace delay so the picker window disappears completely from compositor.
-        std::thread::sleep(Duration::from_millis(90));
+    let mon_origin_x = picker_meta.origin_x;
+    let mon_origin_y = picker_meta.origin_y;
+    let mon_width = picker_meta.width;
+    let mon_height = picker_meta.height;
+    let worker = std::thread::spawn(move || {
+        // Brief grace delay so the hidden picker disappears cleanly from compositor.
+        wait_for_compositor();
         capture_loop(
-            abs_x,
-            abs_y,
+            mon_origin_x,
+            mon_origin_y,
+            mon_width,
+            mon_height,
+            rx,
+            ry,
             rw,
             rh,
             out_w,
@@ -883,20 +1307,41 @@ pub fn record_begin(
             scale,
             fps,
             show_cursor,
+            #[cfg(target_os = "macos")]
+            excluded_ids,
+            native_target,
             stop,
+            discard,
             paused,
+            finished,
+            elapsed_ms,
+            frames,
+            capture_error,
             latest,
-            seq_counter,
+            native_result,
         );
     });
 
+    if let Ok(inner) = app.state::<RecorderState>().0.lock() {
+        if let Some(cap) = inner.capture.as_ref() {
+            if let Ok(mut slot) = cap.worker.lock() {
+                *slot = Some(worker);
+            }
+        }
+    }
+
+    close_single_deferred(window, 60);
     Ok(meta)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn capture_loop(
-    abs_x: i32,
-    abs_y: i32,
+    mon_origin_x: i32,
+    mon_origin_y: i32,
+    mon_width: u32,
+    mon_height: u32,
+    rel_x: i32,
+    rel_y: i32,
     src_w: u32,
     src_h: u32,
     out_w: u32,
@@ -904,18 +1349,93 @@ fn capture_loop(
     scale: f64,
     fps: u32,
     show_cursor: bool,
+    #[cfg(target_os = "macos")] excluded_ids: Vec<u32>,
+    native_target: Option<(PathBuf, PathBuf)>,
     stop: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    elapsed_ms_out: Arc<AtomicU64>,
+    frames_out: Arc<AtomicU32>,
+    capture_error: Arc<Mutex<Option<String>>>,
     latest: Arc<Mutex<Option<LatestFrame>>>,
-    seq_counter: Arc<AtomicU64>,
+    native_result: Arc<Mutex<Option<Result<NativeFinished, String>>>>,
 ) {
+    struct FinishGuard(Arc<AtomicBool>);
+    impl Drop for FinishGuard {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+    let _finish_guard = FinishGuard(finished);
+
+    let abs_x = mon_origin_x + rel_x;
+    let abs_y = mon_origin_y + rel_y;
     let interval = Duration::from_millis((1000 / fps.max(1)) as u64);
-    let mut raw_buf = vec![0u8; (src_w as usize) * (src_h as usize) * 4];
     let mut out_buf = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+
     #[cfg(windows)]
-    let Ok(win_cap) = WinCapturer::new(src_w, src_h) else {
-        return;
+    let (mut raw_buf, win_cap) = {
+        let cap = match WinCapturer::new(src_w, src_h) {
+            Ok(c) => c,
+            Err(e) => {
+                set_capture_error(&capture_error, e);
+                return;
+            }
+        };
+        (vec![0u8; (src_w as usize) * (src_h as usize) * 4], cap)
     };
+
+    #[cfg(target_os = "macos")]
+    let (mac_stream, mut screen_buf, mut stream_seq, mut has_screen_frame) = {
+        let stream = match mac::Stream::start(
+            f64::from(mon_origin_x) / scale,
+            f64::from(mon_origin_y) / scale,
+            f64::from(mon_width) / scale,
+            f64::from(mon_height) / scale,
+            f64::from(rel_x) / scale,
+            f64::from(rel_y) / scale,
+            f64::from(src_w) / scale,
+            f64::from(src_h) / scale,
+            out_w,
+            out_h,
+            fps,
+            &excluded_ids,
+        ) {
+            Ok(s) => s,
+            Err(e) => {
+                if let Some((dir, _)) = native_target {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                set_capture_error(&capture_error, e);
+                return;
+            }
+        };
+        (
+            stream,
+            vec![0u8; (out_w as usize) * (out_h as usize) * 4],
+            0u64,
+            false,
+        )
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = (mon_width, mon_height);
+
+    #[cfg(target_os = "macos")]
+    let mut native_writer = match native_target {
+        Some((dir, path)) => match mac::Mp4Writer::start(&path, out_w, out_h, fps) {
+            Ok(writer) => Some((dir, path, writer)),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(dir);
+                set_capture_error(&capture_error, e);
+                return;
+            }
+        },
+        None => None,
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = (native_target, &native_result, &discard);
+
     let start = Instant::now();
     let mut paused_total = Duration::ZERO;
     let mut pause_started: Option<Instant> = None;
@@ -925,6 +1445,10 @@ fn capture_loop(
     let scale_x = out_w as f64 / src_w as f64;
     let scale_y = out_h as f64 / src_h as f64;
     let cursor_scale = (scale * scale_x.min(scale_y)) as f32;
+    let mut seq = 0u64;
+    let mut recorded_frames = 0u32;
+    let mut last_elapsed_ms = 0u64;
+    let mut consecutive_misses = 0u32;
 
     while !stop.load(Ordering::Acquire) {
         let tick = Instant::now();
@@ -951,31 +1475,57 @@ fn capture_loop(
             {
                 if win_cap.capture(abs_x, abs_y, &mut raw_buf) {
                     downscale_rgba(&raw_buf, src_w, src_h, out_w, out_h, &mut out_buf);
+                    consecutive_misses = 0;
                     true
                 } else {
+                    consecutive_misses += 1;
+                    if recorded_frames == 0 && consecutive_misses >= 30 {
+                        set_capture_error(
+                            &capture_error,
+                            "无法读取屏幕画面，请检查显示设置或重试".into(),
+                        );
+                        break;
+                    }
                     false
                 }
             }
             #[cfg(target_os = "macos")]
             {
-                let _ = &mut raw_buf;
-                // SAFETY: out_buf has exact length out_w * out_h * 4.
-                unsafe {
-                    record_capture_rect(
-                        f64::from(abs_x) / scale,
-                        f64::from(abs_y) / scale,
-                        f64::from(src_w) / scale,
-                        f64::from(src_h) / scale,
-                        out_w,
-                        out_h,
-                        out_buf.as_mut_ptr(),
-                    )
+                match mac_stream.copy_latest(&mut stream_seq, &mut screen_buf) {
+                    Ok(true) => {
+                        has_screen_frame = true;
+                        consecutive_misses = 0;
+                        out_buf.copy_from_slice(&screen_buf);
+                        true
+                    }
+                    Ok(false) => {
+                        if has_screen_frame {
+                            // Keep emitting frames on static desktops so cursor/ripples stay smooth.
+                            out_buf.copy_from_slice(&screen_buf);
+                            true
+                        } else {
+                            consecutive_misses += 1;
+                            if consecutive_misses >= fps.saturating_mul(5).max(45) {
+                                set_capture_error(
+                                    &capture_error,
+                                    "未能获取到 macOS 屏幕画面，请检查「录屏与系统录音」权限后重启手边".into(),
+                                );
+                                break;
+                            }
+                            false
+                        }
+                    }
+                    Err(e) => {
+                        set_capture_error(&capture_error, e);
+                        break;
+                    }
                 }
             }
             #[cfg(not(any(windows, target_os = "macos")))]
             {
-                let _ = (&mut raw_buf, &mut out_buf);
-                false
+                let _ = (&mut out_buf, &mut consecutive_misses);
+                set_capture_error(&capture_error, "当前系统不支持屏幕录制".into());
+                break;
             }
         };
 
@@ -984,21 +1534,21 @@ fn capture_loop(
                 let (pos, left, right) = query_cursor_and_buttons();
                 let local = pos.and_then(|(gx, gy)| {
                     #[cfg(target_os = "macos")]
-                    let (rel_x, rel_y) = (
+                    let (rel_cx, rel_cy) = (
                         (gx - f64::from(abs_x) / scale) * scale * scale_x,
                         (gy - f64::from(abs_y) / scale) * scale * scale_y,
                     );
                     #[cfg(not(target_os = "macos"))]
-                    let (rel_x, rel_y) = (
+                    let (rel_cx, rel_cy) = (
                         (gx - f64::from(abs_x)) * scale_x,
                         (gy - f64::from(abs_y)) * scale_y,
                     );
-                    if rel_x >= -8.0
-                        && rel_y >= -8.0
-                        && rel_x < f64::from(out_w) + 8.0
-                        && rel_y < f64::from(out_h) + 8.0
+                    if rel_cx >= -8.0
+                        && rel_cy >= -8.0
+                        && rel_cx < f64::from(out_w) + 8.0
+                        && rel_cy < f64::from(out_h) + 8.0
                     {
-                        Some((rel_x as f32, rel_y as f32))
+                        Some((rel_cx as f32, rel_cy as f32))
                     } else {
                         None
                     }
@@ -1035,15 +1585,49 @@ fn capture_loop(
                 );
             }
 
-            let seq = seq_counter.fetch_add(1, Ordering::AcqRel) + 1;
-            if let Ok(mut slot) = latest.lock() {
-                *slot = Some(LatestFrame {
-                    seq,
-                    timestamp_ms: elapsed_ms,
-                    width: out_w,
-                    height: out_h,
-                    rgba: out_buf.clone(),
-                });
+            #[cfg(target_os = "macos")]
+            if let Some((_, _, ref writer)) = native_writer {
+                if let Err(e) = writer.append(&out_buf, elapsed_ms) {
+                    set_capture_error(&capture_error, e);
+                    break;
+                }
+                recorded_frames = recorded_frames.saturating_add(1);
+                last_elapsed_ms = elapsed_ms;
+                frames_out.store(recorded_frames, Ordering::Release);
+                elapsed_ms_out.store(elapsed_ms, Ordering::Release);
+            } else {
+                seq += 1;
+                recorded_frames = recorded_frames.saturating_add(1);
+                last_elapsed_ms = elapsed_ms;
+                frames_out.store(recorded_frames, Ordering::Release);
+                elapsed_ms_out.store(elapsed_ms, Ordering::Release);
+                if let Ok(mut slot) = latest.lock() {
+                    *slot = Some(LatestFrame {
+                        seq,
+                        timestamp_ms: elapsed_ms,
+                        width: out_w,
+                        height: out_h,
+                        rgba: out_buf.clone(),
+                    });
+                }
+            }
+
+            #[cfg(not(target_os = "macos"))]
+            {
+                seq += 1;
+                recorded_frames = recorded_frames.saturating_add(1);
+                last_elapsed_ms = elapsed_ms;
+                frames_out.store(recorded_frames, Ordering::Release);
+                elapsed_ms_out.store(elapsed_ms, Ordering::Release);
+                if let Ok(mut slot) = latest.lock() {
+                    *slot = Some(LatestFrame {
+                        seq,
+                        timestamp_ms: elapsed_ms,
+                        width: out_w,
+                        height: out_h,
+                        rgba: out_buf.clone(),
+                    });
+                }
             }
         }
 
@@ -1052,6 +1636,40 @@ fn capture_loop(
             std::thread::sleep(interval - spent);
         }
     }
+
+    #[cfg(target_os = "macos")]
+    {
+        // Stop ScreenCaptureKit stream before finalizing AVAssetWriter.
+        drop(mac_stream);
+        if let Some((dir, path, writer)) = native_writer.take() {
+            if discard.load(Ordering::Acquire) {
+                drop(writer);
+                let _ = std::fs::remove_dir_all(dir);
+            } else {
+                let res = match writer.finish() {
+                    Ok(()) => {
+                        let duration_ms = last_elapsed_ms
+                            .max(u64::from(recorded_frames) * 1000 / u64::from(fps.max(1)));
+                        Ok(NativeFinished {
+                            dir,
+                            path,
+                            duration_ms,
+                            frames: recorded_frames,
+                        })
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(dir);
+                        Err(read_capture_error(&capture_error).unwrap_or(e))
+                    }
+                };
+                if let Ok(mut slot) = native_result.lock() {
+                    *slot = Some(res);
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = last_elapsed_ms;
 }
 
 #[tauri::command]
@@ -1068,6 +1686,25 @@ pub fn record_meta(window: WebviewWindow) -> Result<ActiveRecordingMeta, String>
         .ok_or_else(|| "当前没有进行中的录屏".into())
 }
 
+#[tauri::command]
+pub fn record_status(window: WebviewWindow) -> Result<RecordStatus, String> {
+    if window.label() != "record-bar" {
+        return Err("无效的录屏控制条窗口".into());
+    }
+    let state = window.state::<RecorderState>();
+    let inner = state.0.lock().map_err(err)?;
+    let Some(cap) = inner.capture.as_ref() else {
+        return Err("当前没有进行中的录屏".into());
+    };
+    Ok(RecordStatus {
+        elapsed_ms: cap.elapsed_ms.load(Ordering::Acquire),
+        frames: cap.frames.load(Ordering::Acquire),
+        paused: cap.paused.load(Ordering::Acquire),
+        finished: cap.finished.load(Ordering::Acquire),
+        error: read_capture_error(&cap.error),
+    })
+}
+
 // Transfer the newest captured RGBA frame with a 24-byte little-endian header:
 // [seq: u64][timestamp_ms: u64][width: u32][height: u32][rgba...].
 #[tauri::command]
@@ -1075,14 +1712,17 @@ pub fn record_pull_frame(window: WebviewWindow, after_seq: u64) -> Result<Respon
     if window.label() != "record-bar" {
         return Err("无效的录屏控制条窗口".into());
     }
-    let latest = {
+    let (latest, cap_err) = {
         let state = window.state::<RecorderState>();
         let inner = state.0.lock().map_err(err)?;
         let Some(cap) = inner.capture.as_ref() else {
             return Ok(Response::new(Vec::new()));
         };
-        cap.latest.clone()
+        (cap.latest.clone(), cap.error.clone())
     };
+    if let Some(msg) = read_capture_error(&cap_err) {
+        return Err(msg);
+    }
     let guard = latest.lock().map_err(err)?;
     let Some(frame) = guard.as_ref() else {
         return Ok(Response::new(Vec::new()));
@@ -1123,7 +1763,8 @@ pub fn record_stop_capture(window: WebviewWindow) -> Result<(), String> {
         cap.stop.store(true, Ordering::Release);
     }
     if let Some(frame) = window.app_handle().get_webview_window("record-frame") {
-        let _ = frame.close();
+        let _ = frame.hide();
+        close_single_deferred(frame, 30);
     }
     Ok(())
 }
@@ -1146,31 +1787,88 @@ fn write_managed_recording(
     if bytes.is_empty() || bytes.len() > MAX_RECORDING_BYTES {
         return Err("录屏文件为空或超过 256 MB 限制".into());
     }
-    if !matches!(ext, "mp4" | "gif" | "webm") {
-        return Err("不支持的录屏格式".into());
+    let (dir, path) = alloc_recording_path(ext)?;
+    if let Err(e) = std::fs::write(&path, bytes) {
+        let _ = std::fs::remove_dir_all(dir);
+        return Err(err(e));
     }
-    let dir = std::env::temp_dir().join(format!("AtHand-rec-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    let name = format!(
-        "手边录屏-{}.{ext}",
-        chrono::Local::now().format("%Y%m%d-%H%M%S")
-    );
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(err)?;
-    let state = app.state::<RecorderState>();
-    let mut inner = state.0.lock().map_err(err)?;
-    inner.dirs.push(dir);
-    // Keep at most the latest 12 temporary recording directories per session.
-    while inner.dirs.len() > 12 {
-        let old = inner.dirs.remove(0);
-        let _ = std::fs::remove_dir_all(old);
-    }
+    register_managed_dir(app, dir)?;
     Ok(path)
 }
 
-// Persist the encoded recording, close floating controls, and wake the main preview dialog.
+// Finalize native macOS AVAssetWriter MP4 recording, hide controls, and wake main preview dialog.
 #[tauri::command]
-pub fn record_finish(
+pub async fn record_finish_native(window: WebviewWindow) -> Result<RecordedAsset, String> {
+    if window.label() != "record-bar" {
+        return Err("无效的录屏控制条窗口".into());
+    }
+    let app = window.app_handle().clone();
+    let cap = {
+        let state = app.state::<RecorderState>();
+        let mut inner = state.0.lock().map_err(err)?;
+        inner.capture.take().ok_or("当前没有进行中的录屏")?
+    };
+    cap.stop.store(true, Ordering::Release);
+    let worker = cap.worker.lock().ok().and_then(|mut g| g.take());
+    if let Some(handle) = worker {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = handle.join();
+        })
+        .await;
+    }
+
+    let finished = cap
+        .native_result
+        .lock()
+        .map_err(err)?
+        .take()
+        .unwrap_or_else(|| {
+            Err(read_capture_error(&cap.error).unwrap_or_else(|| "未采集到有效画面，请重试".into()))
+        });
+    let finished = match finished {
+        Ok(item) => item,
+        Err(e) => {
+            hide_recorder_windows(&app);
+            let _ = app.emit_to("main", "capture-ended", false);
+            restore_panel_or_island(&app, cap.panel_was_visible);
+            close_windows_deferred(app, &["record-pick", "record-bar", "record-frame"], 60);
+            return Err(e);
+        }
+    };
+    let bytes = std::fs::metadata(&finished.path)
+        .map(|m| m.len() as usize)
+        .unwrap_or(0);
+    if bytes == 0 || bytes > MAX_RECORDING_BYTES {
+        let _ = std::fs::remove_dir_all(&finished.dir);
+        hide_recorder_windows(&app);
+        let _ = app.emit_to("main", "capture-ended", false);
+        restore_panel_or_island(&app, cap.panel_was_visible);
+        close_windows_deferred(app, &["record-pick", "record-bar", "record-frame"], 60);
+        return Err("生成的录屏文件为空，请重试".into());
+    }
+    register_managed_dir(&app, finished.dir)?;
+
+    let asset = RecordedAsset {
+        mp4_path: Some(finished.path.to_string_lossy().into_owned()),
+        gif_path: None,
+        primary_format: "mp4".into(),
+        width: cap.meta.width,
+        height: cap.meta.height,
+        duration_ms: finished.duration_ms,
+        bytes,
+        frames: finished.frames,
+    };
+    hide_recorder_windows(&app);
+    restore_panel_or_island(&app, true);
+    let _ = app.emit_to("main", "capture-ended", false);
+    let _ = app.emit_to("main", "record:ready", asset.clone());
+    close_windows_deferred(app, &["record-pick", "record-bar", "record-frame"], 60);
+    Ok(asset)
+}
+
+// Persist the webview-encoded recording, hide floating controls, and wake the main preview dialog.
+#[tauri::command]
+pub async fn record_finish(
     window: WebviewWindow,
     request: Request<'_>,
 ) -> Result<RecordedAsset, String> {
@@ -1180,20 +1878,28 @@ pub fn record_finish(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少录屏数据".into());
     };
-    let ext = header_str(&request, "x-ext").unwrap_or("mp4");
+    let ext = header_str(&request, "x-ext").unwrap_or("mp4").to_owned();
     let width = header_u64(&request, "x-width") as u32;
     let height = header_u64(&request, "x-height") as u32;
     let duration_ms = header_u64(&request, "x-duration-ms");
     let frames = header_u64(&request, "x-frames") as u32;
     let app = window.app_handle().clone();
-    {
+    let cap = {
         let state = app.state::<RecorderState>();
         let mut inner = state.0.lock().map_err(err)?;
-        if let Some(cap) = inner.capture.take() {
-            cap.stop.store(true, Ordering::Release);
+        inner.capture.take()
+    };
+    if let Some(cap) = cap {
+        cap.stop.store(true, Ordering::Release);
+        let worker = cap.worker.lock().ok().and_then(|mut g| g.take());
+        if let Some(handle) = worker {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let _ = handle.join();
+            })
+            .await;
         }
     }
-    let path = write_managed_recording(&app, ext, bytes)?;
+    let path = write_managed_recording(&app, &ext, bytes)?;
     let path_str = path.to_string_lossy().into_owned();
     let asset = RecordedAsset {
         mp4_path: if ext == "mp4" || ext == "webm" {
@@ -1213,10 +1919,11 @@ pub fn record_finish(
         bytes: bytes.len(),
         frames,
     };
-    close_recorder_windows(&app);
-    crate::open_launcher(app.clone());
+    hide_recorder_windows(&app);
+    restore_panel_or_island(&app, true);
     let _ = app.emit_to("main", "capture-ended", false);
     let _ = app.emit_to("main", "record:ready", asset.clone());
+    close_windows_deferred(app, &["record-pick", "record-bar", "record-frame"], 60);
     Ok(asset)
 }
 
@@ -1322,11 +2029,11 @@ pub async fn record_save_as(window: WebviewWindow, path: String) -> Result<Optio
 }
 
 #[tauri::command]
-pub fn record_cancel(window: WebviewWindow) -> Result<(), String> {
+pub async fn record_cancel(window: WebviewWindow) -> Result<(), String> {
     if !matches!(window.label(), "record-pick" | "record-bar" | "main") {
         return Err("无效的取消请求".into());
     }
-    cancel_session(window.app_handle());
+    cancel_session(window.app_handle(), true);
     Ok(())
 }
 
@@ -1340,11 +2047,11 @@ pub fn handle_window_destroyed(app: &AppHandle, label: &str) {
             || (label == "record-bar" && inner.capture.is_some())
     };
     if should_cancel {
-        cancel_session(app);
+        cancel_session(app, false);
     }
 }
 
-fn cancel_session(app: &AppHandle) {
+fn cancel_session(app: &AppHandle, defer_close: bool) {
     let restore_main = {
         let state = app.state::<RecorderState>();
         let Ok(mut inner) = state.0.lock() else {
@@ -1355,14 +2062,20 @@ fn cancel_session(app: &AppHandle) {
             show = picker.panel_was_visible;
         }
         if let Some(cap) = inner.capture.take() {
+            cap.discard.store(true, Ordering::Release);
             cap.stop.store(true, Ordering::Release);
             show = cap.panel_was_visible;
         }
         show
     };
-    close_recorder_windows(app);
+    hide_recorder_windows(app);
     let _ = app.emit_to("main", "capture-ended", false);
     restore_panel_or_island(app, restore_main);
+    if defer_close {
+        close_windows_deferred(app.clone(), &["record-pick", "record-bar", "record-frame"], 60);
+    } else {
+        close_recorder_windows(app);
+    }
 }
 
 pub fn cleanup(app: &AppHandle) {
@@ -1371,7 +2084,11 @@ pub fn cleanup(app: &AppHandle) {
         return;
     };
     if let Some(cap) = inner.capture.take() {
+        cap.discard.store(true, Ordering::Release);
         cap.stop.store(true, Ordering::Release);
+        if let Some(handle) = cap.worker.lock().ok().and_then(|mut g| g.take()) {
+            let _ = handle.join();
+        }
     }
     inner.picker = None;
     for dir in inner.dirs.drain(..) {
@@ -1388,6 +2105,7 @@ mod tests {
         assert_eq!(normalize_dimensions(1920, 1080, 1920), (1920, 1080));
         assert_eq!(normalize_dimensions(1921, 1081, 1920), (1920, 1080));
         assert_eq!(normalize_dimensions(2560, 1440, 1920), (1920, 1080));
+        assert_eq!(normalize_dimensions(3360, 2100, 1920), (1920, 1200));
         assert_eq!(normalize_dimensions(19, 15, 1920), (32, 32));
         let (w, h) = normalize_dimensions(1357, 773, 1920);
         assert_eq!(w % 2, 0);
@@ -1408,10 +2126,8 @@ mod tests {
             right: false,
         }];
         draw_cursor_and_ripples(&mut dst, 32, 32, Some((16.0, 16.0)), &ripples, 100, 1.0);
-        // Cursor hotspot draws dark outline at (16, 16).
         let center = (16 * 32 + 16) * 4;
         assert!(dst[center] < 40);
-        // Ripple tints pixels around radius without panicking at edges.
         assert!(dst.chunks_exact(4).any(|px| px[0] > 80 && px[0] > px[2]));
     }
 
@@ -1428,6 +2144,51 @@ mod tests {
         assert!(!is_managed_recording_path(&[dir.clone()], &outside));
 
         let _ = std::fs::remove_file(outside);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_avassetwriter_produces_valid_h264_mp4() {
+        let dir = std::env::temp_dir().join(format!("AtHand-mp4-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mp4 = dir.join("sample.mp4");
+        let (w, h, fps) = (320u32, 180u32, 15u32);
+        let writer = mac::Mp4Writer::start(&mp4, w, h, fps).expect("start AVAssetWriter");
+        let mut frame = vec![0u8; (w * h * 4) as usize];
+        for i in 0..15u32 {
+            let shade = (40 + i * 12) as u8;
+            for px in frame.chunks_exact_mut(4) {
+                px[0] = shade;
+                px[1] = 120;
+                px[2] = 200u8.saturating_sub(i as u8 * 8);
+                px[3] = 255;
+            }
+            let ripples = [ClickRipple {
+                x: 80.0 + i as f32 * 8.0,
+                y: 90.0,
+                started_ms: 0,
+                right: false,
+            }];
+            draw_cursor_and_ripples(
+                &mut frame,
+                w,
+                h,
+                Some((80.0 + i as f32 * 8.0, 90.0)),
+                &ripples,
+                u64::from(i) * 66,
+                1.0,
+            );
+            writer
+                .append(&frame, u64::from(i) * 66)
+                .expect("append frame");
+        }
+        writer.finish().expect("finish AVAssetWriter");
+        let bytes = std::fs::read(&mp4).expect("read generated mp4");
+        assert!(bytes.len() > 1000, "mp4 too small: {} bytes", bytes.len());
+        assert_eq!(&bytes[4..8], b"ftyp");
+        assert!(bytes.windows(4).any(|w| w == b"moov"));
+        assert!(bytes.windows(4).any(|w| w == b"avc1"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

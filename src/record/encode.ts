@@ -1,8 +1,9 @@
-// Real-time MP4 (WebCodecs H.264 + mp4-muxer) and GIF encoder pipeline for screen recording.
+// Real-time MP4 (WebCodecs H.264 + mp4-muxer, MediaRecorder fallback) and GIF encoder pipeline.
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { encodeGif, type GifFrame } from "./gif";
 
 export type RecordFormat = "mp4" | "gif";
+export type RecordOutputExt = "mp4" | "gif" | "webm";
 
 export interface RecordedAsset {
   mp4Path: string | null;
@@ -28,11 +29,64 @@ export interface ParsedFrame {
 
 export interface EncodedOutput {
   bytes: Uint8Array;
-  ext: RecordFormat;
+  ext: RecordOutputExt;
   width: number;
   height: number;
   durationMs: number;
   frames: number;
+}
+
+// Identify whether `record_take_picker_frame` carries PNG (macOS), JPEG, or raw [w:u32][h:u32][RGBA] (Windows).
+export function detectPickerFrameKind(buffer: ArrayBuffer): "png" | "jpeg" | "rgba" | null {
+  if (buffer.byteLength < 8) return null;
+  const view = new DataView(buffer);
+  if (view.getUint32(0) === 0x89504e47) return "png";
+  if (view.getUint16(0) === 0xffd8) return "jpeg";
+  const w = view.getUint32(0, true);
+  const h = view.getUint32(4, true);
+  if (!w || !h || w * h > 40_000_000) return null;
+  if (buffer.byteLength < 8 + w * h * 4) return null;
+  return "rgba";
+}
+
+// Decode a picker freeze frame (PNG on macOS, raw RGBA on Windows) directly onto the picker canvas.
+export async function drawPickerFrame(
+  canvas: HTMLCanvasElement,
+  raw: ArrayBuffer,
+): Promise<{ width: number; height: number }> {
+  const kind = detectPickerFrameKind(raw);
+  if (!kind) throw new Error("无效的屏幕预览帧");
+  if (kind === "png" || kind === "jpeg") {
+    const mime = kind === "png" ? "image/png" : "image/jpeg";
+    const url = URL.createObjectURL(new Blob([raw], { type: mime }));
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (!image.naturalWidth || !image.naturalHeight) {
+        throw new Error("预览图尺寸无效");
+      }
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx) ctx.drawImage(image, 0, 0);
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const view = new DataView(raw);
+  const w = view.getUint32(0, true);
+  const h = view.getUint32(4, true);
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const img = ctx.createImageData(w, h);
+    img.data.set(new Uint8Array(raw, 8, w * h * 4));
+    ctx.putImageData(img, 0, 0);
+  }
+  return { width: w, height: h };
 }
 
 // Parse Rust `record_pull_frame` binary packet: [seq:u64][timestamp_ms:u64][width:u32][height:u32][rgba...].
@@ -94,7 +148,95 @@ function scaleRgbaFrame(
   return new Uint8Array(dctx.getImageData(0, 0, dstW, dstH).data);
 }
 
-// Pick the highest-compatibility H.264 VideoEncoder configuration supported by this WebView.
+// Choose H.264 codec levels appropriate for the frame area (Level 4.0 caps at 1920x1088, so
+// 16:10 displays like 1920x1200 require Level 5.0+ profiles).
+export function h264CodecCandidates(width: number, height: number): string[] {
+  const area = width * height;
+  if (area > 1920 * 1088) {
+    return [
+      "avc1.4d0033",
+      "avc1.640033",
+      "avc1.42e033",
+      "avc1.4d0032",
+      "avc1.640032",
+      "avc1.42e032",
+      "avc1.420032",
+      "avc1.4d002a",
+      "avc1.64002a",
+    ];
+  }
+  if (area > 1280 * 720) {
+    return [
+      "avc1.4d0028",
+      "avc1.640028",
+      "avc1.42e028",
+      "avc1.420028",
+      "avc1.4d002a",
+      "avc1.640032",
+      "avc1.420032",
+    ];
+  }
+  return [
+    "avc1.42e01f",
+    "avc1.42001f",
+    "avc1.4d0028",
+    "avc1.420028",
+    "avc1.640028",
+    "avc1.4d0032",
+  ];
+}
+
+// Run a 1-frame smoke encode to reject configs that pass `isConfigSupported` but fail asynchronously
+// (common on Windows VDI / virtual GPUs when hardware acceleration is unavailable).
+async function probeH264Encoder(config: VideoEncoderConfig): Promise<boolean> {
+  let encoder: VideoEncoder | null = null;
+  let frame: VideoFrame | null = null;
+  try {
+    let chunks = 0;
+    let failed = false;
+    encoder = new VideoEncoder({
+      output: () => {
+        chunks++;
+      },
+      error: () => {
+        failed = true;
+      },
+    });
+    encoder.configure(config);
+    const blank = new Uint8Array(config.width * config.height * 4);
+    frame = new VideoFrame(blank, {
+      format: "RGBA",
+      codedWidth: config.width,
+      codedHeight: config.height,
+      timestamp: 0,
+      duration: 33_333,
+    });
+    encoder.encode(frame, { keyFrame: true });
+    frame.close();
+    frame = null;
+    await Promise.race([
+      encoder.flush(),
+      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("timeout")), 2500)),
+    ]);
+    return !failed && chunks > 0;
+  } catch {
+    return false;
+  } finally {
+    try {
+      frame?.close();
+    } catch {
+      /* ignore */
+    }
+    try {
+      encoder?.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+// Pick a verified H.264 VideoEncoder configuration, preferring stable auto/software paths over
+// fragile hardware-forced paths on VDI desktops.
 async function resolveH264Config(
   width: number,
   height: number,
@@ -102,8 +244,8 @@ async function resolveH264Config(
 ): Promise<VideoEncoderConfig | null> {
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
   const bitrate = Math.min(6_000_000, Math.max(1_200_000, Math.round(width * height * 3.2)));
-  const codecs = ["avc1.420028", "avc1.42001f", "avc1.4d0028", "avc1.640028"];
-  for (const hardwareAcceleration of ["prefer-hardware", "no-preference"] as const) {
+  const codecs = h264CodecCandidates(width, height);
+  for (const hardwareAcceleration of ["no-preference", "prefer-software", "prefer-hardware"] as const) {
     for (const codec of codecs) {
       const config: VideoEncoderConfig = {
         codec,
@@ -116,7 +258,9 @@ async function resolveH264Config(
       };
       try {
         const support = await VideoEncoder.isConfigSupported(config);
-        if (support.supported) return config;
+        if (support.supported && (await probeH264Encoder(config))) {
+          return config;
+        }
       } catch {
         // Try next codec profile.
       }
@@ -125,16 +269,112 @@ async function resolveH264Config(
   return null;
 }
 
-// Live recorder session that encodes MP4 on the fly via WebCodecs or buffers compact GIF frames.
+// Canvas + MediaRecorder fallback when WebCodecs H.264 is unavailable in the host WebView.
+class CanvasMediaFallback {
+  readonly ext: "mp4" | "webm";
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private imageData: ImageData;
+  private recorder: MediaRecorder;
+  private stream: MediaStream;
+  private chunks: Blob[] = [];
+  private done: Promise<Uint8Array>;
+
+  private constructor(
+    width: number,
+    height: number,
+    fps: number,
+    mimeType: string,
+    ext: "mp4" | "webm",
+  ) {
+    this.ext = ext;
+    this.canvas = document.createElement("canvas");
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.ctx = this.canvas.getContext("2d")!;
+    this.imageData = this.ctx.createImageData(width, height);
+    this.stream = this.canvas.captureStream(fps);
+    const bitrate = Math.min(6_000_000, Math.max(1_200_000, Math.round(width * height * 3.2)));
+    this.recorder = new MediaRecorder(this.stream, { mimeType, videoBitsPerSecond: bitrate });
+    this.recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) this.chunks.push(e.data);
+    };
+    this.done = new Promise<Uint8Array>((resolve, reject) => {
+      this.recorder.onstop = async () => {
+        try {
+          const blob = new Blob(this.chunks, { type: mimeType });
+          resolve(new Uint8Array(await blob.arrayBuffer()));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      this.recorder.onerror = (ev) => {
+        reject((ev as { error?: Error }).error ?? new Error("视频录制编码失败"));
+      };
+    });
+    this.recorder.start(250);
+  }
+
+  static create(width: number, height: number, fps: number): CanvasMediaFallback | null {
+    if (typeof MediaRecorder === "undefined" || typeof document === "undefined") return null;
+    const probe = document.createElement("canvas");
+    if (typeof probe.captureStream !== "function") return null;
+    const candidates: [string, "mp4" | "webm"][] = [
+      ["video/mp4;codecs=avc1.42E01E", "mp4"],
+      ["video/mp4", "mp4"],
+      ["video/webm;codecs=vp9", "webm"],
+      ["video/webm;codecs=vp8", "webm"],
+      ["video/webm", "webm"],
+    ];
+    for (const [mime, ext] of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) {
+          return new CanvasMediaFallback(width, height, fps, mime, ext);
+        }
+      } catch {
+        // Try next MIME type.
+      }
+    }
+    return null;
+  }
+
+  push(rgba: Uint8Array) {
+    this.imageData.data.set(rgba);
+    this.ctx.putImageData(this.imageData, 0, 0);
+  }
+
+  async finish(): Promise<Uint8Array> {
+    if (this.recorder.state !== "inactive") {
+      this.recorder.stop();
+    }
+    const bytes = await this.done;
+    this.stream.getTracks().forEach((t) => t.stop());
+    return bytes;
+  }
+
+  abort() {
+    try {
+      if (this.recorder.state !== "inactive") this.recorder.stop();
+    } catch {
+      /* ignore */
+    }
+    this.stream.getTracks().forEach((t) => t.stop());
+    this.chunks = [];
+  }
+}
+
+// Live recorder session that encodes MP4 on the fly via WebCodecs, MediaRecorder, or GIF.
 export class LiveRecorderSession {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
   readonly mode: RecordFormat;
+  readonly outputExt: RecordOutputExt;
 
   private muxer: Muxer<ArrayBufferTarget> | null = null;
   private target: ArrayBufferTarget | null = null;
   private encoder: VideoEncoder | null = null;
+  private mediaFallback: CanvasMediaFallback | null = null;
   private encoderError: Error | null = null;
   private gifFrames: GifFrame[] = [];
   private gifW: number;
@@ -143,11 +383,18 @@ export class LiveRecorderSession {
   private lastTimestampMs = 0;
   private firstTimestampMs = -1;
 
-  private constructor(width: number, height: number, fps: number, mode: RecordFormat) {
+  private constructor(
+    width: number,
+    height: number,
+    fps: number,
+    mode: RecordFormat,
+    outputExt: RecordOutputExt,
+  ) {
     this.width = width;
     this.height = height;
     this.fps = fps;
     this.mode = mode;
+    this.outputExt = outputExt;
     const maxGifW = 860;
     if (width > maxGifW) {
       const ratio = maxGifW / width;
@@ -165,32 +412,36 @@ export class LiveRecorderSession {
     fps: number,
     requested: RecordFormat,
   ): Promise<LiveRecorderSession> {
-    let actual: RecordFormat = requested;
-    let config: VideoEncoderConfig | null = null;
     if (requested === "mp4") {
-      config = await resolveH264Config(width, height, fps);
-      if (!config) actual = "gif";
+      const config = await resolveH264Config(width, height, fps);
+      if (config) {
+        const session = new LiveRecorderSession(width, height, fps, "mp4", "mp4");
+        session.target = new ArrayBufferTarget();
+        session.muxer = new Muxer({
+          target: session.target,
+          video: { codec: "avc", width, height },
+          fastStart: "in-memory",
+          firstTimestampBehavior: "offset",
+        });
+        session.encoder = new VideoEncoder({
+          output: (chunk, meta) => {
+            session.muxer?.addVideoChunk(chunk, meta);
+          },
+          error: (err) => {
+            session.encoderError = err instanceof Error ? err : new Error(String(err));
+          },
+        });
+        session.encoder.configure(config);
+        return session;
+      }
+      const fallback = CanvasMediaFallback.create(width, height, fps);
+      if (fallback) {
+        const session = new LiveRecorderSession(width, height, fps, "mp4", fallback.ext);
+        session.mediaFallback = fallback;
+        return session;
+      }
     }
-    const session = new LiveRecorderSession(width, height, fps, actual);
-    if (actual === "mp4" && config) {
-      session.target = new ArrayBufferTarget();
-      session.muxer = new Muxer({
-        target: session.target,
-        video: { codec: "avc", width, height },
-        fastStart: "in-memory",
-        firstTimestampBehavior: "offset",
-      });
-      session.encoder = new VideoEncoder({
-        output: (chunk, meta) => {
-          session.muxer?.addVideoChunk(chunk, meta);
-        },
-        error: (err) => {
-          session.encoderError = err instanceof Error ? err : new Error(String(err));
-        },
-      });
-      session.encoder.configure(config);
-    }
-    return session;
+    return new LiveRecorderSession(width, height, fps, "gif", "gif");
   }
 
   get frames(): number {
@@ -200,20 +451,21 @@ export class LiveRecorderSession {
   pushFrame(rgba: Uint8Array, timestampMs: number) {
     if (this.firstTimestampMs < 0) this.firstTimestampMs = timestampMs;
     const relativeMs = Math.max(0, timestampMs - this.firstTimestampMs);
+    // Keep presentation timestamps strictly monotonic across pause/resume or rapid ticks.
+    const ptsMs = this.frameCount === 0 ? 0 : Math.max(this.lastTimestampMs + 1, relativeMs);
     const deltaMs = this.frameCount === 0
       ? Math.round(1000 / this.fps)
-      : Math.max(20, relativeMs - this.lastTimestampMs);
-    this.lastTimestampMs = relativeMs;
+      : Math.max(20, ptsMs - this.lastTimestampMs);
+    this.lastTimestampMs = ptsMs;
 
-    if (this.mode === "mp4" && this.encoder) {
+    if (this.encoder) {
       if (this.encoderError) throw this.encoderError;
-      // Avoid backpressure buildup on slower machines by skipping frames when encoder queue is busy.
       if (this.encoder.encodeQueueSize > 6) return;
       const frame = new VideoFrame(rgba, {
         format: "RGBA",
         codedWidth: this.width,
         codedHeight: this.height,
-        timestamp: relativeMs * 1000,
+        timestamp: ptsMs * 1000,
         duration: Math.max(20, deltaMs) * 1000,
       });
       try {
@@ -223,6 +475,12 @@ export class LiveRecorderSession {
       } finally {
         frame.close();
       }
+      return;
+    }
+
+    if (this.mediaFallback) {
+      this.mediaFallback.push(rgba);
+      this.frameCount++;
       return;
     }
 
@@ -246,7 +504,7 @@ export class LiveRecorderSession {
     if (this.frameCount === 0) {
       throw new Error("未采集到有效画面，请重试");
     }
-    if (this.mode === "mp4" && this.encoder && this.muxer && this.target) {
+    if (this.encoder && this.muxer && this.target) {
       if (this.encoderError) throw this.encoderError;
       await this.encoder.flush();
       this.encoder.close();
@@ -254,6 +512,17 @@ export class LiveRecorderSession {
       return {
         bytes: new Uint8Array(this.target.buffer),
         ext: "mp4",
+        width: this.width,
+        height: this.height,
+        durationMs,
+        frames: this.frameCount,
+      };
+    }
+    if (this.mediaFallback) {
+      const bytes = await this.mediaFallback.finish();
+      return {
+        bytes,
+        ext: this.mediaFallback.ext,
         width: this.width,
         height: this.height,
         durationMs,
@@ -275,13 +544,14 @@ export class LiveRecorderSession {
     try {
       this.encoder?.close();
     } catch {
-      // Ignore already-closed encoder.
+      /* ignore */
     }
+    this.mediaFallback?.abort();
     this.gifFrames = [];
   }
 }
 
-// Convert a recorded MP4 Blob into an animated GIF by stepping a hidden HTMLVideoElement.
+// Convert a recorded MP4/WebM Blob into an animated GIF by stepping a hidden HTMLVideoElement.
 export async function convertVideoBlobToGif(
   videoBlob: Blob,
   options: {
@@ -397,7 +667,7 @@ export async function generateDemoRecording(
     ctx.fillText("手边 · 屏幕录制演示画面", 52, 72);
     ctx.fillStyle = "#6d645f";
     ctx.font = "13px system-ui, sans-serif";
-    ctx.fillText(`格式：${session.mode.toUpperCase()} · 第 ${i + 1}/${count} 帧`, 52, 98);
+    ctx.fillText(`格式：${session.outputExt.toUpperCase()} · 第 ${i + 1}/${count} 帧`, 52, 98);
 
     // Animated progress card
     ctx.fillStyle = "#fdece8";

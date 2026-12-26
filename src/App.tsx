@@ -433,7 +433,9 @@ export function App() {
     const queueError=listen("queue-error",()=>notify("粘贴失败，当前项已保留，请检查目标应用权限"));
     const started = listen("capture-started", () => setCapturing(true));
     const ended = listen("capture-ended", () => setCapturing(false));
-    const errors = listen<string>("capture-error", ({ payload }) => notify("无法截图 · " + payload));
+    const errors = listen<string>("capture-error", ({ payload }) =>
+      notify(payload.includes("录屏") ? payload : "无法截图 · " + payload),
+    );
     const ctxListener = listen<[string, string]>("flashfind:context", ({ payload }) => {
       setAppContext(classifyAppContext(payload[0], payload[1]));
     });

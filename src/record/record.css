@@ -1,5 +1,12 @@
 /* Screen recording region picker, capture-excluded floating bar, border frame, and preview modal */
 
+html.rec-transparent,
+html.rec-transparent body,
+html.rec-transparent #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
 .rec-picker {
   position: fixed;
   inset: 0;

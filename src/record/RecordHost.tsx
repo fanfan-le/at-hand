@@ -2,6 +2,7 @@
 // click-through border (`record-frame`), and interactive browser preview simulation.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Circle,
@@ -16,10 +17,12 @@ import {
 import { isTauriEnv } from "../api";
 import {
   LiveRecorderSession,
+  drawPickerFrame,
   formatRecordTime,
   generateDemoRecording,
   parseCapturedFrame,
   type RecordFormat,
+  type RecordOutputExt,
   type RecordedAsset,
 } from "./encode";
 import "./record.css";
@@ -40,6 +43,15 @@ interface ActiveMeta {
   format: RecordFormat;
   showCursor: boolean;
   maxSeconds: number;
+  nativeEncoder: boolean;
+}
+
+interface RecordStatus {
+  elapsedMs: number;
+  frames: number;
+  paused: boolean;
+  finished: boolean;
+  error: string | null;
 }
 
 interface Rect {
@@ -50,6 +62,7 @@ interface Rect {
 }
 
 const native = isTauriEnv();
+const viewport = () => ({ width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) });
 
 // Render the frozen desktop background in `record-pick` and let the user drag a region or choose fullscreen.
 function RecordPicker({
@@ -63,12 +76,20 @@ function RecordPicker({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [meta, setMeta] = useState<PickerMeta | null>(null);
+  const [view, setView] = useState(viewport);
   const [fullscreen, setFullscreen] = useState(false);
   const [format, setFormat] = useState<RecordFormat>("mp4");
   const [showCursor, setShowCursor] = useState(true);
   const [box, setBox] = useState<Rect | null>(initialPreviewBox ?? null);
   const [busy, setBusy] = useState(false);
+  const [errorText, setErrorText] = useState("");
   const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setView(viewport());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     if (!native) {
@@ -90,9 +111,17 @@ function RecordPicker({
         ]);
         if (!alive) return;
         setMeta(pickerMeta);
+        const canvas = canvasRef.current;
+        if (canvas) {
+          await drawPickerFrame(canvas, raw);
+        }
+        if (!alive) return;
+        await invoke("record_present_picker");
+        const curView = viewport();
+        setView(curView);
         if (pickerMeta.initialBox && pickerMeta.width > 0 && pickerMeta.height > 0) {
-          const sx = window.innerWidth / pickerMeta.width;
-          const sy = window.innerHeight / pickerMeta.height;
+          const sx = curView.width / pickerMeta.width;
+          const sy = curView.height / pickerMeta.height;
           setBox({
             x: Math.round(pickerMeta.initialBox.x * sx),
             y: Math.round(pickerMeta.initialBox.y * sy),
@@ -100,23 +129,9 @@ function RecordPicker({
             h: Math.round(pickerMeta.initialBox.height * sy),
           });
         }
-        const view = new DataView(raw);
-        const w = view.getUint32(0, true);
-        const h = view.getUint32(4, true);
-        const canvas = canvasRef.current;
-        if (canvas && w > 0 && h > 0) {
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          if (ctx) {
-            const img = ctx.createImageData(w, h);
-            img.data.set(new Uint8Array(raw, 8, w * h * 4));
-            ctx.putImageData(img, 0, 0);
-          }
-        }
-        await invoke("record_present_picker");
-      } catch {
-        await invoke("record_cancel").catch(() => {});
+      } catch (e) {
+        await emitTo("main", "capture-error", "录屏初始化失败 · " + String(e)).catch(() => {});
+        await invoke("record_cancel").catch(() => getCurrentWindow().close());
       }
     })();
     return () => {
@@ -134,14 +149,16 @@ function RecordPicker({
   const begin = async () => {
     if (busy || !canStart || !meta) return;
     setBusy(true);
+    setErrorText("");
     if (!native) {
       const w = fullscreen || !box ? 640 : Math.max(240, Math.min(960, Math.round(box.w) & ~1));
       const h = fullscreen || !box ? 400 : Math.max(160, Math.min(600, Math.round(box.h) & ~1));
       onPreviewStart?.({ format, showCursor, fullscreen, width: w, height: h });
       return;
     }
-    const scaleX = meta.width / Math.max(1, window.innerWidth);
-    const scaleY = meta.height / Math.max(1, window.innerHeight);
+    const curView = viewport();
+    const scaleX = meta.width / curView.width;
+    const scaleY = meta.height / curView.height;
     const region = fullscreen || !box
       ? { x: 0, y: 0, width: meta.width, height: meta.height }
       : {
@@ -160,8 +177,9 @@ function RecordPicker({
           fps: format === "gif" ? 12 : 15,
         },
       });
-    } catch {
+    } catch (e) {
       setBusy(false);
+      setErrorText(String(e));
     }
   };
 
@@ -182,6 +200,7 @@ function RecordPicker({
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".rec-picker-toolbar")) return;
     setFullscreen(false);
+    setErrorText("");
     e.currentTarget.setPointerCapture(e.pointerId);
     dragOrigin.current = { x: e.clientX, y: e.clientY };
     setBox({ x: e.clientX, y: e.clientY, w: 0, h: 0 });
@@ -202,25 +221,25 @@ function RecordPicker({
   };
 
   const activeBox: Rect | null = fullscreen
-    ? { x: 2, y: 2, w: window.innerWidth - 4, h: window.innerHeight - 4 }
+    ? { x: 2, y: 2, w: view.width - 4, h: view.height - 4 }
     : box;
 
   const toolbarPos = (() => {
     if (activeBox && !fullscreen && activeBox.w >= 32 && activeBox.h >= 32) {
-      const top = activeBox.y + activeBox.h + 56 < window.innerHeight
+      const top = activeBox.y + activeBox.h + 56 < view.height
         ? activeBox.y + activeBox.h + 12
         : Math.max(16, activeBox.y - 58);
-      const left = Math.max(16, Math.min(window.innerWidth - 490, activeBox.x));
+      const left = Math.max(16, Math.min(view.width - 490, activeBox.x));
       return { left, top };
     }
     return { left: "50%", bottom: 28, transform: "translateX(-50%)" };
   })();
 
   const physW = meta && activeBox
-    ? Math.round((activeBox.w * meta.width) / Math.max(1, window.innerWidth))
+    ? Math.round((activeBox.w * meta.width) / view.width)
     : 0;
   const physH = meta && activeBox
-    ? Math.round((activeBox.h * meta.height) / Math.max(1, window.innerHeight))
+    ? Math.round((activeBox.h * meta.height) / view.height)
     : 0;
 
   return (
@@ -234,8 +253,10 @@ function RecordPicker({
     >
       {native && <canvas ref={canvasRef} className="rec-picker-canvas" />}
       {!activeBox && <div className="rec-picker-scrim" />}
-      {!activeBox && (
-        <div className="rec-picker-hint">拖动框选录制区域，或点击下方「全屏」开始录屏 · Esc 取消</div>
+      {(!activeBox || errorText) && (
+        <div className="rec-picker-hint">
+          {errorText || "拖动框选录制区域，或点击下方「全屏」开始录屏 · Esc 取消"}
+        </div>
       )}
       {activeBox && activeBox.w >= 4 && activeBox.h >= 4 && (
         <div
@@ -316,7 +337,7 @@ function RecordPicker({
   );
 }
 
-// Floating always-on-top control bar that pulls frames from Rust and encodes them in real time.
+// Floating always-on-top control bar driving native macOS MP4 or webview real-time encoding.
 function RecordBar({
   previewOpts,
   onPreviewDone,
@@ -328,21 +349,38 @@ function RecordBar({
 }) {
   const [meta, setMeta] = useState<ActiveMeta | null>(() =>
     previewOpts
-      ? { width: previewOpts.width, height: previewOpts.height, fps: 12, format: previewOpts.format, showCursor: previewOpts.showCursor, maxSeconds: 180 }
+      ? {
+          width: previewOpts.width,
+          height: previewOpts.height,
+          fps: 12,
+          format: previewOpts.format,
+          showCursor: previewOpts.showCursor,
+          maxSeconds: 180,
+          nativeEncoder: false,
+        }
       : null,
   );
+  const [displayExt, setDisplayExt] = useState<RecordOutputExt>(previewOpts?.format ?? "mp4");
   const [paused, setPaused] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [stopping, setStopping] = useState(false);
   const [statusText, setStatusText] = useState("");
+  const metaRef = useRef<ActiveMeta | null>(meta);
   const pausedRef = useRef(false);
   const stoppingRef = useRef(false);
   const sessionRef = useRef<LiveRecorderSession | null>(null);
+  const lastSeqRef = useRef(0);
   const elapsedRef = useRef(0);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    if (!native) return;
+    document.documentElement.classList.add("rec-transparent");
+    return () => document.documentElement.classList.remove("rec-transparent");
+  }, []);
 
   // Browser preview timer
   useEffect(() => {
@@ -359,17 +397,48 @@ function RecordBar({
     return () => window.clearInterval(id);
   }, []);
 
-  // Native capture & live WebCodecs/GIF encoding loop
+  const failAndClose = (message: string) => {
+    setStatusText(message);
+    if (native) {
+      void emitTo("main", "capture-error", "录屏失败 · " + message).catch(() => {});
+      window.setTimeout(() => {
+        void invoke("record_cancel").catch(() => getCurrentWindow().close());
+      }, 1400);
+    }
+  };
+
+  // Native capture status polling (macOS MP4) or frame pulling + WebCodecs/MediaRecorder/GIF encoding.
   useEffect(() => {
     if (!native) return;
     let disposed = false;
-    let lastSeq = 0;
 
     void (async () => {
       try {
         const active = await invoke<ActiveMeta>("record_meta");
         if (disposed) return;
+        metaRef.current = active;
         setMeta(active);
+        setDisplayExt(active.format);
+
+        if (active.nativeEncoder) {
+          while (!disposed && !stoppingRef.current) {
+            const st = await invoke<RecordStatus>("record_status");
+            if (disposed || stoppingRef.current) break;
+            elapsedRef.current = st.elapsedMs;
+            setElapsedMs(st.elapsedMs);
+            if (st.error) {
+              failAndClose(st.error);
+              break;
+            }
+            if (st.finished) {
+              void stop();
+              break;
+            }
+            await new Promise((r) => window.setTimeout(r, 120));
+          }
+          return;
+        }
+
         const session = await LiveRecorderSession.create(
           active.width,
           active.height,
@@ -381,16 +450,19 @@ function RecordBar({
           return;
         }
         sessionRef.current = session;
+        setDisplayExt(session.outputExt);
 
         const stepMs = Math.max(30, Math.floor(1000 / active.fps));
         while (!disposed && !stoppingRef.current) {
           const tickStart = performance.now();
           if (!pausedRef.current) {
-            const raw = await invoke<ArrayBuffer>("record_pull_frame", { afterSeq: lastSeq });
+            const raw = await invoke<ArrayBuffer>("record_pull_frame", {
+              afterSeq: lastSeqRef.current,
+            });
             if (disposed || stoppingRef.current) break;
             const parsed = parseCapturedFrame(raw);
-            if (parsed && parsed.seq > lastSeq) {
-              lastSeq = parsed.seq;
+            if (parsed && parsed.seq > lastSeqRef.current) {
+              lastSeqRef.current = parsed.seq;
               elapsedRef.current = parsed.timestampMs;
               setElapsedMs(parsed.timestampMs);
               session.pushFrame(parsed.rgba, parsed.timestampMs);
@@ -404,7 +476,9 @@ function RecordBar({
           await new Promise((r) => window.setTimeout(r, Math.max(15, wait)));
         }
       } catch (e) {
-        setStatusText(String(e));
+        if (!disposed && !stoppingRef.current) {
+          failAndClose(String(e));
+        }
       }
     })();
 
@@ -437,21 +511,25 @@ function RecordBar({
           previewOpts?.width ?? 560,
           previewOpts?.height ?? 340,
         );
-        const blob = new Blob([new Uint8Array(encoded.bytes)], {
-          type: encoded.ext === "gif" ? "image/gif" : "video/mp4",
-        });
+        const mime =
+          encoded.ext === "gif"
+            ? "image/gif"
+            : encoded.ext === "webm"
+              ? "video/webm"
+              : "video/mp4";
+        const blob = new Blob([new Uint8Array(encoded.bytes)], { type: mime });
         const url = URL.createObjectURL(blob);
         const name = `/示例/手边录屏-演示.${encoded.ext}`;
         onPreviewDone?.({
-          mp4Path: encoded.ext === "mp4" ? name : null,
+          mp4Path: encoded.ext === "gif" ? null : name,
           gifPath: encoded.ext === "gif" ? name : null,
-          primaryFormat: encoded.ext,
+          primaryFormat: encoded.ext === "gif" ? "gif" : "mp4",
           width: encoded.width,
           height: encoded.height,
           durationMs: encoded.durationMs,
           bytes: encoded.bytes.byteLength,
           frames: encoded.frames,
-          previewMp4Url: encoded.ext === "mp4" ? url : undefined,
+          previewMp4Url: encoded.ext === "gif" ? undefined : url,
           previewGifUrl: encoded.ext === "gif" ? url : undefined,
         });
       } catch (e) {
@@ -463,9 +541,27 @@ function RecordBar({
     }
 
     try {
-      await invoke("record_stop_capture");
+      if (metaRef.current?.nativeEncoder) {
+        await invoke("record_finish_native");
+        return;
+      }
+
       const session = sessionRef.current;
       if (!session) throw new Error("录屏会话未就绪");
+      // If user clicked Finish immediately after starting, give the capture loop a moment for frame 1.
+      for (let attempt = 0; attempt < 8 && session.frames === 0; attempt++) {
+        const raw = await invoke<ArrayBuffer>("record_pull_frame", {
+          afterSeq: lastSeqRef.current,
+        });
+        const parsed = parseCapturedFrame(raw);
+        if (parsed && parsed.seq > lastSeqRef.current) {
+          lastSeqRef.current = parsed.seq;
+          session.pushFrame(parsed.rgba, parsed.timestampMs);
+          break;
+        }
+        await new Promise((r) => window.setTimeout(r, 50));
+      }
+      await invoke("record_stop_capture");
       const encoded = await session.finish();
       sessionRef.current = null;
       await invoke("record_finish", encoded.bytes, {
@@ -478,10 +574,7 @@ function RecordBar({
         },
       });
     } catch (e) {
-      setStatusText(String(e));
-      window.setTimeout(() => {
-        void invoke("record_cancel").catch(() => getCurrentWindow().close());
-      }, 1500);
+      failAndClose(String(e));
     }
   };
 
@@ -505,7 +598,7 @@ function RecordBar({
         <span className="rec-timer">{statusText || formatRecordTime(elapsedMs)}</span>
         {meta && !statusText && (
           <span className="rec-badge">
-            {meta.format.toUpperCase()} · {meta.width}×{meta.height}
+            {displayExt.toUpperCase()} · {meta.width}×{meta.height}
           </span>
         )}
       </div>
@@ -551,6 +644,14 @@ function RecordBar({
   return <div className="rec-bar-wrap">{bar}</div>;
 }
 
+function RecordFrameBorder() {
+  useEffect(() => {
+    document.documentElement.classList.add("rec-transparent");
+    return () => document.documentElement.classList.remove("rec-transparent");
+  }, []);
+  return <div className="rec-frame-border" aria-hidden="true" />;
+}
+
 export function RecordHost() {
   const [previewPhase, setPreviewPhase] = useState<"idle" | "pick" | "bar">("idle");
   const [previewInitBox, setPreviewInitBox] = useState<Rect | null>(null);
@@ -576,7 +677,7 @@ export function RecordHost() {
     const label = getCurrentWindow().label;
     if (label === "record-pick") return <RecordPicker />;
     if (label === "record-bar") return <RecordBar />;
-    if (label === "record-frame") return <div className="rec-frame-border" aria-hidden="true" />;
+    if (label === "record-frame") return <RecordFrameBorder />;
     return null;
   }
 

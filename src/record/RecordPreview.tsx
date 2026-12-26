@@ -1,5 +1,5 @@
-// Post-recording preview dialog supporting MP4 <-> GIF switching, Save As, Copy Path, Pocket & VDI delivery.
-import { useEffect, useState } from "react";
+// Post-recording preview dialog supporting MP4/WebM <-> GIF switching, Save As, Copy Path, Pocket & VDI delivery.
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Briefcase, Copy, Download, Film, Send, X } from "lucide-react";
 import { api, isTauriEnv, withPicker } from "../api";
@@ -27,9 +27,17 @@ interface Props {
 
 export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }: Props) {
   const native = isTauriEnv();
+  const isWebm = !!asset.mp4Path?.toLowerCase().endsWith(".webm");
+  const videoExt = isWebm ? "webm" : "mp4";
+  const videoMime = isWebm ? "video/webm" : "video/mp4";
+
   const [format, setFormat] = useState<RecordFormat>(asset.primaryFormat);
-  const [mp4Path, setMp4Path] = useState<string | null>(asset.mp4Path);
-  const [gifPath, setGifPath] = useState<string | null>(asset.gifPath);
+  // Keep managed temp paths intact for repeated `record_save_as` calls; track exported paths separately.
+  const [managedMp4Path] = useState<string | null>(asset.mp4Path);
+  const [managedGifPath, setManagedGifPath] = useState<string | null>(asset.gifPath);
+  const [savedMp4Path, setSavedMp4Path] = useState<string | null>(null);
+  const [savedGifPath, setSavedGifPath] = useState<string | null>(null);
+
   const [mp4Url, setMp4Url] = useState<string>(asset.previewMp4Url || "");
   const [gifUrl, setGifUrl] = useState<string>(asset.previewGifUrl || "");
   const [mp4Blob, setMp4Blob] = useState<Blob | null>(null);
@@ -39,6 +47,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const generatedGifUrl = useRef<string | null>(null);
 
   // Load the primary recorded file bytes into a blob URL for inline playback.
   useEffect(() => {
@@ -50,7 +59,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
         if (asset.mp4Path) {
           const raw = await invoke<ArrayBuffer>("record_read_file", { path: asset.mp4Path });
           if (disposed) return;
-          const blob = new Blob([raw], { type: "video/mp4" });
+          const blob = new Blob([raw], { type: videoMime });
           const url = URL.createObjectURL(blob);
           ownedUrls.push(url);
           setMp4Blob(blob);
@@ -85,10 +94,14 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
     return () => {
       disposed = true;
       for (const u of ownedUrls) URL.revokeObjectURL(u);
+      if (generatedGifUrl.current) {
+        URL.revokeObjectURL(generatedGifUrl.current);
+        generatedGifUrl.current = null;
+      }
     };
-  }, [asset, native]);
+  }, [asset, native, videoMime]);
 
-  // Convert MP4 -> GIF on demand the first time the user switches to the GIF tab.
+  // Convert MP4/WebM -> GIF on demand the first time the user switches to the GIF tab.
   useEffect(() => {
     if (format !== "gif" || gifUrl || !mp4Blob) return;
     let cancelled = false;
@@ -106,18 +119,20 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
         });
         if (cancelled) return;
         const blob = new Blob([new Uint8Array(gifData)], { type: "image/gif" });
-        setGifUrl(URL.createObjectURL(blob));
+        const url = URL.createObjectURL(blob);
+        generatedGifUrl.current = url;
+        setGifUrl(url);
         setGifBytes(gifData.byteLength);
         if (native) {
           const saved = await invoke<{ path: string; bytes: number }>("record_store_variant", gifData, {
             headers: { "x-ext": "gif" },
           });
           if (!cancelled) {
-            setGifPath(saved.path);
+            setManagedGifPath(saved.path);
             setGifBytes(saved.bytes);
           }
         } else {
-          setGifPath("/示例/手边录屏-演示.gif");
+          setManagedGifPath("/示例/手边录屏-演示.gif");
         }
       } catch (e) {
         if (!cancelled) setError("转换 GIF 失败 · " + String(e));
@@ -142,9 +157,11 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const activePath = format === "gif" ? gifPath : mp4Path;
+  const managedPath = format === "gif" ? managedGifPath : managedMp4Path;
+  const activePath = format === "gif" ? (savedGifPath ?? managedGifPath) : (savedMp4Path ?? managedMp4Path);
   const activeUrl = format === "gif" ? gifUrl : mp4Url;
   const activeBytes = format === "gif" ? gifBytes : mp4Bytes;
+  const activeExt = format === "gif" ? "gif" : videoExt;
   const ready = format === "gif" ? !converting && !!gifUrl : !!mp4Url;
 
   const handleSave = async () => {
@@ -156,17 +173,17 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
         if (activeUrl) {
           const a = document.createElement("a");
           a.href = activeUrl;
-          a.download = `手边录屏-演示.${format}`;
+          a.download = `手边录屏-演示.${activeExt}`;
           a.click();
-          notify(`已触发 ${format.toUpperCase()} 下载`);
+          notify(`已触发 ${activeExt.toUpperCase()} 下载`);
         }
         return;
       }
-      if (!activePath) throw new Error("当前格式尚未生成");
-      const saved = await withPicker(() => invoke<string | null>("record_save_as", { path: activePath }));
+      if (!managedPath) throw new Error("当前格式尚未生成");
+      const saved = await withPicker(() => invoke<string | null>("record_save_as", { path: managedPath }));
       if (saved) {
-        if (format === "gif") setGifPath(saved);
-        else setMp4Path(saved);
+        if (format === "gif") setSavedGifPath(saved);
+        else setSavedMp4Path(saved);
         notify("已保存录屏文件");
       }
     } catch (e) {
@@ -191,7 +208,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
     setBusy(true);
     try {
       await onAddPocket(activePath);
-      notify(`已将 ${format.toUpperCase()} 放入随手口袋`);
+      notify(`已将 ${activeExt.toUpperCase()} 放入随手口袋`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -202,7 +219,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
   const handleVdi = () => {
     if (!activePath || busy) return;
     onSendVdi(activePath);
-    notify(`已将 ${format.toUpperCase()} 加入 VDI 投递清单`);
+    notify(`已将 ${activeExt.toUpperCase()} 加入 VDI 投递清单`);
     onClose();
   };
 
@@ -231,10 +248,10 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
             <button
               type="button"
               aria-pressed={format === "mp4"}
-              disabled={!mp4Path && !mp4Url}
+              disabled={!managedMp4Path && !mp4Url}
               onClick={() => setFormat("mp4")}
             >
-              MP4 视频
+              {isWebm ? "WebM 视频" : "MP4 视频"}
             </button>
             <button
               type="button"
@@ -294,7 +311,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
             <Send size={14} />VDI 投递
           </button>
           <button type="button" className="primary" disabled={!ready || busy} onClick={() => void handleSave()}>
-            <Download size={14} />保存 {format.toUpperCase()}
+            <Download size={14} />保存 {activeExt.toUpperCase()}
           </button>
         </div>
       </div>

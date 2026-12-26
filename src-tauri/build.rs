@@ -9,7 +9,16 @@ fn main() {
             .file("src/vision.m")
             .flag("-fobjc-arc")
             .compile("shot_vision");
-        for framework in ["Vision", "CoreGraphics", "Foundation", "AppKit", "ApplicationServices"] {
+        for framework in [
+            "Vision",
+            "CoreGraphics",
+            "Foundation",
+            "AppKit",
+            "ApplicationServices",
+            "AVFoundation",
+            "CoreMedia",
+            "CoreVideo",
+        ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }

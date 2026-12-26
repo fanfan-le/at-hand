@@ -165,8 +165,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 
 #[test]
 fn exit_waits_for_background_work_even_after_the_panel_collapses() {
-    assert!(blocked(0, false).is_none());
-    assert!(blocked(0, true).is_some());
-    assert!(blocked(1, false).unwrap().contains("VDI"));
-    assert!(blocked(2, false).unwrap().contains("更新"));
+    assert!(blocked(0, false, false).is_none());
+    assert!(blocked(0, true, false).is_some());
+    assert!(blocked(0, false, true).unwrap().contains("录屏"));
+    assert!(blocked(1, false, false).unwrap().contains("VDI"));
+    assert!(blocked(2, false, false).unwrap().contains("更新"));
 }

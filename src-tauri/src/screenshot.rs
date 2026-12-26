@@ -223,7 +223,7 @@ fn err(error: impl std::fmt::Display) -> String {
 // Keep the screen stationary when Windows shows the full-screen editor or hides
 // the scissors panel. This flag is local to our own HWND, never a system setting.
 #[cfg(windows)]
-fn suppress_transition(window: &WebviewWindow, suppress: bool) {
+pub(crate) fn suppress_transition(window: &WebviewWindow, suppress: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
     };

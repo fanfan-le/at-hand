@@ -99,3 +99,37 @@ test("parseCapturedFrame decodes Rust RGBA frame packet and rejects truncated bu
   assert.equal(formatRecordBytes(2048), "2 KB");
   assert.equal(formatRecordBytes(1.5 * 1024 * 1024), "1.50 MB");
 });
+
+test("detectPickerFrameKind distinguishes macOS PNG, JPEG, and Windows raw RGBA frames", () => {
+  const { detectPickerFrameKind, h264CodecCandidates } = loadTs("record/encode.ts", {
+    "mp4-muxer": {},
+  });
+
+  // macOS screencapture PNG header
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).buffer;
+  assert.equal(detectPickerFrameKind(png), "png");
+
+  // JPEG header
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]).buffer;
+  assert.equal(detectPickerFrameKind(jpg), "jpeg");
+
+  // Windows raw [w:u32 LE][h:u32 LE][RGBA...]
+  const rgbaBuf = new ArrayBuffer(8 + 2 * 2 * 4);
+  const rv = new DataView(rgbaBuf);
+  rv.setUint32(0, 2, true);
+  rv.setUint32(4, 2, true);
+  assert.equal(detectPickerFrameKind(rgbaBuf), "rgba");
+
+  // Truncated raw RGBA or tiny buffer is rejected
+  assert.equal(detectPickerFrameKind(rgbaBuf.slice(0, 12)), null);
+  assert.equal(detectPickerFrameKind(new ArrayBuffer(4)), null);
+
+  // 16:10 Retina downscaled 1920x1200 exceeds Level 4.0 and must select Level 5.0+ first
+  const wide1610 = h264CodecCandidates(1920, 1200);
+  assert.ok(wide1610[0].endsWith("33") || wide1610[0].endsWith("32"));
+  assert.ok(!wide1610.includes("avc1.42001f"));
+
+  // 720p keeps broad Level 3.1/4.0 compatibility
+  const hd = h264CodecCandidates(1280, 720);
+  assert.ok(hd.includes("avc1.42e01f"));
+});
