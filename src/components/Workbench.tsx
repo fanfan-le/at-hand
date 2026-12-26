@@ -296,15 +296,34 @@ export function Workbench({
                 </label>
               ))}
               <pre>{result.text}</pre>
-              <button
-                disabled={
-                  !result.text ||
-                  Array.from(result.fields).some(([k, v]) => !(fields.get(k) ?? v[0])?.trim())
-                }
-                onClick={() => copy(renderTemplate(source, fields).text)}
-              >
-                复制填写结果
-              </button>
+              <div className="desk-actions">
+                <button
+                  disabled={
+                    !result.text ||
+                    Array.from(result.fields).some(([k, v]) => !(fields.get(k) ?? v[0])?.trim())
+                  }
+                  onClick={() => copy(renderTemplate(source, fields).text)}
+                >
+                  复制填写结果
+                </button>
+                {native && result.fields.size >= 2 && (
+                  <button
+                    disabled={Array.from(result.fields).some(([k, v]) => !(fields.get(k) ?? v[0])?.trim())}
+                    title="按字段顺序进入 F8 逐项粘贴队列，适合表单连填"
+                    onClick={() =>
+                      run(async () => {
+                        const values = Array.from(result.fields, ([k, opts]) =>
+                          (fields.get(k) ?? opts[0] ?? "").trim(),
+                        ).filter(Boolean);
+                        await invoke("paste_queue", { values, skip: false });
+                        return `已开启 F8 顺序填入（共 ${values.length} 项），切到目标表单按 F8 逐项粘贴`;
+                      })
+                    }
+                  >
+                    按字段顺序填入 (F8)
+                  </button>
+                )}
+              </div>
             </>
           )}
           {tab === "报告" && (

@@ -153,6 +153,13 @@ fn bind_summon_key(window: tauri::WebviewWindow, shortcut: String) -> Result<Str
     register_summon_shortcut(window.app_handle(), &shortcut)
 }
 
+#[tauri::command]
+fn set_sense_pref(window: tauri::WebviewWindow, enabled: bool) {
+    if window.label() == "main" {
+        let _ = window.emit_to("island", "sense-pref", enabled);
+    }
+}
+
 pub(crate) fn toggle_island(app: &tauri::AppHandle) {
     if app
         .state::<IslandEnabled>()
@@ -572,10 +579,11 @@ pub fn run() {
     let clipboard_enabled = Arc::new(AtomicBool::new(settings.enable_clipboard));
     let indexer = IndexerState::new();
 
-    // Start low-overhead background clipboard monitor, initial scan, and periodic incremental indexing
-    clipboard::spawn_clipboard_watcher(db.clone(), clipboard_enabled.clone());
+    // Start initial scan & periodic incremental indexing; clipboard watcher starts in setup with AppHandle
     indexer.spawn_reindex(db.clone());
     indexer.spawn_periodic(db.clone(), 120);
+    let watcher_db = db.clone();
+    let watcher_enabled = clipboard_enabled.clone();
     let initial_shortcut = settings.shortcut.clone();
 
     let app_state = AppState {
@@ -647,6 +655,11 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            clipboard::spawn_clipboard_watcher(
+                app.handle().clone(),
+                watcher_db.clone(),
+                watcher_enabled.clone(),
+            );
             // Windows draws a white non-client rim when shadow is enabled on a frameless window.
             #[cfg(target_os = "macos")]
             if let Some(main) = app.get_webview_window("main") {
@@ -829,6 +842,7 @@ pub fn run() {
             commands::trigger_reindex,
             commands::get_stats,
             commands::get_default_watch_dirs,
+            commands::discover_chat_dirs,
             commands::copy_text,
             notify_update,
             companion_update,
@@ -878,6 +892,7 @@ pub fn run() {
             get_summon_status,
             set_summon_recording,
             bind_summon_key,
+            set_sense_pref,
         ])
         .build(tauri::generate_context!())
         .map(|app| app.run(|_handle, _event| {

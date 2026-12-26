@@ -26,7 +26,7 @@ import { CompanionFace } from "../../assets/CompanionFace";
 import { Greeter, companionGroups, shapeKeys } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
 import { formatSummonKey, summonChord, validateSummonKey } from "../launcher";
-import type { AppSettings, IndexStats, UpdateState } from "../types";
+import type { AppSettings, DiscoveredDir, IndexStats, UpdateState } from "../types";
 import {
   DEFAULT_CARE_MINUTES,
   MAX_CARE_MINUTES,
@@ -69,6 +69,10 @@ interface Props {
   openMode: OpenMode;
   /** Persist the selected mode and relay it to the island window. */
   onChangeOpenMode: (mode: OpenMode) => void;
+  /** Enable/disable proactive companion clipboard sense whispers. */
+  senseEnabled: boolean;
+  /** Persist clipboard sense toggle and sync to the island window. */
+  onChangeSenseEnabled: (enabled: boolean) => void;
   /** Local-only weekly companion activity summary. */
   weekStats: CompanionWeekStats;
   /** Verify OS availability and persist the complete key map. */
@@ -99,6 +103,8 @@ export const SettingsModal: React.FC<Props> = ({
   onChangeCareMinutes,
   openMode,
   onChangeOpenMode,
+  senseEnabled,
+  onChangeSenseEnabled,
   weekStats,
   onSaveKeys,
   settings,
@@ -126,8 +132,11 @@ export const SettingsModal: React.FC<Props> = ({
   const [keys, changeKeys] = useState(shotKeys);
   const [limitDraft, setLimitDraft] = useState(String(pocketLimit));
   const [openModeDraft, setOpenModeDraft] = useState<OpenMode>(openMode);
+  const [senseDraft, setSenseDraft] = useState(senseEnabled);
   const [autostartDraft, setAutostartDraft] = useState(false);
   const [autostartLoaded, setAutostartLoaded] = useState(!desktop);
+  const [discoveredDirs, setDiscoveredDirs] = useState<DiscoveredDir[] | null>(null);
+  const [discovering, setDiscovering] = useState(false);
   const [careSelect, setCareSelect] = useState<string>(() =>
     isCareMinutePreset(careMinutes) ? String(careMinutes) : "custom",
   );
@@ -156,6 +165,7 @@ export const SettingsModal: React.FC<Props> = ({
     pocketLimit,
     careMinutes,
     openMode,
+    senseEnabled,
     autostart: false,
   });
   const [importText, setImportText] = useState("");
@@ -249,6 +259,7 @@ export const SettingsModal: React.FC<Props> = ({
     limitDraft !== String(committed.current.pocketLimit) ||
     effectiveCareMinutes !== committed.current.careMinutes ||
     openModeDraft !== committed.current.openMode ||
+    senseDraft !== committed.current.senseEnabled ||
     (autostartLoaded && autostartDraft !== committed.current.autostart);
 
   const requestClose = React.useCallback(() => {
@@ -305,6 +316,30 @@ export const SettingsModal: React.FC<Props> = ({
     setDraft((prev) => ({
       ...prev,
       watchedDirs: prev.watchedDirs.filter((d) => d !== dir),
+    }));
+  };
+
+  const handleDiscoverDirs = async () => {
+    if (discovering) return;
+    setDiscovering(true);
+    try {
+      const list = await api.discoverChatDirs();
+      setDiscoveredDirs(list);
+      if (!list.length) onNotify("未检测到常见办公软件文件目录，可手动添加");
+    } catch (err) {
+      setSaveError("自动发现目录失败 · " + String(err));
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const addDiscoveredPaths = (paths: string[]) => {
+    const additions = paths.filter((p) => !draft.watchedDirs.includes(p));
+    if (!additions.length) return;
+    setConfirmDiscard(false);
+    setDraft((prev) => ({
+      ...prev,
+      watchedDirs: [...prev.watchedDirs, ...additions],
     }));
   };
 
@@ -391,6 +426,7 @@ export const SettingsModal: React.FC<Props> = ({
         capacity !== saved.pocketLimit ||
         nextCareMinutes !== saved.careMinutes ||
         openModeDraft !== saved.openMode ||
+        senseDraft !== saved.senseEnabled ||
         (autostartLoaded && autostartDraft !== saved.autostart);
 
       if (JSON.stringify(nextSettings) !== JSON.stringify(saved.settings)) {
@@ -412,6 +448,10 @@ export const SettingsModal: React.FC<Props> = ({
       if (openModeDraft !== saved.openMode) {
         onChangeOpenMode(openModeDraft);
         saved.openMode = openModeDraft;
+      }
+      if (senseDraft !== saved.senseEnabled) {
+        onChangeSenseEnabled(senseDraft);
+        saved.senseEnabled = senseDraft;
       }
       if (desktop && autostartLoaded && autostartDraft !== saved.autostart) {
         const applied = await api.setAutostart(autostartDraft);
@@ -703,6 +743,19 @@ export const SettingsModal: React.FC<Props> = ({
                       ? "悬停后直接聚焦搜索框，点击外部或按 Esc 收起。"
                       : "鼠标经过时不展开。点击灵宠或按快捷键打开面板。"}
                 </p>
+                <label className="settings-autostart-row">
+                  <input
+                    type="checkbox"
+                    disabled={saving}
+                    checked={senseDraft}
+                    onChange={(e) => {
+                      setConfirmDiscard(false);
+                      setSenseDraft(e.target.checked);
+                    }}
+                  />
+                  <Sparkles size={13} />
+                  <span>灵宠复制感知气泡（复制时间戳 / JSON / 含参链接 / 敏感信息时轻提示快捷处理）</span>
+                </label>
                 {desktop && (
                   <label className="settings-autostart-row">
                     <input
@@ -776,22 +829,83 @@ export const SettingsModal: React.FC<Props> = ({
                 </div>
               )}
               <div className="p-3.5 rounded-xl bg-white/85 border border-slate-300/60 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     <div className="font-semibold text-slate-950">本地监控与全文索引目录</div>
                     <div className="text-slate-600 mt-0.5">
                       支持 PDF / Word / Excel / PPT / 代码日志 + 离线图片 OCR（后台自动增量刷新）
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddWatchDir}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-wash text-accent border border-edge hover:bg-wash shrink-0"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    添加目录
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={() => void handleDiscoverDirs()}
+                      title="自动识别本机微信、企业微信、钉钉、飞书与常用目录"
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-200/70 text-slate-800 hover:bg-slate-200 shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-accent" />
+                      {discovering ? "扫描中…" : "一键发现办公目录"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddWatchDir}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-wash text-accent border border-edge hover:bg-wash shrink-0"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      添加目录
+                    </button>
+                  </div>
                 </div>
+                {discoveredDirs && discoveredDirs.length > 0 && (
+                  <div className="discovered-dirs-box">
+                    <div className="discovered-dirs-head">
+                      <span>已发现本机常见办公目录（点击添加到索引）</span>
+                      <div className="flex items-center gap-2">
+                        {discoveredDirs.some((d) => !draft.watchedDirs.includes(d.path)) && (
+                          <button
+                            type="button"
+                            className="text-accent font-medium"
+                            onClick={() => addDiscoveredPaths(discoveredDirs.map((d) => d.path))}
+                          >
+                            全部添加
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="text-slate-500"
+                          onClick={() => setDiscoveredDirs(null)}
+                        >
+                          收起
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      {discoveredDirs.map((item) => {
+                        const added = draft.watchedDirs.includes(item.path);
+                        return (
+                          <div key={item.path} className="discovered-dir-row">
+                            <span className="discovered-dir-app">{item.app}</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-medium text-slate-900 truncate">{item.label}</div>
+                              <div className="font-mono text-[11px] text-slate-500 truncate" title={item.path}>
+                                {item.path}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={added}
+                              onClick={() => addDiscoveredPaths([item.path])}
+                              className="discovered-dir-btn"
+                            >
+                              {added ? "已添加" : "+ 添加"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   {draft.watchedDirs.map((dir) => (
                     <div

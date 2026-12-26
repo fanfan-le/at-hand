@@ -18,6 +18,8 @@ import {
   RefreshCw,
   Copy,
   FolderOpen,
+  Image as ImageIcon,
+  ListOrdered,
   Send,
   Trash2,
   ListChecks,
@@ -89,12 +91,19 @@ import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
 import { RecordMenu, type RecordAction, type Target } from "./components/RecordMenu";
 import { PocketPanel } from "./components/PocketPanel";
+import { ClipboardImages } from "./components/ClipboardImages";
 import { Workbench, type DeskTab } from "./components/Workbench";
 import { ResultList } from "./components/ResultList";
+import {
+  detectClipboardSense,
+  readSenseEnabled,
+  saveSenseEnabled,
+} from "./clipboardSense";
 import {
   arrangeResults,
   folderCompletionPrefix,
   formatSummonKey,
+  highlightParts,
   kindNames,
   invoiceFields,
   isQuickDraft,
@@ -123,6 +132,26 @@ function formatTime(ts: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
     d.getHours(),
   )}:${pad(d.getMinutes())}`;
+}
+
+function HighlightInline({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim();
+  if (!q) return <>{text}</>;
+  const parts = highlightParts(text, q);
+  if (parts.length === 1 && !parts[0].hit) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.hit ? (
+          <mark key={i} className="match-hit">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 const fileGroups = [
@@ -177,6 +206,9 @@ export function App() {
   const folders = useMemo(() => new Set(snapshot.folders), [snapshot]);
   const [careMinutes, setCareMinutesState] = useState(readCareMinutes);
   const [openMode, setOpenMode] = useState(readOpenMode);
+  const [senseEnabled, setSenseEnabled] = useState(readSenseEnabled);
+  const [clipTab, setClipTab] = useState<"text" | "images">("text");
+  const [clipImageCount, setClipImageCount] = useState(0);
   const [weekStats, setWeekStats] = useState<CompanionWeekStats>(() => readWeekStats());
   const [hiddenFiles,setHiddenFiles]=useState<string[]>(()=>{
     try { return JSON.parse(localStorage.getItem("hidden-recent") || "[]"); } catch {return [];}
@@ -191,6 +223,9 @@ export function App() {
     setCareMinutesState(saveCareMinutes(next));
   }, []);
   const updateOpenMode = useCallback((next: OpenMode) => setOpenMode(saveOpenMode(next)), []);
+  const updateSenseEnabled = useCallback((next: boolean) => {
+    setSenseEnabled(saveSenseEnabled(next));
+  }, []);
   const addFiles = useCallback((paths: string[]) => {
     if (!paths.length) return;
     setPocketOpen(false);
@@ -374,6 +409,7 @@ export function App() {
     setFilter("all");
     setFormat("");
     setConfirmClearClip(false);
+    if (next !== "clipboard") setClipTab("text");
     setSelectedIdx(0);
     closeDetail();
   }
@@ -489,6 +525,46 @@ export function App() {
     if (!isTauriEnv()) return;
     void invoke("desk_hover_open", { mode: openMode }).catch(() => {});
   }, [openMode]);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    void api.setSensePref(senseEnabled).catch(() => {});
+  }, [senseEnabled]);
+
+  // Enable in-memory clipboard image capture unless the user explicitly opted out, and keep count live.
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let savedImages = true;
+    try {
+      savedImages = localStorage.getItem("at-hand-clip-images") !== "0";
+    } catch {
+      savedImages = true;
+    }
+    const syncImages = (images: boolean | null = null) =>
+      void invoke<[number, boolean, string[]]>("history_options", {
+        minutes: null,
+        images,
+        clear: false,
+      })
+        .then((res) => setClipImageCount(res[2].length))
+        .catch(() => {});
+    syncImages(savedImages);
+    const off = listen("clipboard-image-added", () => syncImages(null));
+    return () => {
+      void off.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active || !isTauriEnv()) return;
+    void invoke<[number, boolean, string[]]>("history_options", {
+      minutes: null,
+      images: null,
+      clear: false,
+    })
+      .then((res) => setClipImageCount(res[2].length))
+      .catch(() => {});
+  }, [active]);
 
   // Gentle break / eye-care whisper on the floating companion while main launcher is collapsed.
   useEffect(() => {
@@ -910,6 +986,10 @@ export function App() {
   }, [active, stats, pending, modal, draft, scope, selectedIdx, detail, unified.length, refreshSearch]);
   const home = scope === "all" && !query.trim() && !error;
   const selected = unified[selectedIdx] ?? null;
+  const clipSense = useMemo(
+    () => (selected?.type === "clipboard" ? detectClipboardSense(selected.item.content) : null),
+    [selected],
+  );
   const invoice =
     selected?.type === "quick" && selected.item.kind === "invoice" ? selected.item.value : "";
   const fields = invoiceFields(invoice);
@@ -1272,7 +1352,23 @@ export function App() {
     else if (vdiOpen) setFileFilter(text);
     else {
       setDraft(null);
+      if (text.trim() && clipTab === "images") setClipTab("text");
       setQuery(text);
+    }
+  }
+
+  async function startInvoiceQueue(values: string[]) {
+    if (!values.length) return;
+    if (!isTauriEnv()) {
+      notify("F8 顺序填入仅在桌面版可用");
+      return;
+    }
+    try {
+      await invoke("paste_queue", { values, skip: false });
+      notify(`已开启 F8 顺序填入（共 ${values.length} 项）：切到表单按 F8 逐项粘贴`);
+      collapse();
+    } catch (e) {
+      notify("无法开启顺序填入 · " + String(e));
     }
   }
 
@@ -1607,6 +1703,27 @@ export function App() {
               <span>标签</span><QuickTags tags={visibleTags} onSelect={searchTag}/>
             </div>
           )}
+          {scope === "clipboard" && !pocketOpen && !vdiOpen && (
+            <div className="clip-subtabs" role="group" aria-label="剪贴板内容类型">
+              <button
+                type="button"
+                aria-pressed={clipTab === "text"}
+                onClick={() => setClipTab("text")}
+              >
+                <Clipboard size={13} />
+                文本记录
+              </button>
+              <button
+                type="button"
+                aria-pressed={clipTab === "images"}
+                onClick={() => setClipTab("images")}
+              >
+                <ImageIcon size={13} />
+                图片历史
+                {clipImageCount > 0 && <b>{clipImageCount}</b>}
+              </button>
+            </div>
+          )}
           {vdi !== null && (
             <VdiPanel
               shape={dock.shape}
@@ -1637,7 +1754,20 @@ export function App() {
               stash={stash} removePaths={removePaths} pocketLimit={pocketLimit} onChangePocketLimit={updatePocketLimit}
               send={addFiles} restore={() => { localStorage.removeItem("hidden-recent"); setHiddenFiles([]); }} />
           )}
-          {!pocketOpen && !vdiOpen && <>
+          {!pocketOpen && !vdiOpen && scope === "clipboard" && clipTab === "images" && (
+            <ClipboardImages
+              notify={notify}
+              onCountChange={setClipImageCount}
+              onToggleImages={(enabled) => {
+                try {
+                  localStorage.setItem("at-hand-clip-images", enabled ? "1" : "0");
+                } catch {
+                  /* Ignore storage errors. */
+                }
+              }}
+            />
+          )}
+          {!pocketOpen && !vdiOpen && !(scope === "clipboard" && clipTab === "images") && <>
           {vdiQuery && selected && (
             <button className="vdi-shortcut" onClick={openVdi}>
               <Send size={14} />
@@ -1803,6 +1933,17 @@ export function App() {
                         </button>
                       </div>
                     )}
+                    {fields.length >= 2 && (
+                      <button
+                        type="button"
+                        className="field field-f8"
+                        title="按字段顺序进入 F8 逐项粘贴队列，切回网页/开票表单连按 Tab + F8 快速填完"
+                        onClick={() => void startInvoiceQueue(fields.map((f) => f.value))}
+                      >
+                        <ListOrdered size={14} />
+                        <strong>顺序填入表单 (F8) · {fields.length} 项</strong>
+                      </button>
+                    )}
                     {fields.map((field, i) => (
                       <button
                         key={i}
@@ -1846,8 +1987,37 @@ export function App() {
                       </div>
                     </div>
 
+                    {query.trim() && selected.item.matchedLines && selected.item.matchedLines.length > 0 && (
+                      <div className="doc-hits">
+                        <div className="doc-hits-head">
+                          <span>命中内容（{selected.item.matchedLines.length} 处 · 点击整行复制）</span>
+                        </div>
+                        <div className="doc-hits-list">
+                          {selected.item.matchedLines.map((hit) => (
+                            <button
+                              key={hit.line + ":" + hit.text}
+                              type="button"
+                              className="doc-hit-row"
+                              title="点击复制这行命中内容"
+                              onClick={() => void copyPart(hit.text, "命中内容")}
+                            >
+                              <span className="doc-hit-line">L{hit.line}</span>
+                              <span className="doc-hit-text">
+                                <HighlightInline text={hit.text} query={query} />
+                              </span>
+                              <Copy size={13} />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="p-3 rounded-xl bg-white/85 border border-slate-300/60 text-xs text-slate-700 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
-                      {selected.item.contentPreview || "（该文件暂未提取到纯文本内容）"}
+                      {selected.item.contentPreview ? (
+                        <HighlightInline text={selected.item.contentPreview} query={query} />
+                      ) : (
+                        "（该文件暂未提取到纯文本内容）"
+                      )}
                     </div>
 
                     <div className="detail-actions">
@@ -1915,6 +2085,27 @@ export function App() {
                         {confirmId === selected.item.id ? "确认删除" : <Trash2 size={16} />}
                       </button>
                     </div>
+                    {clipSense && (
+                      <div className="sense-inline-card">
+                        <div className="min-w-0 flex-1">
+                          <div className="sense-inline-head">
+                            <Sparkles size={13} />
+                            <span>{clipSense.badge}</span>
+                            <strong>{clipSense.title}</strong>
+                          </div>
+                          <div className="sense-inline-preview truncate" title={clipSense.preview}>
+                            {clipSense.preview}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="sense-inline-btn"
+                          onClick={() => void copyPart(clipSense.output, clipSense.badge)}
+                        >
+                          {clipSense.actionLabel}
+                        </button>
+                      </div>
+                    )}
                     <AddressCopies text={selected.item.content} copy={copyPart} />
                     <div className={selected.item.kind === "code" ? "clip-content font-mono" : "clip-content"}>
                       {selected.item.content}
@@ -2146,6 +2337,8 @@ export function App() {
             onChangeCareMinutes={updateCareMinutes}
             openMode={openMode}
             onChangeOpenMode={updateOpenMode}
+            senseEnabled={senseEnabled}
+            onChangeSenseEnabled={updateSenseEnabled}
             weekStats={weekStats}
             onSaveKeys={async (next, restore) => {
               const local = await saveKeys(next, restore);

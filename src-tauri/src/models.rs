@@ -24,6 +24,13 @@ pub struct QuickItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MatchedLine {
+    pub line: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IndexedFile {
     pub id: String,
     pub path: String,
@@ -33,7 +40,18 @@ pub struct IndexedFile {
     pub modified_at: i64,
     pub snippet: String,
     pub content_preview: String,
+    #[serde(default)]
+    pub matched_lines: Vec<MatchedLine>,
     pub ocr_used: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredDir {
+    pub app: String,
+    pub label: String,
+    pub path: String,
+    pub watched: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

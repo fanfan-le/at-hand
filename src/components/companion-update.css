@@ -112,3 +112,38 @@
   @keyframes pet-spin { to { transform: rotate(360deg); } }
   @keyframes pet-note { from { opacity: 0; transform: translateY(4px); } }
 }
+.pet-sense-note {
+  width: 224px;
+  padding: 10px 12px;
+}
+.pet-sense-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pet-sense-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: #64748b;
+}
+.pet-sense-close:hover {
+  background: var(--wash);
+  color: var(--accent);
+}
+.pet-sense-title {
+  font-size: 14px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pet-sense-preview {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

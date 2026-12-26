@@ -1,6 +1,6 @@
 use crate::db::{default_watch_dirs, Database, RecordScope};
 use crate::indexer::IndexerState;
-use crate::models::{AppSettings, IndexStats, QuickItem, SearchResponse};
+use crate::models::{AppSettings, DiscoveredDir, IndexStats, QuickItem, SearchResponse};
 use chrono::Local;
 use std::path::Path;
 use std::process::Command;
@@ -185,6 +185,206 @@ pub fn get_stats(state: State<'_, AppState>) -> Result<IndexStats, String> {
 #[tauri::command]
 pub fn get_default_watch_dirs() -> Vec<String> {
     default_watch_dirs()
+}
+
+fn expand_dir_pattern(base: &Path, segments: &[&str]) -> Vec<std::path::PathBuf> {
+    let mut current = vec![base.to_path_buf()];
+    for &seg in segments {
+        let mut next = Vec::new();
+        for dir in current {
+            if !dir.is_dir() {
+                continue;
+            }
+            if seg == "*" {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten().take(32) {
+                        let p = entry.path();
+                        let hidden = p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with('.'));
+                        if !hidden && p.is_dir() {
+                            next.push(p);
+                        }
+                    }
+                }
+            } else {
+                let candidate = dir.join(seg);
+                if candidate.is_dir() {
+                    next.push(candidate);
+                }
+            }
+        }
+        current = next;
+        if current.is_empty() {
+            break;
+        }
+    }
+    current
+}
+
+fn normalize_dir_key(p: &str) -> String {
+    let replaced = p.replace('\\', "/");
+    let trimmed = replaced.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".into()
+    } else {
+        trimmed.to_lowercase()
+    }
+}
+
+/// Auto-discover common local chat / office file directories (WeChat, WeCom, DingTalk, Feishu, etc.).
+#[tauri::command]
+pub fn discover_chat_dirs(state: State<'_, AppState>) -> Vec<DiscoveredDir> {
+    let watched: std::collections::HashSet<String> = state
+        .db
+        .lock()
+        .map(|db| {
+            db.get_settings()
+                .watched_dirs
+                .into_iter()
+                .map(|d| normalize_dir_key(&d))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |app: &str, label: &str, path: std::path::PathBuf| {
+        if !path.is_dir() {
+            return;
+        }
+        let s = path.to_string_lossy().to_string();
+        let key = normalize_dir_key(&s);
+        if seen.insert(key.clone()) {
+            out.push(DiscoveredDir {
+                app: app.to_string(),
+                label: label.to_string(),
+                path: s,
+                watched: watched.contains(&key),
+            });
+        }
+    };
+
+    let home = dirs::home_dir();
+    let docs = dirs::document_dir();
+
+    #[cfg(target_os = "macos")]
+    if let Some(ref h) = home {
+        for p in expand_dir_pattern(
+            h,
+            &[
+                "Library",
+                "Containers",
+                "com.tencent.xinWeChat",
+                "Data",
+                "Documents",
+                "xwechat_files",
+                "*",
+                "msg",
+                "file",
+            ],
+        ) {
+            push("微信", "微信接收文件（新版）", p);
+        }
+        for p in expand_dir_pattern(
+            h,
+            &[
+                "Library",
+                "Containers",
+                "com.tencent.xinWeChat",
+                "Data",
+                "Library",
+                "Application Support",
+                "com.tencent.xinWeChat",
+                "*",
+                "*",
+                "Message",
+                "MessageTemp",
+            ],
+        ) {
+            push("微信", "微信聊天文件", p);
+        }
+        for p in expand_dir_pattern(
+            h,
+            &[
+                "Library",
+                "Containers",
+                "com.tencent.WeWorkMac",
+                "Data",
+                "Documents",
+                "Profiles",
+                "*",
+                "Caches",
+                "Files",
+            ],
+        ) {
+            push("企业微信", "企业微信接收文件", p);
+        }
+        for p in expand_dir_pattern(h, &["Documents", "WXWork"]) {
+            push("企业微信", "企业微信文档目录", p);
+        }
+        for p in expand_dir_pattern(
+            h,
+            &["Library", "Containers", "com.alibaba.DingTalkMac", "Data", "Documents"],
+        ) {
+            push("钉钉", "钉钉文档与文件", p);
+        }
+        for p in expand_dir_pattern(h, &["Documents", "DingTalk"]) {
+            push("钉钉", "钉钉文件目录", p);
+        }
+        for p in expand_dir_pattern(h, &["Library", "Application Support", "LarkShell", "files"]) {
+            push("飞书", "飞书接收文件", p);
+        }
+        for p in expand_dir_pattern(h, &["Downloads", "Feishu"]) {
+            push("飞书", "飞书下载目录", p);
+        }
+        for p in expand_dir_pattern(h, &["Documents", "Lark"]) {
+            push("飞书", "飞书文档目录", p);
+        }
+    }
+
+    #[cfg(windows)]
+    if let Some(ref d) = docs {
+        for p in expand_dir_pattern(d, &["WeChat Files", "*", "FileStorage", "File"]) {
+            push("微信", "微信接收文件", p);
+        }
+        for p in expand_dir_pattern(d, &["xwechat_files", "*", "msg", "file"]) {
+            push("微信", "微信接收文件（新版）", p);
+        }
+        for p in expand_dir_pattern(d, &["WXWork", "*", "Cache", "File"]) {
+            push("企业微信", "企业微信接收文件", p);
+        }
+        for p in expand_dir_pattern(d, &["DingTalk"]) {
+            push("钉钉", "钉钉接收文件", p);
+        }
+        for p in expand_dir_pattern(d, &["Feishu"]) {
+            push("飞书", "飞书接收文件", p);
+        }
+        for p in expand_dir_pattern(d, &["Lark"]) {
+            push("飞书", "飞书接收文件", p);
+        }
+        for p in expand_dir_pattern(d, &["Tencent Files", "*", "FileRecv"]) {
+            push("QQ", "QQ 接收文件", p);
+        }
+    }
+
+    if let Some(desktop) = dirs::desktop_dir() {
+        push("常用", "桌面", desktop);
+    }
+    if let Some(download) = dirs::download_dir() {
+        push("常用", "下载目录", download);
+    }
+    if let Some(d) = docs {
+        push("常用", "文档目录", d);
+    } else if let Some(h) = home {
+        let fallback_docs = h.join("Documents");
+        if fallback_docs.is_dir() {
+            push("常用", "文档目录", fallback_docs);
+        }
+    }
+
+    out
 }
 
 #[tauri::command]

@@ -942,3 +942,34 @@ test("hover tooltip clamps inside viewport, flips near bottom edge and resolves 
   assert.equal(extractTooltipText({ title: "", ariaLabel: "清空搜索", isCompactIconControl: true }), "清空搜索");
   assert.equal(extractTooltipText({ title: "", ariaLabel: "非图标长按钮", isCompactIconControl: false }), "");
 });
+
+test("smart clipboard sense detects timestamps, tracking URLs, compact JSON and sensitive data safely", () => {
+  const { detectClipboardSense } = helpers("clipboardSense");
+
+  // 10-digit Unix timestamp
+  const ts = detectClipboardSense("1735219200");
+  assert.equal(ts.kind, "timestamp");
+  assert.match(ts.output, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+
+  // Non-timestamp small number is ignored
+  assert.equal(detectClipboardSense("1234567890" === "0" ? "" : "12345"), null);
+
+  // Tracking URL stripped cleanly while keeping legitimate params
+  const url = detectClipboardSense("https://example.com/item?id=42&utm_source=wechat&spm=a21.1&fbclid=xyz");
+  assert.equal(url.kind, "url");
+  assert.equal(url.output, "https://example.com/item?id=42");
+  assert.equal(detectClipboardSense("https://example.com/item?id=42"), null);
+
+  // Compact JSON formatted; already pretty-printed JSON does not retrigger
+  const json = detectClipboardSense('{"orderId":1001,"status":"paid"}');
+  assert.equal(json.kind, "json");
+  assert.ok(json.output.includes("\n"));
+  assert.equal(detectClipboardSense(json.output), null);
+
+  // Sensitive phone & email masked; masked result does not retrigger
+  const sens = detectClipboardSense("联系张三 13812345678 或 zhangsan@company.com");
+  assert.equal(sens.kind, "sensitive");
+  assert.ok(sens.output.includes("138****5678"));
+  assert.ok(sens.output.includes("zh***@company.com"));
+  assert.equal(detectClipboardSense(sens.output), null);
+});

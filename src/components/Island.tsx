@@ -4,7 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CompanionUpdate } from "./CompanionUpdate";
+import { CompanionSense } from "./CompanionSense";
 import type { UpdateHint } from "../companionUpdate";
+import {
+  detectClipboardSense,
+  readSenseEnabled,
+  type ClipboardSense,
+} from "../clipboardSense";
 import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 
 import { usePocket } from "../usePocket";
@@ -60,10 +66,18 @@ export function Island({
   const browsing = useRef(false);
   const frameRequest = useRef(0);
   const [openMode, setOpenMode] = useState(readOpenMode);
+  const [senseEnabled, setSenseEnabled] = useState(readSenseEnabled);
+  const senseEnabledRef = useRef(senseEnabled);
+  senseEnabledRef.current = senseEnabled;
+  const [sense, setSense] = useState<ClipboardSense | null>(null);
+  const lastSenseOutput = useRef("");
   const [summonLabel, setSummonLabel] = useState(summon);
   const [mood, setMood] = useState<MoodNotice>();
   const [hint, setHint] = useState<UpdateHint>();
-  const [tray, setTray] = useState<"pocket" | "update" | null>(null);
+  const [tray, setTray] = useState<"pocket" | "update" | "sense" | null>(null);
+  const trayRef = useRef(tray);
+  trayRef.current = tray;
+  const hiddenRef = useRef(false);
   const [hidden, setHidden] = useState(false);
   const [greeting, setGreeting] = useState(0);
   const [hovered, setHovered] = useState(false);
@@ -110,6 +124,21 @@ export function Island({
     setTray(open ? "update" : null);
     expand(open);
   }, [expand]);
+  const expandSense = useCallback((open: boolean) => {
+    setTray((prev) => (open ? "sense" : prev === "sense" ? null : prev));
+    expand(open);
+  }, [expand]);
+  const dismissSense = useCallback(() => {
+    setSense(null);
+  }, []);
+  const applySense = useCallback((item: ClipboardSense) => {
+    lastSenseOutput.current = item.output.trim();
+    setSense(null);
+    void api
+      .copyText(item.output)
+      .then(() => setMood({ mood: "happy", text: "已递给你" }))
+      .catch(() => setMood({ mood: "catch", text: "复制失败" }));
+  }, []);
 
   // Only explicit full-pocket actions should open the launcher.
   function openPocket() {
@@ -189,10 +218,28 @@ export function Island({
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
     const feedback = listen<string>("pocket-feedback", ({ payload }) => setMood({ mood: "catch", text: payload }));
-    const close = listen("pocket-close", () => { setHidden(true); flight.stop(); resetOrbit((n) => n + 1); });
+    const close = listen("pocket-close", () => {
+      hiddenRef.current = true;
+      setHidden(true);
+      setSense(null);
+      flight.stop();
+      resetOrbit((n) => n + 1);
+    });
     const hoverPref = listen<OpenMode>("hover-open", ({ payload }) => {
       clearHover();
       setOpenMode(payload);
+    });
+    const sensePref = listen<boolean>("sense-pref", ({ payload }) => {
+      setSenseEnabled(payload);
+      if (!payload) setSense(null);
+    });
+    const sensed = listen<string>("clipboard-sensed", ({ payload }) => {
+      if (!senseEnabledRef.current || hiddenRef.current) return;
+      if (trayRef.current === "pocket" || trayRef.current === "update") return;
+      const trimmed = payload.trim();
+      if (!trimmed || trimmed === lastSenseOutput.current) return;
+      const next = detectClipboardSense(trimmed);
+      if (next) setSense(next);
     });
     const shortcutChanged = listen<string>("summon-shortcut-changed", ({ payload }) => {
       setSummonLabel(formatSummonKey(payload));
@@ -213,6 +260,7 @@ export function Island({
     const updates = listen<UpdateHint>("update-hint", ({ payload }) => setHint(payload));
     void updates.then(sync);
     const greet = listen("greet", () => {
+      hiddenRef.current = false;
       flight.stop(false);
       setHidden(false);
       setGreeting((n) => n + 1);
@@ -231,6 +279,8 @@ export function Island({
       pocketDrag.then((off) => off());
       pointer.then((off) => off());
       hoverPref.then((off) => off());
+      sensePref.then((off) => off());
+      sensed.then((off) => off());
       shortcutChanged.then((off) => off());
       react.then((off) => off());
       updates.then((off) => off());
@@ -389,13 +439,24 @@ export function Island({
           </span>
         ) : null}
       </button>
-      {hint?.version && tray !== "pocket" && !moving && !flight.flying && !timing && !mood?.text
+      {sense && tray !== "pocket" && tray !== "update" && !hidden && !moving && !flight.flying && !drag && (
+        <CompanionSense
+          key={sense.kind + ":" + sense.output}
+          sense={sense}
+          expand={expandSense}
+          offsetY={offset[1]}
+          reverse={dock.dock_x < 0.5}
+          onApply={applySense}
+          onDismiss={dismissSense}
+        />
+      )}
+      {hint?.version && tray !== "pocket" && !sense && !moving && !flight.flying && !timing && !mood?.text
         && (tray === "update" || (!drag && !remaining)) && (
         <CompanionUpdate key={orbitKey + "-" + hint.version} hint={hint} expand={expandUpdate}
           offsetY={offset[1]} reverse={dock.dock_x < 0.5} hasPocket={pocket > 0} />
       )}
       {/* Keep an expanded tray mounted during drag so the native target stays under the pointer. */}
-      {pocket > 0 && tray !== "update" && !moving && !flight.flying && !timing && !mood?.text && (
+      {pocket > 0 && tray !== "update" && !sense && !moving && !flight.flying && !timing && !mood?.text && (
         <PocketOrbit key={orbitKey} count={pocket} recent={recent} folders={previewFolders ?? new Set(folders)} side={side} offsetX={offset[0]}
           pointer={pocketPointer} receiving={drag}
           remove={onRemove ?? remove}

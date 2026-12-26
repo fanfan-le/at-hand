@@ -14,6 +14,11 @@ export interface QuickItem {
   updatedAt: number;
 }
 
+export interface MatchedLine {
+  line: number;
+  text: string;
+}
+
 export interface IndexedFile {
   id: string;
   path: string;
@@ -23,7 +28,15 @@ export interface IndexedFile {
   modifiedAt: number;
   snippet: string;
   contentPreview: string;
+  matchedLines?: MatchedLine[];
   ocrUsed: boolean;
+}
+
+export interface DiscoveredDir {
+  app: string;
+  label: string;
+  path: string;
+  watched: boolean;
 }
 
 export interface ClipboardEntry {

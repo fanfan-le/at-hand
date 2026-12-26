@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
   ClipboardEntry,
+  DiscoveredDir,
   IndexStats,
   QuickItem,
   QuickKind,
@@ -430,5 +431,21 @@ export const api = {
   async setSummonRecording(active: boolean): Promise<void> {
     if (!isTauriEnv()) return;
     return invoke("set_summon_recording", { active });
+  },
+
+  async setSensePref(enabled: boolean): Promise<void> {
+    if (!isTauriEnv()) return;
+    return invoke("set_sense_pref", { enabled });
+  },
+
+  async discoverChatDirs(): Promise<DiscoveredDir[]> {
+    if (!isTauriEnv()) {
+      return [
+        { app: "微信", label: "微信接收文件（示例）", path: "~/Documents/WeChat Files/FileStorage/File", watched: false },
+        { app: "企业微信", label: "企业微信接收文件（示例）", path: "~/Documents/WXWork/Cache/File", watched: false },
+        { app: "飞书", label: "飞书下载目录（示例）", path: "~/Downloads/Feishu", watched: false },
+      ];
+    }
+    return invoke<DiscoveredDir[]>("discover_chat_dirs");
   },
 };

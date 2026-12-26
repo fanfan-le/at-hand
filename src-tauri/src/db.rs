@@ -1,4 +1,4 @@
-use crate::models::{AppSettings, ClipboardEntry, IndexedFile, QuickItem};
+use crate::models::{AppSettings, ClipboardEntry, IndexedFile, MatchedLine, QuickItem};
 use chrono::Utc;
 use pinyin::ToPinyin;
 use rusqlite::{params, Connection, Result};
@@ -461,6 +461,7 @@ impl Database {
             Ok(IndexedFile {
                 id: r.get(0)?,
                 snippet: make_file_snippet(&path, &content, &cleaned),
+                matched_lines: extract_matched_lines(&content, &cleaned, 8),
                 path,
                 name: r.get(2)?,
                 ext: r.get(3)?,
@@ -619,6 +620,7 @@ impl Database {
                     Ok(IndexedFile {
                         id: r.get(0)?,
                         snippet: make_file_snippet(&path, &content, query),
+                        matched_lines: extract_matched_lines(&content, query, 8),
                         path,
                         name: r.get(2)?,
                         ext: r.get(3)?,
@@ -695,6 +697,7 @@ impl Database {
             modified_at,
             snippet,
             content_preview,
+            matched_lines: Vec::new(),
             ocr_used: false,
         })
     }
@@ -1205,11 +1208,87 @@ fn take_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+fn extract_matched_lines(content: &str, query: &str, max_lines: usize) -> Vec<MatchedLine> {
+    if content.is_empty() || max_lines == 0 {
+        return Vec::new();
+    }
+    let terms: Vec<String> = query
+        .split(|c: char| c.is_whitespace() || c == '/' || c == '\\')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .take(6)
+        .collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+
+    let mut scored: Vec<(bool, usize, usize, String)> = Vec::new();
+    for (idx, raw_line) in content.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        let mut hits = 0usize;
+        let mut first_byte: Option<usize> = None;
+        for term in &terms {
+            if let Some(pos) = lower.find(term.as_str()) {
+                hits += 1;
+                first_byte = Some(first_byte.map_or(pos, |prev| prev.min(pos)));
+            }
+        }
+        if hits == 0 {
+            continue;
+        }
+        let total_chars = trimmed.chars().count();
+        let text = if total_chars <= 240 {
+            trimmed.to_string()
+        } else {
+            let char_pos = first_byte.map(|b| lower[..b].chars().count()).unwrap_or(0);
+            let start = char_pos.saturating_sub(60);
+            let excerpt: String = trimmed.chars().skip(start).take(220).collect();
+            let prefix = if start > 0 { "…" } else { "" };
+            let suffix = if start + 220 < total_chars { "…" } else { "" };
+            format!("{prefix}{excerpt}{suffix}")
+        };
+        scored.push((hits == terms.len(), hits, idx + 1, text));
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let mut seen = std::collections::HashSet::new();
+    let mut picked: Vec<MatchedLine> = Vec::new();
+    for (_, _, line, text) in scored {
+        if seen.insert(text.clone()) {
+            picked.push(MatchedLine { line, text });
+            if picked.len() >= max_lines {
+                break;
+            }
+        }
+    }
+    picked.sort_by_key(|m| m.line);
+    picked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     // Backfill must not reorder favorites or overwrite edits made during a slow network request.
+    #[test]
+    fn extract_matched_lines_finds_deep_document_rows_utf8_safely() {
+        let mut body = String::new();
+        for i in 1..=120 {
+            body.push_str(&format!("第{i}行 常规日志内容\n"));
+        }
+        body.push_str("第121行 客户：山谷科技 报销单号 BX-2026-088 金额 12800 元\n");
+        body.push_str("第122行 备注：仅含 报销单号 字样\n");
+        let hits = extract_matched_lines(&body, "报销单号 BX-2026-088", 5);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].line, 121);
+        assert!(hits[0].text.contains("BX-2026-088"));
+        assert_eq!(hits[1].line, 122);
+    }
+
     #[test]
     fn website_refresh_preserves_newer_edits_and_search_order() {
         let db = Database {

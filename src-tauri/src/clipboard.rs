@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tauri::{Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 #[derive(Default)]
 struct History {
@@ -116,7 +116,7 @@ pub async fn history_image(
 }
 
 // Drop oldest frames before exceeding either memory or entry limit.
-fn remember(log: &mut History, image: arboard::ImageData<'static>) {
+fn remember(log: &mut History, image: arboard::ImageData<'static>) -> bool {
     const LIMIT: usize = 48 * 1024 * 1024;
     if image.bytes.len() > LIMIT
         || log
@@ -124,7 +124,7 @@ fn remember(log: &mut History, image: arboard::ImageData<'static>) {
             .first()
             .is_some_and(|f| f.1.width == image.width && f.1.bytes == image.bytes)
     {
-        return;
+        return false;
     }
     log.frames
         .insert(0, (uuid::Uuid::new_v4().to_string(), image));
@@ -132,9 +132,10 @@ fn remember(log: &mut History, image: arboard::ImageData<'static>) {
     {
         log.frames.pop();
     }
+    true
 }
 
-pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool>) {
+pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let secret_re = Regex::new(
             r"(?i)(BEGIN\s+[A-Z ]*PRIVATE KEY|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[a-zA-Z0-9\._\-]{30,})",
@@ -186,11 +187,17 @@ pub fn spawn_clipboard_watcher(db: Arc<Mutex<Database>>, enabled: Arc<AtomicBool
                     if let Ok(guard) = db.lock() {
                         let _ = guard.insert_clipboard(trimmed, kind);
                     }
+                    let _ = app.emit_to("island", "clipboard-sensed", trimmed);
+                    let _ = app.emit_to("main", "clipboard-sensed", trimmed);
                 } else {
                     log.last = Some(seq);
                     if log.images {
                         if let Ok(image) = cb.get_image() {
-                            remember(&mut log, image);
+                            if remember(&mut log, image) {
+                                drop(access);
+                                drop(log);
+                                let _ = app.emit_to("main", "clipboard-image-added", ());
+                            }
                         }
                     }
                 }
