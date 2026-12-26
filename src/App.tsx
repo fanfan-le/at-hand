@@ -1276,11 +1276,39 @@ export function App() {
                 {arcade ? <PixelIcon name="add" /> : <Plus size={16} />}
                 <span>新增</span>
               </button>
-              {updateState.available && (
-                <button onClick={openUpdates} title="有可用更新" aria-label="查看更新">
-                  <CloudDownload size={16} />
-                </button>
-              )}
+              <button
+                className="update-trigger"
+                data-available={updateState.available}
+                data-checking={updateState.checking}
+                disabled={updateState.checking}
+                onClick={() => {
+                  if (updateState.available || updateState.downloading) openUpdates();
+                  else void handleCheckUpdate(false);
+                }}
+                title={
+                  updateState.downloading
+                    ? `正在下载更新 ${updateState.progress ?? 0}%`
+                    : updateState.checking
+                      ? "正在检查更新…"
+                      : updateState.available && updateState.version
+                        ? `发现新版本 v${updateState.version} · 点击查看并更新`
+                        : "检查更新"
+                }
+                aria-label={
+                  updateState.available
+                    ? "查看可用更新"
+                    : updateState.checking
+                      ? "正在检查更新"
+                      : "检查更新"
+                }
+              >
+                {updateState.checking ? (
+                  <RefreshCw size={15} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <CloudDownload size={16} aria-hidden="true" />
+                )}
+                {updateState.available && <i className="update-dot" aria-hidden="true" />}
+              </button>
               {(isTauriEnv() || !smallScreen) && (
                 <button
                   onClick={resize}

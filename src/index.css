@@ -93,6 +93,23 @@ textarea:focus-visible {
   min-width: 29px;
   min-height: 29px;
 }
+.tools .update-trigger {
+  position: relative;
+}
+.tools .update-trigger[data-available="true"] {
+  color: var(--accent);
+}
+.tools .update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ee4253;
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none;
+}
 .tools .dock-close {
   margin-left: 5px;
   padding-inline: 9px;

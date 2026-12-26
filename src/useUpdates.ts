@@ -64,10 +64,13 @@ export function useUpdates(notify: (message: string) => void) {
         retryOnline.current = false;
         if (!update) {
           setState({ ...idle, upToDate: !silent });
+          if (!silent) notify("当前已是最新版本");
           return;
         }
         const { version, body } = update;
+        if (!silent) dismiss("");
         setState({ checking: false, available: true, version, body });
+        if (!silent) notify(`发现新版本 v${version}`);
         if (announced.current !== version) {
           announced.current = version;
           if (silent) void announce(version);
@@ -76,13 +79,16 @@ export function useUpdates(notify: (message: string) => void) {
         // A transient failure keeps the last verified update available for manual retry.
         nextCheck.current = Date.now() + retry;
         retryOnline.current = true;
-        if (mounted.current)
+        if (mounted.current) {
+          const message = "暂时无法检查更新 · " + String(err);
           setState((prev) => ({
             ...prev,
             checking: false,
             upToDate: false,
-            error: silent ? undefined : "暂时无法检查更新 · " + String(err),
+            error: silent ? undefined : message,
           }));
+          if (!silent) notify(message);
+        }
       } finally {
         busy.current = false;
         // Schedule from completion, including manual checks. A fixed retry poll can slip by 15 minutes.
