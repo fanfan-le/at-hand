@@ -354,7 +354,7 @@ export function VdiBrowser({
       </div>
       <div className="vdi-location">
         {stack.length > 1 && (
-          <button aria-label="上一级" onClick={() => navigate(stack.slice(0, -1))}>
+          <button aria-label="上一级" title="返回上一级文件夹" onClick={() => navigate(stack.slice(0, -1))}>
             <ArrowUp size={15} />
           </button>
         )}

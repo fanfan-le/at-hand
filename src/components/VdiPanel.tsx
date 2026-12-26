@@ -425,6 +425,7 @@ export function VdiPanel({
                             <button
                               disabled={busy}
                               className="p-1"
+                              title="移出待投递清单"
                               aria-label={"移除 " + basename(path)}
                               onClick={() => removePending([path])}
                             >

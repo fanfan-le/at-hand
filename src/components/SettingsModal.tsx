@@ -461,6 +461,7 @@ export const SettingsModal: React.FC<Props> = ({
           <button
             autoFocus
             aria-label="关闭设置"
+            title="关闭设置 (Esc)"
             onClick={requestClose}
             className="p-1 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-200/65"
           >
@@ -800,6 +801,8 @@ export const SettingsModal: React.FC<Props> = ({
                       <span className="truncate">{dir}</span>
                       <button
                         type="button"
+                        aria-label="移除监控目录"
+                        title="移除此监控目录"
                         onClick={() => handleRemoveWatchDir(dir)}
                         className="p-1 text-slate-600 hover:text-rose-700 shrink-0"
                       >

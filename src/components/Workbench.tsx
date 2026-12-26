@@ -194,7 +194,7 @@ export function Workbench({
               <button onClick={() => run(() => queue(false))}>结束</button>
             </>
           )}
-          <button autoFocus aria-label="关闭工具箱" disabled={busy} onClick={close}>
+          <button autoFocus aria-label="关闭工具箱" title="关闭工具箱 (Esc)" disabled={busy} onClick={close}>
             <X size={17} />
           </button>
         </header>

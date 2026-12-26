@@ -263,7 +263,7 @@ export function RecordPreview({ asset, onClose, notify, onAddPocket, onSendVdi }
             </button>
           </div>
 
-          <button type="button" className="rec-preview-close" aria-label="关闭预览" onClick={onClose}>
+          <button type="button" className="rec-preview-close" title="关闭预览 (Esc)" aria-label="关闭预览" onClick={onClose}>
             <X size={16} />
           </button>
         </div>

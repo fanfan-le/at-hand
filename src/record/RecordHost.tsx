@@ -405,7 +405,7 @@ function RecordPicker({
           {busy ? "启动中…" : "开始录制"}
         </button>
 
-        <button type="button" className="rec-cancel-btn" aria-label="取消录屏" onClick={cancel}>
+        <button type="button" className="rec-cancel-btn" title="取消录屏 (Esc)" aria-label="取消录屏" onClick={cancel}>
           <X size={15} />
         </button>
       </div>

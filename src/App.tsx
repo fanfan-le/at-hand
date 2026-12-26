@@ -1332,6 +1332,7 @@ export function App() {
               {searchText ? (
                 <button
                   aria-label="清空搜索"
+                  title="清空搜索 (Esc)"
                   onClick={() => {
                     changeSearch("");
                     inputRef.current?.focus();
@@ -1459,7 +1460,7 @@ export function App() {
               <button
                 key={key}
                 aria-pressed={!pocketOpen && !vdiOpen && scope === key}
-                title={modifier + (i + 1)}
+                title={`${key === "all" ? (query ? "全部结果" : "最近访问") : label} (${modifier}${i + 1})`}
                 onClick={() => changeScope(key)}
               >
                 <span className="scope-icon" aria-hidden="true">

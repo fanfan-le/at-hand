@@ -111,6 +111,7 @@ export function ProblemReport({ intake, screenshot, run, busy }: Props) {
               <strong>图 {i + 1}</strong>
               <button
                 aria-label="上移"
+                title="上移"
                 disabled={!i}
                 onClick={() => update({ figures: moveFigure(figures, i, -1) })}
               >
@@ -118,6 +119,7 @@ export function ProblemReport({ intake, screenshot, run, busy }: Props) {
               </button>
               <button
                 aria-label="下移"
+                title="下移"
                 disabled={i === figures.length - 1}
                 onClick={() => update({ figures: moveFigure(figures, i, 1) })}
               >
@@ -125,6 +127,7 @@ export function ProblemReport({ intake, screenshot, run, busy }: Props) {
               </button>
               <button
                 aria-label="移除截图"
+                title="移除这张截图"
                 onClick={() => update({ figures: figures.filter((f) => f !== figure) })}
               >
                 <Trash2 size={14} />

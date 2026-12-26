@@ -104,6 +104,7 @@ export const QuickItemModal: React.FC<Props> = ({ initial = null, defaultKind, o
           </h2>
           <button
             aria-label="关闭编辑"
+            title="关闭 (Esc)"
             onClick={onClose}
             className="p-1 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-200/65"
           >

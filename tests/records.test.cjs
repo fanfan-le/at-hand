@@ -912,3 +912,33 @@ test("search highlighting, path completion and custom summon shortcuts work acro
     [{ text: "plain text", hit: false }],
   );
 });
+
+test("hover tooltip clamps inside viewport, flips near bottom edge and resolves icon labels", () => {
+  const { placeTooltip, extractTooltipText } = helpers("tooltip");
+
+  // Top-right toolbar icon flips inside right edge and opens below
+  const topRight = placeTooltip(
+    { left: 520, top: 10, right: 548, bottom: 38, width: 28, height: 28 },
+    { width: 120, height: 28 },
+    { width: 552, height: 336 },
+  );
+  assert.equal(topRight.placement, "bottom");
+  assert.equal(topRight.left, 552 - 120 - 8);
+  assert.equal(topRight.top, 45);
+
+  // Bottom footer button flips above anchor
+  const footer = placeTooltip(
+    { left: 20, top: 300, right: 90, bottom: 328, width: 70, height: 28 },
+    { width: 100, height: 28 },
+    { width: 552, height: 336 },
+  );
+  assert.equal(footer.placement, "top");
+  assert.equal(footer.top, 300 - 28 - 7);
+  assert.equal(footer.left, 8);
+
+  // Text resolution prefers data-tip > title > aria-label on compact icon buttons
+  assert.equal(extractTooltipText({ dataTip: "自定义", title: "原生", ariaLabel: "标签", isCompactIconControl: true }), "自定义");
+  assert.equal(extractTooltipText({ title: "检查更新", ariaLabel: "更新", isCompactIconControl: true }), "检查更新");
+  assert.equal(extractTooltipText({ title: "", ariaLabel: "清空搜索", isCompactIconControl: true }), "清空搜索");
+  assert.equal(extractTooltipText({ title: "", ariaLabel: "非图标长按钮", isCompactIconControl: false }), "");
+});

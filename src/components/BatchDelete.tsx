@@ -132,6 +132,7 @@ export function BatchDelete({ batch, onClose, onDeleted, queued }: Props) {
             autoFocus
             onClick={cancel}
             disabled={busy}
+            title={review ? "返回选择" : "退出多选 (Esc)"}
             aria-label={review ? "返回选择" : "退出多选"}
           >
             <X size={17} />
