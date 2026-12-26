@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "
 import {
   ArrowRight,
   ArrowUp,
+  ArrowUpDown,
   Check,
+  Copy,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -12,44 +14,70 @@ import {
   Plus,
 } from "lucide-react";
 import { overPocket } from "../pocket";
-import { api } from "../api";
+import { api, isTauriEnv } from "../api";
+import { formatFileSize, relativeTime } from "../launcher";
 
 export const basename = (path: string) => path.split(/[\\/]/).pop() || path;
-type Entry = { path: string; folder: boolean };
+type Entry = { path: string; folder: boolean; size?: number; modifiedAt?: number };
 
 // Ignore a late directory response when the user changes folder or closes the pane.
-function useListing(root: string, path: string, target: boolean, filter = "") {
+function useListing(
+  root: string,
+  path: string,
+  target: boolean,
+  filter = "",
+  refreshKey = 0,
+  sortMode: "newest" | "name" = "name",
+) {
   const [limit, setLimit] = useState(100);
   const [rows, setRows] = useState<Entry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("正在读取…");
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     setMessage("正在读取…");
-    setRows([]);
     setLimit(100);
     const request = root
       ? api.listVdiFolder(root, path, target)
       : api
           .searchAll("", "files", "all", [])
-          .then(({ files }) => files.map(({ path }) => ({ path, folder: false })));
+          .then(({ files }) =>
+            files.map(({ path, size, modifiedAt }) => ({ path, folder: false, size, modifiedAt })),
+          );
     request
       .then((items) => {
         if (!alive) return;
         setRows(items);
+        setLoading(false);
         setMessage(items.length ? "" : root ? "文件夹为空" : "暂无最近文件，请选择本机文件夹");
       })
       .catch((error) => {
-        if (alive) setMessage(String(error));
+        if (alive) {
+          setRows([]);
+          setLoading(false);
+          setMessage(String(error));
+        }
       });
     return () => {
       alive = false;
     };
-  }, [root, path, target]);
+  }, [root, path, target, refreshKey]);
   // Large download folders should not mount thousands of interactive rows on the first paint.
   const keyword = filter.trim().toLowerCase();
-  const matches = keyword
+  const filtered = keyword
     ? rows.filter((row) => basename(row.path).toLowerCase().includes(keyword))
     : rows;
+  const matches = target
+    ? [...filtered].sort((a, b) => {
+        if (sortMode === "newest") {
+          const diff = (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0);
+          if (diff !== 0) return diff;
+        }
+        if (a.folder !== b.folder) return a.folder ? -1 : 1;
+        return basename(a.path).toLowerCase().localeCompare(basename(b.path).toLowerCase());
+      })
+    : filtered;
   const more = limit < matches.length && (
     <button className="vdi-add w-full" onClick={() => setLimit((count) => count + 100)}>
       加载更多 · 还有 {matches.length - limit} 项
@@ -57,6 +85,8 @@ function useListing(root: string, path: string, target: boolean, filter = "") {
   );
   return {
     rows: matches.slice(0, limit),
+    total: matches.length,
+    loading,
     message: message || (!matches.length ? "没有匹配的文件或文件夹" : ""),
     more,
   };
@@ -70,22 +100,112 @@ export function EntryIcon({ path, folder }: Entry) {
   return <FileText size={17} color={/\.pdf$/i.test(path) ? "#cb5350" : "#3576c5"} />;
 }
 
-// The inbox view is read-only, with no reverse transfer or child navigation.
+// Live read-only listing of files already inside the VDI target directory.
 export function Inbox({
   folder,
+  filter = "",
+  refreshKey = 0,
+  embedded = false,
+  onPickFiles,
 }: {
   /** Confirmed or explicitly chosen import path. */ folder: string;
+  /** Optional filename filter synced with the launcher search field. */ filter?: string;
+  /** Increment to re-read directory contents after delivery or panel focus. */ refreshKey?: number;
+  /** Render inline below the pending delivery list without creating a nested scroll box. */ embedded?: boolean;
+  /** Optional quick trigger to add files when viewing existing items. */ onPickFiles?: () => void;
 }) {
-  const { rows, message, more } = useListing(folder, folder, true);
+  const [sortMode, setSortMode] = useState<"newest" | "name">("newest");
+  const [copiedPath, setCopiedPath] = useState("");
+  const { rows, total, loading, message, more } = useListing(
+    folder,
+    folder,
+    true,
+    filter,
+    refreshKey,
+    sortMode,
+  );
+  const desktop = isTauriEnv();
+
+  function copyInboxPath(path: string) {
+    void api
+      .copyText(path)
+      .then(() => {
+        setCopiedPath(path);
+        window.setTimeout(() => setCopiedPath((prev) => (prev === path ? "" : prev)), 1500);
+      })
+      .catch(() => {});
+  }
+
   return (
-    <div className="vdi-scroll" aria-label="目录已有文件">
-      {message && <p>{message}</p>}
-      {rows.map((row) => (
-        <div className="vdi-row" key={row.path} title={row.path}>
-          <EntryIcon {...row} />
-          <span className="truncate">{basename(row.path)}</span>
+    <div
+      className={embedded ? "vdi-inbox-embedded" : "vdi-scroll vdi-inbox-list"}
+      aria-label="目录已有文件"
+    >
+      <div className="vdi-inbox-bar">
+        <span>目录已有文件{!loading ? ` (${total})` : ""}</span>
+        <div className="vdi-inbox-controls">
+          {total > 1 && (
+            <button
+              type="button"
+              onClick={() => setSortMode((m) => (m === "newest" ? "name" : "newest"))}
+              title={sortMode === "newest" ? "当前按最新修改排序，点击切换按名称" : "当前按名称排序，点击切换按最新修改"}
+            >
+              <ArrowUpDown size={12} />
+              {sortMode === "newest" ? "最新" : "名称"}
+            </button>
+          )}
+          {!embedded && onPickFiles && (
+            <button type="button" onClick={onPickFiles} title="选择文件加入投递清单">
+              <Plus size={13} />添加文件
+            </button>
+          )}
         </div>
-      ))}
+      </div>
+      {message && <p className="vdi-inbox-note">{message}</p>}
+      {rows.map((row) => {
+        const meta = [
+          row.modifiedAt ? relativeTime(row.modifiedAt) : "",
+          row.folder ? "文件夹" : row.size ? formatFileSize(row.size) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <div
+            className="vdi-row vdi-inbox-row"
+            key={row.path}
+            title={desktop ? row.path + "（双击在文件夹中定位）" : row.path}
+            onDoubleClick={() => {
+              if (desktop) void api.revealInFolder(row.path, row.folder).catch(() => {});
+            }}
+          >
+            <EntryIcon {...row} />
+            <div className="vdi-inbox-copy">
+              <span className="truncate">{basename(row.path)}</span>
+              {meta && <small className="truncate vdi-inbox-meta">{meta}</small>}
+            </div>
+            <div className="vdi-inbox-actions" onDoubleClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                title={copiedPath === row.path ? "已复制路径" : "复制完整路径"}
+                aria-label={"复制路径 " + basename(row.path)}
+                onClick={() => copyInboxPath(row.path)}
+              >
+                {copiedPath === row.path ? <Check size={13} /> : <Copy size={13} />}
+              </button>
+              {desktop && (
+                <button
+                  type="button"
+                  title={row.folder ? "打开文件夹" : "在文件夹中定位"}
+                  aria-label={(row.folder ? "打开文件夹 " : "定位 ") + basename(row.path)}
+                  onClick={() => void api.revealInFolder(row.path, row.folder).catch(() => {})}
+                >
+                  <FolderOpen size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
       {more}
     </div>
   );

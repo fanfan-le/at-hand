@@ -10,7 +10,7 @@ import { PocketOrbit, usePocketCatch } from "../../assets/PocketOrbit";
 import { usePocket } from "../usePocket";
 import { previewDrop } from "../pocket";
 import { islandHover } from "../islandHover";
-import { isMac, summon } from "../launcher";
+import { formatSummonKey, isMac, summon } from "../launcher";
 import { api, isTauriEnv } from "../api";
 
 import { reduceMotion, useFlight } from "./useFlight";
@@ -60,6 +60,7 @@ export function Island({
   const browsing = useRef(false);
   const frameRequest = useRef(0);
   const [openMode, setOpenMode] = useState(readOpenMode);
+  const [summonLabel, setSummonLabel] = useState(summon);
   const [mood, setMood] = useState<MoodNotice>();
   const [hint, setHint] = useState<UpdateHint>();
   const [tray, setTray] = useState<"pocket" | "update" | null>(null);
@@ -193,6 +194,13 @@ export function Island({
       clearHover();
       setOpenMode(payload);
     });
+    const shortcutChanged = listen<string>("summon-shortcut-changed", ({ payload }) => {
+      setSummonLabel(formatSummonKey(payload));
+    });
+    void api
+      .getSettings()
+      .then((s) => setSummonLabel(formatSummonKey(s.shortcut)))
+      .catch(() => {});
     const pocketDrag = listen<boolean>("pocket-drag", ({ payload }) => {
       trackDrop(payload);
     });
@@ -223,6 +231,7 @@ export function Island({
       pocketDrag.then((off) => off());
       pointer.then((off) => off());
       hoverPref.then((off) => off());
+      shortcutChanged.then((off) => off());
       react.then((off) => off());
       updates.then((off) => off());
       greet.then((off) => off());
@@ -351,7 +360,7 @@ export function Island({
             onOpen();
           }
         }}
-        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summon}，右键打开随手口袋，拖入文件或文件夹暂存，拖动调整位置，顶部松手开伞，按住 Shift 停靠`}
+        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summonLabel}，右键打开随手口袋，拖入文件或文件夹暂存，拖动调整位置，顶部松手开伞，按住 Shift 停靠`}
         aria-label={pocket > 0 ? `打开手边，灵宠叼住 ${pocket} 项` : "打开手边"}
       >
         {drag && <span className="island-drop-hint" role="status">松开暂存</span>}

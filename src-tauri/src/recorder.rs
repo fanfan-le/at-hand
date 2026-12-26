@@ -18,6 +18,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
 const MAX_RECORD_SECONDS: u32 = 180;
 const MAX_VIDEO_DIM: u32 = 1920;
@@ -67,6 +68,8 @@ pub struct ActiveRecordingMeta {
     pub show_cursor: bool,
     pub max_seconds: u32,
     pub native_encoder: bool,
+    pub pause_shortcut: Option<String>,
+    pub stop_shortcut: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -140,6 +143,79 @@ struct Inner {
     picker: Option<PickerSession>,
     capture: Option<ActiveCapture>,
     dirs: Vec<PathBuf>,
+    hotkeys: Vec<Shortcut>,
+}
+
+fn pause_hotkey() -> Shortcut {
+    Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyP)
+}
+
+fn stop_hotkey() -> Shortcut {
+    Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyS)
+}
+
+fn hotkey_label(letter: char) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌥⇧{letter}")
+    } else {
+        format!("Alt+Shift+{letter}")
+    }
+}
+
+fn register_hotkeys(app: &AppHandle) -> (Option<String>, Option<String>) {
+    let manager = app.global_shortcut();
+    let mut registered = Vec::new();
+    let mut pause_label = None;
+    let mut stop_label = None;
+
+    let pk = pause_hotkey();
+    if !manager.is_registered(pk) && manager.register(pk).is_ok() {
+        registered.push(pk);
+        pause_label = Some(hotkey_label('P'));
+    }
+    let sk = stop_hotkey();
+    if !manager.is_registered(sk) && manager.register(sk).is_ok() {
+        registered.push(sk);
+        stop_label = Some(hotkey_label('S'));
+    }
+    if let Ok(mut inner) = app.state::<RecorderState>().0.lock() {
+        inner.hotkeys = registered;
+    }
+    (pause_label, stop_label)
+}
+
+fn unregister_hotkeys(app: &AppHandle) {
+    let keys: Vec<Shortcut> = app
+        .state::<RecorderState>()
+        .0
+        .lock()
+        .map(|mut inner| inner.hotkeys.drain(..).collect())
+        .unwrap_or_default();
+    let manager = app.global_shortcut();
+    for key in keys {
+        let _ = manager.unregister(key);
+    }
+}
+
+/// Dispatch temporary recording hotkeys (Alt+Shift+P pause/resume, Alt+Shift+S finish).
+pub fn handle_shortcut(app: &AppHandle, shortcut: &Shortcut) -> bool {
+    let active_match = app
+        .state::<RecorderState>()
+        .0
+        .lock()
+        .is_ok_and(|inner| inner.capture.is_some() && inner.hotkeys.contains(shortcut));
+    if !active_match {
+        return false;
+    }
+    if *shortcut == pause_hotkey() {
+        let _ = app.emit_to("record-bar", "record:toggle-pause", ());
+        return true;
+    }
+    if *shortcut == stop_hotkey() {
+        let _ = app.emit_to("record-bar", "record:stop", ());
+        return true;
+    }
+    false
 }
 
 #[derive(Default)]
@@ -1134,6 +1210,7 @@ pub async fn record_begin(
         None
     };
 
+    let (pause_shortcut, stop_shortcut) = register_hotkeys(&app);
     let meta = ActiveRecordingMeta {
         width: out_w,
         height: out_h,
@@ -1142,6 +1219,8 @@ pub async fn record_begin(
         show_cursor: request.show_cursor,
         max_seconds: MAX_RECORD_SECONDS,
         native_encoder,
+        pause_shortcut,
+        stop_shortcut,
     };
     let stop = Arc::new(AtomicBool::new(false));
     let discard = Arc::new(AtomicBool::new(false));
@@ -1262,6 +1341,7 @@ pub async fn record_begin(
     let bar_win = match bar_build {
         Ok(win) => win,
         Err(e) => {
+            unregister_hotkeys(&app);
             if let Ok(mut inner) = app.state::<RecorderState>().0.lock() {
                 inner.capture = None;
             }
@@ -1803,6 +1883,7 @@ pub async fn record_finish_native(window: WebviewWindow) -> Result<RecordedAsset
         return Err("无效的录屏控制条窗口".into());
     }
     let app = window.app_handle().clone();
+    unregister_hotkeys(&app);
     let cap = {
         let state = app.state::<RecorderState>();
         let mut inner = state.0.lock().map_err(err)?;
@@ -1884,6 +1965,7 @@ pub async fn record_finish(
     let duration_ms = header_u64(&request, "x-duration-ms");
     let frames = header_u64(&request, "x-frames") as u32;
     let app = window.app_handle().clone();
+    unregister_hotkeys(&app);
     let cap = {
         let state = app.state::<RecorderState>();
         let mut inner = state.0.lock().map_err(err)?;
@@ -2052,6 +2134,7 @@ pub fn handle_window_destroyed(app: &AppHandle, label: &str) {
 }
 
 fn cancel_session(app: &AppHandle, defer_close: bool) {
+    unregister_hotkeys(app);
     let restore_main = {
         let state = app.state::<RecorderState>();
         let Ok(mut inner) = state.0.lock() else {
@@ -2079,6 +2162,7 @@ fn cancel_session(app: &AppHandle, defer_close: bool) {
 }
 
 pub fn cleanup(app: &AppHandle) {
+    unregister_hotkeys(app);
     let state = app.state::<RecorderState>();
     let Ok(mut inner) = state.0.lock() else {
         return;

@@ -11,6 +11,118 @@ export const isMac = /Mac/i.test(navigator.platform);
 export const modifier = isMac ? "⌘" : "Ctrl+";
 export const summon = isMac ? "⌥ Space" : "Alt + Space";
 
+export function formatSummonKey(shortcut?: string): string {
+  const raw = (shortcut || "Alt+Space").trim() || "Alt+Space";
+  return raw
+    .split("+")
+    .filter(Boolean)
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (lower === "alt" || lower === "option") return isMac ? "⌥" : "Alt";
+      if (lower === "super" || lower === "meta" || lower === "command" || lower === "cmd")
+        return isMac ? "⌘" : "Win";
+      if (lower === "ctrl" || lower === "control") return isMac ? "⌃" : "Ctrl";
+      if (lower === "shift") return isMac ? "⇧" : "Shift";
+      if (lower === "space") return "Space";
+      return part.length === 1 ? part.toUpperCase() : part;
+    })
+    .join(isMac ? " " : " + ");
+}
+
+const summonFunctionKey = /^F([1-9]|1\d|2[0-4])$/;
+
+export function summonChord(e: KeyboardEvent): string {
+  let code = summonFunctionKey.test(e.key) ? e.key : e.code;
+  if (!code || code === "Unidentified") {
+    if (e.key === " ") code = "Space";
+    else if (/^[a-z]$/i.test(e.key)) code = "Key" + e.key.toUpperCase();
+    else if (/^[0-9]$/.test(e.key)) code = "Digit" + e.key;
+  }
+  if (
+    code !== "Space" &&
+    !/^(Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(code) &&
+    !summonFunctionKey.test(code)
+  ) {
+    return "";
+  }
+  return [
+    e.ctrlKey && "Ctrl",
+    e.metaKey && "Super",
+    e.altKey && "Alt",
+    e.shiftKey && "Shift",
+    code.replace(/^(Key|Digit)/, ""),
+  ]
+    .filter(Boolean)
+    .join("+");
+}
+
+export function validateSummonKey(key: string): string {
+  if (!key) return "请按组合键（如 Alt+Space）或 F1–F24。";
+  if (key === "Alt+F4") return "Alt+F4 为系统关闭快捷键，请换一组按键。";
+  if (!summonFunctionKey.test(key) && !/^(Ctrl|Super|Alt)\+/.test(key)) {
+    return "呼出快捷键需包含 Ctrl、Alt 或 Command，或直接使用 F1–F24。";
+  }
+  return "";
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!bytes || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function folderCompletionPrefix(path: string): string {
+  const sep = /^[a-z]:\\/i.test(path) || path.startsWith("\\\\") ? "\\" : "/";
+  return path.endsWith("/") || path.endsWith("\\") ? path : path + sep;
+}
+
+export function highlightParts(text: string, query: string): { text: string; hit: boolean }[] {
+  const cleaned = query.trim().replace(/^["']|["']$/g, "");
+  if (!cleaned || !text) return [{ text, hit: false }];
+  const terms = Array.from(
+    new Set(
+      cleaned
+        .split(/[\s\\/]+/)
+        .map((t) => t.trim().toLowerCase())
+        .filter((t) => t.length >= 1),
+    ),
+  )
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 8);
+  if (!terms.length) return [{ text, hit: false }];
+
+  const lower = text.toLowerCase();
+  const spans: [number, number][] = [];
+  for (const term of terms) {
+    let from = 0;
+    while (from < lower.length) {
+      const idx = lower.indexOf(term, from);
+      if (idx < 0) break;
+      spans.push([idx, idx + term.length]);
+      from = idx + term.length;
+    }
+  }
+  if (!spans.length) return [{ text, hit: false }];
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: [number, number][] = [];
+  for (const [start, end] of spans) {
+    const prev = merged[merged.length - 1];
+    if (!prev || start > prev[1]) merged.push([start, end]);
+    else if (end > prev[1]) prev[1] = end;
+  }
+  const parts: { text: string; hit: boolean }[] = [];
+  let cursor = 0;
+  for (const [start, end] of merged) {
+    if (start > cursor) parts.push({ text: text.slice(cursor, start), hit: false });
+    parts.push({ text: text.slice(start, end), hit: true });
+    cursor = end;
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor), hit: false });
+  return parts;
+}
+
 // A blank form uses null, and a clipboard import has an empty id. Undefined means closed.
 export function isQuickDraft(item: QuickItem | null | undefined) {
   return item !== undefined && !item?.id;

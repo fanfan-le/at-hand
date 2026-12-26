@@ -125,9 +125,20 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let capture = MenuItem::with_id(app, "tray-capture", "区域截图", true, None::<&str>)?;
     let ocr = MenuItem::with_id(app, "tray-ocr", "框选识字", true, None::<&str>)?;
     let record = MenuItem::with_id(app, "tray-record", "屏幕录制", true, None::<&str>)?;
-    let divider = PredefinedMenuItem::separator(app)?;
+    let replay = MenuItem::with_id(app, "tray-replay", "回看刚才 30 秒", true, None::<&str>)?;
+    let div1 = PredefinedMenuItem::separator(app)?;
+    let island = MenuItem::with_id(app, "tray-island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
+    let reindex = MenuItem::with_id(app, "tray-reindex", "立即刷新本地索引", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "tray-update", "检查软件更新", true, None::<&str>)?;
+    let div2 = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "tray-quit", "退出手边", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &pocket, &capture, &ocr, &record, &divider, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open, &pocket, &capture, &ocr, &record, &replay, &div1, &island, &reindex, &update,
+            &div2, &quit,
+        ],
+    )?;
     let mut tray = TrayIconBuilder::with_id("at-hand")
         .tooltip("手边  |  左键打开，右键菜单")
         .menu(&menu)
@@ -153,6 +164,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             "tray-capture" => crate::start_capture(app, false),
             "tray-ocr" => crate::start_capture(app, true),
             "tray-record" => crate::start_recording(app),
+            "tray-replay" => crate::open_replay_from_tray(app),
+            "tray-island" => crate::toggle_island(app),
+            "tray-reindex" => crate::trigger_reindex_from_tray(app),
+            "tray-update" => crate::open_check_update_from_tray(app),
             "tray-quit" => confirm_exit(app),
             _ => {}
         });

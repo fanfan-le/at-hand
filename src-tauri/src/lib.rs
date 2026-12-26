@@ -1,4 +1,5 @@
 mod archive;
+mod autostart;
 mod clipboard;
 mod clipboard_write;
 mod commands;
@@ -37,6 +38,159 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct IslandEnabled(AtomicBool);
+
+// Track the active global summon shortcut so users can customize it without restarting.
+#[derive(Default)]
+struct SummonKey(Mutex<Option<Shortcut>>);
+
+impl SummonKey {
+    fn matches(&self, shortcut: &Shortcut) -> bool {
+        self.0.lock().is_ok_and(|slot| *slot == Some(*shortcut))
+    }
+}
+
+#[derive(Default)]
+struct SummonStatus(Mutex<Option<String>>);
+
+#[derive(Default)]
+struct SummonRecording(AtomicBool);
+
+fn valid_summon_key(key: &Shortcut) -> bool {
+    if key
+        .mods
+        .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+    {
+        return !(key.mods == Modifiers::ALT && key.key == Code::F4);
+    }
+    matches!(
+        key.key,
+        Code::F1
+            | Code::F2
+            | Code::F3
+            | Code::F4
+            | Code::F5
+            | Code::F6
+            | Code::F7
+            | Code::F8
+            | Code::F9
+            | Code::F10
+            | Code::F11
+            | Code::F12
+            | Code::F13
+            | Code::F14
+            | Code::F15
+            | Code::F16
+            | Code::F17
+            | Code::F18
+            | Code::F19
+            | Code::F20
+            | Code::F21
+            | Code::F22
+            | Code::F23
+            | Code::F24
+    )
+}
+
+fn register_summon_shortcut(app: &tauri::AppHandle, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let effective = if trimmed.is_empty() {
+        "Alt+Space"
+    } else {
+        trimmed
+    };
+    let next = effective
+        .parse::<Shortcut>()
+        .map_err(|_| format!("不支持的呼出快捷键格式：{effective}"))?;
+    if !valid_summon_key(&next) {
+        return Err("呼出快捷键需使用组合键（如 Alt+Space）或 F1–F24，且不可为 Alt+F4".into());
+    }
+    let state = app.state::<SummonKey>();
+    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
+    let manager = app.global_shortcut();
+    if *slot == Some(next) && manager.is_registered(next) {
+        if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
+            *status = None;
+        }
+        return Ok(effective.to_string());
+    }
+    if manager.is_registered(next) || manager.register(next).is_err() {
+        return Err(format!(
+            "全局呼出快捷键 {effective} 已被其他应用占用或系统不支持，请更换"
+        ));
+    }
+    if let Some(old) = slot.replace(next) {
+        if old != next {
+            let _ = manager.unregister(old);
+        }
+    }
+    if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
+        *status = None;
+    }
+    let _ = app.emit_to("island", "summon-shortcut-changed", effective);
+    Ok(effective.to_string())
+}
+
+#[tauri::command]
+fn get_summon_status(state: tauri::State<'_, SummonStatus>) -> Option<String> {
+    state.0.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn set_summon_recording(window: tauri::WebviewWindow, active: bool) {
+    if window.label() == "main" {
+        window
+            .state::<SummonRecording>()
+            .0
+            .store(active, Ordering::Release);
+    }
+}
+
+#[tauri::command]
+fn bind_summon_key(window: tauri::WebviewWindow, shortcut: String) -> Result<String, String> {
+    if window.label() != "main" {
+        return Err("请从偏好设置修改呼出快捷键".into());
+    }
+    register_summon_shortcut(window.app_handle(), &shortcut)
+}
+
+pub(crate) fn toggle_island(app: &tauri::AppHandle) {
+    if app
+        .state::<IslandEnabled>()
+        .0
+        .fetch_xor(true, Ordering::Relaxed)
+    {
+        if let Some(pill) = app.get_webview_window("island") {
+            let _ = pill.hide();
+        }
+    } else {
+        show_island(app);
+    }
+}
+
+pub(crate) fn open_replay_from_tray(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = replay::open_replay(window.clone()).await {
+                if error != screenshot::ALREADY_ACTIVE {
+                    open_launcher(window.app_handle().clone());
+                    let _ = window.emit("capture-error", error);
+                }
+            }
+        });
+    }
+}
+
+pub(crate) fn trigger_reindex_from_tray(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    state.indexer.spawn_reindex(state.db.clone());
+}
+
+pub(crate) fn open_check_update_from_tray(app: &tauri::AppHandle) {
+    open_launcher(app.clone());
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.emit("flashfind:check-update", ());
+    }
+}
 
 // A summon shortcut promotes an existing preview instead of dismissing it.
 #[derive(Default)]
@@ -249,6 +403,10 @@ fn show_launcher(app: &tauri::AppHandle, preview: bool) {
                 }
                 let _ = win.emit("flashfind:context", active);
             }
+            if !preview {
+                let state = app.state::<AppState>();
+                state.indexer.maybe_refresh(state.db.clone(), 45);
+            }
             let _ = layout::place(&win, None);
         }
         let _ = win.set_always_on_top(true);
@@ -414,9 +572,11 @@ pub fn run() {
     let clipboard_enabled = Arc::new(AtomicBool::new(settings.enable_clipboard));
     let indexer = IndexerState::new();
 
-    // Start low-overhead background clipboard monitor & initial file indexing
+    // Start low-overhead background clipboard monitor, initial scan, and periodic incremental indexing
     clipboard::spawn_clipboard_watcher(db.clone(), clipboard_enabled.clone());
     indexer.spawn_reindex(db.clone());
+    indexer.spawn_periodic(db.clone(), 120);
+    let initial_shortcut = settings.shortcut.clone();
 
     let app_state = AppState {
         db,
@@ -448,6 +608,9 @@ pub fn run() {
         .manage(ActiveApp::default())
         .manage(Previewing::default())
         .manage(IslandEnabled(AtomicBool::new(true)))
+        .manage(SummonKey::default())
+        .manage(SummonStatus::default())
+        .manage(SummonRecording::default())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -462,11 +625,18 @@ pub fn run() {
                     if event.state != ShortcutState::Pressed {
                         return;
                     }
+                    if recorder::handle_shortcut(app, shortcut) {
+                        return;
+                    }
                     if selection::handle(app, shortcut) {
                         return;
                     }
-                    if *shortcut == Shortcut::new(Some(Modifiers::ALT), Code::Space) {
-                        toggle_window(app);
+                    if app.state::<SummonKey>().matches(shortcut) {
+                        if app.state::<SummonRecording>().0.load(Ordering::Acquire) {
+                            let _ = app.emit_to("main", "summon-key-pressed", ());
+                        } else {
+                            toggle_window(app);
+                        }
                     } else {
                         let quick = app.state::<screenshot::CaptureKey>().quick(shortcut);
                         if !app.state::<screenshot::KeyRecorder>().consume(app, quick) {
@@ -496,25 +666,18 @@ pub fn run() {
             companion_drop::install(app.handle());
             #[cfg(not(windows))]
             show_island(app.handle());
-            // Register Alt+Space (Option+Space on macOS) global summon shortcut
-            let summon = Shortcut::new(Some(Modifiers::ALT), Code::Space);
-            let _ = app.global_shortcut().register(summon);
+            // Register persisted global summon shortcut (defaults to Alt+Space / Option+Space)
+            if let Err(conflict) = register_summon_shortcut(app.handle(), &initial_shortcut) {
+                if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
+                    *status = Some(conflict);
+                }
+            }
 
             // Other desktops keep their existing menu and optional companion toggle.
             #[cfg(not(windows))]
             {
-                let key = if cfg!(target_os = "macos") {
-                    "Option"
-                } else {
-                    "Alt"
-                };
-                let show_i = MenuItem::with_id(
-                    app,
-                    "show",
-                    format!("显示 / 隐藏 手边 ({key}+Space)"),
-                    true,
-                    None::<&str>,
-                )?;
+                let show_i = MenuItem::with_id(app, "show", "显示 / 隐藏 手边", true, None::<&str>)?;
+                let pocket_i = MenuItem::with_id(app, "pocket", "随手口袋", true, None::<&str>)?;
                 let island_i =
                     MenuItem::with_id(app, "island", "显示 / 隐藏悬浮入口", true, None::<&str>)?;
                 let capture_i = MenuItem::with_id(app, "capture", "区域截图", true, None::<&str>)?;
@@ -529,54 +692,28 @@ pub fn run() {
                 let menu = Menu::with_items(
                     app,
                     &[
-                        &show_i, &capture_i, &ocr_i, &record_i, &replay_i, &island_i, &reindex_i, &update_i, &quit_i,
+                        &show_i, &pocket_i, &capture_i, &ocr_i, &record_i, &replay_i, &island_i,
+                        &reindex_i, &update_i, &quit_i,
                     ],
                 )?;
 
                 let mut tray_builder = TrayIconBuilder::new()
                     .menu(&menu)
                     .show_menu_on_left_click(false)
-                    .tooltip(format!("手边 — {key}+Space 呼出"))
+                    .tooltip("手边 — 点击或使用快捷键呼出")
                     .on_menu_event(|app, event| match event.id.as_ref() {
                         "show" => toggle_window(app),
+                        "pocket" => {
+                            open_launcher(app.clone());
+                            let _ = app.emit_to("main", "desk-tools", ());
+                        }
                         "capture" => start_capture(app, false),
                         "quick-ocr" => start_capture(app, true),
                         "record" => start_recording(app),
-                        "replay" => {
-                            if let Some(window) = app.get_webview_window("main") {
-                                tauri::async_runtime::spawn(async move {
-                                    if let Err(error) = replay::open_replay(window.clone()).await {
-                                        if error != screenshot::ALREADY_ACTIVE {
-                                            open_launcher(window.app_handle().clone());
-                                            let _ = window.emit("capture-error", error);
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                        "island" => {
-                            if app
-                                .state::<IslandEnabled>()
-                                .0
-                                .fetch_xor(true, Ordering::Relaxed)
-                            {
-                                if let Some(pill) = app.get_webview_window("island") {
-                                    let _ = pill.hide();
-                                }
-                            } else {
-                                show_island(app);
-                            }
-                        }
-                        "reindex" => {
-                            let state = app.state::<AppState>();
-                            state.indexer.spawn_reindex(state.db.clone());
-                        }
-                        "check_update" => {
-                            open_launcher(app.clone());
-                            if let Some(win) = app.get_webview_window("main") {
-                                let _ = win.emit("flashfind:check-update", ());
-                            }
-                        }
+                        "replay" => open_replay_from_tray(app),
+                        "island" => toggle_island(app),
+                        "reindex" => trigger_reindex_from_tray(app),
+                        "check_update" => open_check_update_from_tray(app),
                         "quit" => desktop_tray::confirm_exit(app),
                         _ => {}
                     })
@@ -736,6 +873,11 @@ pub fn run() {
             commands::toggle_pin_clipboard,
             commands::clear_clipboard_history,
             commands::hide_main_window,
+            autostart::get_autostart,
+            autostart::set_autostart,
+            get_summon_status,
+            set_summon_recording,
+            bind_summon_key,
         ])
         .build(tauri::generate_context!())
         .map(|app| app.run(|_handle, _event| {
@@ -756,5 +898,21 @@ pub fn run() {
             }
         ));
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod summon_tests {
+    use super::*;
+
+    #[test]
+    fn summon_shortcut_validation_allows_chords_and_fn_keys_only() {
+        assert!(valid_summon_key(&"Alt+Space".parse::<Shortcut>().unwrap()));
+        assert!(valid_summon_key(
+            &"Ctrl+Shift+Space".parse::<Shortcut>().unwrap()
+        ));
+        assert!(valid_summon_key(&"F2".parse::<Shortcut>().unwrap()));
+        assert!(!valid_summon_key(&"Alt+F4".parse::<Shortcut>().unwrap()));
+        assert!(!valid_summon_key(&"KeyA".parse::<Shortcut>().unwrap()));
     }
 }

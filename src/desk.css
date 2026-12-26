@@ -15,9 +15,14 @@
 .row-popup {
   padding: 7px;
   width: 230px;
-  max-height: 185px;
+  max-height: min(310px, calc(100% - 16px));
   overflow: auto;
   background: white;
+}
+.row-popup-sep {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px 6px;
 }
 .row-popup strong,
 .row-popup p {

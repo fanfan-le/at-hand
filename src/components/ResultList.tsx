@@ -12,8 +12,10 @@ import {
   Terminal,
   Search,
   ArrowUpRight,
+  ChevronRight,
   Copy,
   NotebookPen,
+  Plus,
   type LucideIcon,
 } from "lucide-react";
 import { useSyncExternalStore } from "react";
@@ -21,7 +23,7 @@ import { cachedIcon, sitePage, subscribeIcons } from "../siteIcons";
 import type { UnifiedResult } from "../types";
 import { PixelIcon } from "./PixelIcon";
 import { QuickTags } from "./QuickTags";
-import { isMac, primaryLabel, relativeTime } from "../launcher";
+import { highlightParts, isMac, primaryLabel, relativeTime } from "../launcher";
 
 const kinds = {
   ip: [Server, "地址"],
@@ -76,6 +78,12 @@ interface Props {
   execute: (entry: UnifiedResult) => void;
   /** Recent and saved results expose a direct copy action alongside opening a URL or file. */
   copy?: (entry: UnifiedResult) => void;
+  /** Raw search string for highlighting matched terms inside titles and subtitles. */
+  query?: string;
+  /** Expand a directory path in-place into the search input (Tab drill-down). */
+  enterFolder?: (path: string) => void;
+  /** Offer saving the unmatched search term directly as a new quick item. */
+  createFromQuery?: () => void;
   empty: string;
   reset: () => void;
   resetLabel: string;
@@ -83,6 +91,25 @@ interface Props {
   searching: boolean;
   home: boolean;
   configure: () => void;
+}
+
+function Highlight({ text, query }: { text: string; query?: string }) {
+  if (!query) return <>{text}</>;
+  const parts = highlightParts(text, query);
+  if (parts.length === 1 && !parts[0].hit) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.hit ? (
+          <mark key={i} className="match-hit">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 function Glyph({ kind, icon: Icon, arcade }: { kind: string; icon: LucideIcon; arcade?: boolean }) {
@@ -111,6 +138,9 @@ export function ResultList({
   select,
   execute,
   copy,
+  query,
+  enterFolder,
+  createFromQuery,
   context,
   empty,
   reset,
@@ -135,6 +165,11 @@ export function ResultList({
         <div className="flex gap-2">
           <button onClick={reset}>{resetLabel}</button>
           {home && <button onClick={configure}>选择文件夹</button>}
+          {!home && searching && createFromQuery && (
+            <button onClick={createFromQuery} className="inline-flex items-center gap-1">
+              <Plus size={13} />存为常用
+            </button>
+          )}
         </div>
       </div>
     );
@@ -144,9 +179,11 @@ export function ResultList({
       {entries.map((entry, i) => {
         const { icon, label, title, sub, kind, pinned } = describe(entry, searching);
         const hotkey = i < 9 ? (isMac ? "⌥" : "Alt+") + (i + 1) : "";
+        const isDir = entry.type === "file" && entry.item.ext === "dir";
         const open = entry.type === "file" || (entry.type === "quick" && entry.item.kind === "url");
         const primary = primaryLabel(entry);
         const copyLabel = entry.type === "file" ? "复制文件路径" : open ? "复制链接" : primary;
+        const activeQuery = searching ? query : "";
         return (
           <div
             key={entry.type + entry.item.id}
@@ -168,7 +205,9 @@ export function ResultList({
               : <Glyph kind={kind} icon={icon} arcade={arcade} />}
             <div className="row-copy min-w-0 flex-1">
               <div className="row-title">
-                <strong className="truncate">{title.slice(0, 210)}</strong>
+                <strong className="truncate">
+                  <Highlight text={title.slice(0, 210)} query={activeQuery} />
+                </strong>
                 {entry.type === "quick" && <QuickTags tags={entry.item.tags} onSelect={searchTag} limit={2}/>}
                 {pinned && (
                   <Bookmark
@@ -179,11 +218,26 @@ export function ResultList({
                   />
                 )}
               </div>
-              <div className="truncate subtitle">{sub.slice(0, 210)}</div>
+              <div className="truncate subtitle">
+                <Highlight text={sub.slice(0, 210)} query={activeQuery} />
+              </div>
             </div>
             <span className="kind-label">{label}</span>
             <span className="row-actions" onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}>
+              {isDir && enterFolder && (
+                <button
+                  type="button"
+                  className="row-action"
+                  aria-label="展开查看子目录"
+                  title="展开查看子目录 (Tab)"
+                  onClick={(e) => {
+                    if (e.detail <= 1) enterFolder(entry.item.path);
+                  }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              )}
               {open || !copy ? (
                 <button type="button" className="row-action" aria-label={primary}
                   title={[primary, hotkey].filter(Boolean).join(" · ")}

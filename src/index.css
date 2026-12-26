@@ -122,8 +122,14 @@ textarea:focus-visible {
   background: var(--wash);
 }
 .tools .capture,
+.tools .record-trigger,
 .tools .add {
   color: var(--ink);
+}
+.more-tools hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px 6px;
 }
 .tools .add {
   margin-right: 5px;
@@ -247,8 +253,30 @@ textarea:focus-visible {
   padding: 6px;
   font-size: 11px;
 }
+.launcher nav .nav-clear-clip,
+.launcher nav .nav-clear-confirm {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.launcher nav .nav-clear-clip {
+  padding: 4px 8px;
+}
+.launcher nav .nav-clear-clip:enabled:hover,
+.launcher nav .nav-clear-danger {
+  color: #b21a3c;
+  background: #fff0f3;
+}
 .launcher nav select + .refresh {
   margin-left: 0;
+}
+.match-hit {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
 }
 .launcher main {
   flex: 1;
@@ -915,6 +943,77 @@ textarea:focus-visible {
 .shot-keys .key-list button:is(:hover,[aria-pressed="true"]) { background: var(--wash); }
 .shot-keys kbd { font-family: inherit; font-size: 12px; color: var(--accent); }
 .shot-keys [role="alert"] { flex-basis: 100%; text-align: left; color: #b32244; }
+.settings-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px 0;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  overflow-x: auto;
+  flex: none;
+}
+.settings-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  white-space: nowrap;
+}
+.settings-tabs button:hover {
+  color: var(--accent);
+  background: var(--quiet);
+}
+.settings-tabs button[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+  background: var(--wash);
+}
+.settings-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ee4253;
+}
+.summon-key-row {
+  margin-top: 8px;
+}
+.summon-key-row button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--quiet);
+}
+.summon-key-row button:is(:hover, [aria-pressed="true"]) {
+  background: var(--wash);
+}
+.summon-key-row kbd {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--accent);
+}
+.settings-autostart-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
 .vdi-shortcut {
   display: flex;
   align-items: center;

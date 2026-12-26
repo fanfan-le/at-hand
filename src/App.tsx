@@ -87,19 +87,20 @@ import { PixelIcon } from "./components/PixelIcon";
 import { useLauncherMotion } from "./useLauncherMotion";
 import { AddressCopies } from "./components/AddressCopies";
 import { BatchDelete, type Batch } from "./components/BatchDelete";
-import { RecordMenu, type Target } from "./components/RecordMenu";
+import { RecordMenu, type RecordAction, type Target } from "./components/RecordMenu";
 import { PocketPanel } from "./components/PocketPanel";
 import { Workbench, type DeskTab } from "./components/Workbench";
 import { ResultList } from "./components/ResultList";
 import {
   arrangeResults,
+  folderCompletionPrefix,
+  formatSummonKey,
   kindNames,
   invoiceFields,
   isQuickDraft,
   primaryLabel,
   scopes,
   modifier,
-  summon,
 } from "./launcher";
 
 const clipboardLabels: Record<ClipboardEntry["kind"], string> = {
@@ -219,12 +220,14 @@ export function App() {
   const pending = searchKey !== resolved;
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState("");
+  const [confirmClearClip, setConfirmClearClip] = useState(false);
   const [changingClip, setChangingClip] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
+  const [summonConflict, setSummonConflict] = useState<string | null>(null);
   // A previous confirmation must not remain armed when reopening the preview.
   useEffect(() => {
     if (!active || (narrow && !detail)) setConfirmId("");
-    if (!active) {setDraft(null);setPocketOpen(false);setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");}
+    if (!active) {setDraft(null);setPocketOpen(false);setBatch(null);setPopup(undefined);setDesk(undefined);setTemplate("");setConfirmClearClip(false);}
   }, [active, narrow, detail]);
   useEffect(() => {
     const resize = () => {
@@ -370,6 +373,7 @@ export function App() {
     setScope(next);
     setFilter("all");
     setFormat("");
+    setConfirmClearClip(false);
     setSelectedIdx(0);
     closeDetail();
   }
@@ -442,6 +446,15 @@ export function App() {
     void invoke<[string, string] | null>("get_active_context")
       .then((pair) => {
         if (pair) setAppContext(classifyAppContext(pair[0], pair[1]));
+      })
+      .catch(() => {});
+    void api
+      .getSummonStatus()
+      .then((msg) => {
+        if (msg) {
+          setSummonConflict(msg);
+          notify(msg);
+        }
       })
       .catch(() => {});
     // Leave healthy OS shortcuts alone when just one of the two is occupied.
@@ -833,6 +846,44 @@ export function App() {
     inputRef.current?.focus();
   }
 
+  // Expand a matched directory path directly into the search field so users can drill down seamlessly.
+  const enterFolder = useCallback((dirPath: string) => {
+    const next = folderCompletionPrefix(dirPath);
+    setDraft(null);
+    setDetail(false);
+    setSelectedIdx(0);
+    setQuery(next);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(next.length, next.length);
+      }
+    });
+  }, []);
+
+  const createQuickFromQuery = useCallback(() => {
+    const raw = query.trim();
+    if (!raw) return;
+    const kind: QuickKind = /^https?:\/\//i.test(raw)
+      ? "url"
+      : /^(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?$/.test(raw)
+        ? "ip"
+        : "snippet";
+    setEditingQuick({
+      id: "",
+      title: kind === "url" ? "" : raw.slice(0, 24),
+      kind,
+      value: raw,
+      note: "",
+      tags: [],
+      role: "all",
+      pinned: false,
+      useCount: 0,
+      updatedAt: 0,
+    });
+  }, [query]);
+
   const contextHint = useMemo(
     () => (appContext ? describeContextHint(appContext, results.quickItems, contextHabits) : ""),
     [appContext, results.quickItems, contextHabits],
@@ -1058,7 +1109,10 @@ export function App() {
         // Let the panel close its history or folder preview before returning to search.
         return;
       } else if (e.key === "Escape") {
-        if (confirmId) {
+        if (confirmClearClip) {
+          setConfirmClearClip(false);
+          inputRef.current?.focus();
+        } else if (confirmId) {
           setConfirmId("");
           inputRef.current?.focus();
         } else if (detail) closeDetail();
@@ -1077,7 +1131,16 @@ export function App() {
       else if (mod && key === "6") showTool("文件");
       else if (mod && /^[1-4]$/.test(key)) changeScope(scopes[Number(key) - 1][0]);
       else if (vdiOpen || pocketOpen) return;
-      else if (mod && key === "d") {
+      else if (
+        e.key === "Tab" &&
+        !mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        selected?.type === "file" &&
+        selected.item.ext === "dir"
+      ) {
+        enterFolder(selected.item.path);
+      } else if (mod && key === "d") {
         if (!e.repeat) void secondary();
       } else if (
         e.altKey &&
@@ -1128,6 +1191,8 @@ export function App() {
     filter,
     narrow,
     confirmId,
+    confirmClearClip,
+    enterFolder,
   ]);
 
   const handleSaveQuick = async (item: QuickItem) => {
@@ -1172,6 +1237,28 @@ export function App() {
       setChangingClip(false);
     }
   }
+
+  async function clearUnpinnedClips() {
+    if (changingClip) return;
+    setChangingClip(true);
+    setConfirmClearClip(false);
+    try {
+      await api.clearClipboardHistory();
+      notify("已清空未置顶剪贴板记录");
+      refreshSearch();
+      refreshStats();
+    } catch (e) {
+      notify("清空失败 · " + String(e));
+    } finally {
+      setChangingClip(false);
+    }
+  }
+
+  const hasUnpinnedClips = useMemo(
+    () => results.clipboard.some((item) => !item.pinned),
+    [results.clipboard],
+  );
+  const summonLabel = formatSummonKey(settings.shortcut);
 
   if (!active && !modal && draft === null && vdi === null)
     return isTauriEnv() ? null : <Island onPocket={openPocket} onFiles={stashInPanel} onRemove={remove} onOpen={openPanel} previewPaths={basket} previewFolders={folders} />;
@@ -1232,7 +1319,7 @@ export function App() {
                 aria-activedescendant={!pocketOpen && !vdiOpen && selected ? "result-" + selectedIdx : undefined}
                 placeholder={
                   desktop && narrow ? compactHint :
-                  pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选左侧文件和文件夹" :
+                  pocketOpen ? "筛选口袋文件" : vdiOpen ? "筛选左右两侧文件" :
                   scope === "all"
                     ? "搜索文件、常用和剪贴板"
                     : scope === "quick"
@@ -1261,11 +1348,20 @@ export function App() {
               <button
                 className="capture"
                 onClick={() => capture(false, true)}
-                title={`点击截图或录屏 · 保留当前画面按 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
-                aria-label="区域截图与录屏"
+                title={`点击截图 · 保留当前画面按 (${labelKey(shotKeys.keys.capture)}) · 框选识字 (${labelKey(shotKeys.keys.quick)})`}
+                aria-label="区域截图"
               >
                 <Scissors size={17} />
                 <span>截图</span>
+              </button>
+              <button
+                className="record-trigger"
+                onClick={() => void startRecording()}
+                title="区域或全屏屏幕录制（支持 MP4 与 GIF）"
+                aria-label="屏幕录制"
+              >
+                <Video size={16} />
+                <span>录屏</span>
               </button>
               <button
                 className="add"
@@ -1322,8 +1418,15 @@ export function App() {
                 <summary aria-label="更多工具" title="更多工具"><Ellipsis size={17}/></summary>
                 <div onClick={() => { if (moreTools.current) moreTools.current.open = false; }}>
                   <button onClick={() => setDesk("便笺")}><LayoutGrid size={15}/>工具箱</button>
-                  <button onClick={() => void startRecording()} title="区域或全屏录屏（支持 MP4 与 GIF）"><Video size={15}/>屏幕录制</button>
                   <button onClick={() => void openReplay()} title="需先在工具箱的隐私设置开启"><Rewind size={15}/>30 秒回看</button>
+                  {desktop && (
+                    <>
+                      <hr />
+                      <button className="quit-app" title="退出手边（停止后台运行）" onClick={requestExit}>
+                        <Power size={15} aria-hidden="true" />退出手边
+                      </button>
+                    </>
+                  )}
                 </div>
               </details>
               <button
@@ -1336,11 +1439,6 @@ export function App() {
               <button className="dock-close" onClick={fold} title="收起到悬浮入口 (Esc)" aria-label="收起">
                 <span>收起</span> <ChevronsRight size={16} aria-hidden="true" className={{left:"rotate-180",right:"",top:"-rotate-90",bottom:"rotate-90",free:""}[side]} />
               </button>
-              {desktop && (
-                <button className="quit-app" title="退出手边（停止后台运行）" aria-label="退出手边" onClick={requestExit}>
-                  <Power size={16} aria-hidden="true" /><span>退出</span>
-                </button>
-              )}
             </div>
           </header>
           {banner && !updateState.downloading && (
@@ -1449,6 +1547,29 @@ export function App() {
                   </option>
                 ))}
               </select>
+            ) : scope === "clipboard" ? (
+              confirmClearClip ? (
+                <span className="nav-clear-confirm">
+                  <button
+                    className="nav-clear-danger"
+                    disabled={changingClip}
+                    onClick={() => void clearUnpinnedClips()}
+                  >
+                    确认清空
+                  </button>
+                  <button onClick={() => setConfirmClearClip(false)}>取消</button>
+                </span>
+              ) : (
+                <button
+                  className="nav-clear-clip"
+                  disabled={!hasUnpinnedClips || changingClip}
+                  title="清空未置顶剪贴板记录（保留已置顶）"
+                  onClick={() => setConfirmClearClip(true)}
+                >
+                  <Trash2 size={13} />
+                  <span>清空未置顶</span>
+                </button>
+              )
             ) : (
               <button
                 className="refresh"
@@ -1526,6 +1647,13 @@ export function App() {
             <ResultList
               arcade={arcade}
               entries={unified}
+              query={query}
+              enterFolder={enterFolder}
+              createFromQuery={
+                query.trim() && !error && !vdiQuery && (scope === "all" || scope === "quick")
+                  ? createQuickFromQuery
+                  : undefined
+              }
               searchTag={searchTag}
               context={(entry,i,x,y)=>{
                 if(pending || changingClip || draft!==null) return;
@@ -1543,13 +1671,13 @@ export function App() {
                 inputRef.current?.focus();
               }}
               execute={executePrimary}
-              copy={scope === "all" || scope === "quick" ? (entry) => {
+              copy={(entry) => {
                 // Use the clicked row's full value, regardless of selection or truncated display.
                 if (pending) return;
                 if (entry.type === "file") void copyPart(entry.item.path, "文件完整路径");
                 else if (entry.type === "quick" && entry.item.kind === "url") void copyPart(entry.item.value, "链接");
                 else void executePrimary(entry, "copy");
-              } : undefined}
+              }}
               empty={
                 vdiQuery
                   ? "将本地文件复制到授权导入目录"
@@ -1836,16 +1964,21 @@ export function App() {
                 <PixelIcon name="heart" /><i /><i /><i /><i /><i />
               </span>
             )}
+            {selected?.type === "file" && selected.item.ext === "dir" && (
+              <span className="legend">
+                <kbd>Tab</kbd> 展开目录
+              </span>
+            )}
             <span className="legend">
               <kbd>↑ ↓</kbd> 选择
             </span>
             <span className="legend">
               <kbd>Esc</kbd>
-              {confirmId ? "取消删除" : query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
+              {confirmClearClip ? "取消清空" : confirmId ? "取消删除" : query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
             </span>
             {!selected && (
               <span>
-                <kbd>{summon}</kbd> 呼出手边
+                <kbd>{summonLabel}</kbd> 呼出手边
               </span>
             )}
             {selected && (
@@ -1872,21 +2005,92 @@ export function App() {
             {toast}
           </div>
         )}
-        {popup && <RecordMenu target={popup} cancel={()=>setPopup(undefined)} finish={action=>{
-          const {entry}=popup;
-          if(entry.type==="file"){
-            if (action === "basket") {
-              void stashInPanel([entry.item.path], []);
-            }
-            else {
-              const list=Array.from(new Set([entry.item.path,...hiddenFiles])).slice(0,500);
-              localStorage.setItem("hidden-recent",JSON.stringify(list));
-              setHiddenFiles(list);
-              notify("已从最近移除，原文件保留");
-            }
-          } else {notify("已删除记录");void refreshSearch();void refreshStats();}
-          setPopup(undefined);setSelectedIdx(0);closeDetail();
-        }}/>}
+        {popup && (
+          <RecordMenu
+            target={popup}
+            cancel={() => setPopup(undefined)}
+            finish={(action: RecordAction) => {
+              const { entry } = popup;
+              setPopup(undefined);
+              if (action === "open") {
+                void executePrimary(entry);
+                return;
+              }
+              if (action === "reveal" && entry.type === "file") {
+                if (!isTauriEnv()) notify("演示文件只用于预览");
+                else void api.revealInFolder(entry.item.path).catch((e) => notify("操作失败 · " + String(e)));
+                return;
+              }
+              if (action === "copy" && entry.type === "file") {
+                void copyPart(entry.item.path, "文件完整路径");
+                return;
+              }
+              if (action === "copyUrl" && entry.type === "quick") {
+                void copyPart(entry.item.value, "链接");
+                return;
+              }
+              if (action === "basket" && entry.type === "file") {
+                const dirs = entry.item.ext === "dir" ? [entry.item.path] : [];
+                void stashInPanel([entry.item.path], dirs);
+                return;
+              }
+              if (action === "vdi" && entry.type === "file" && entry.item.ext !== "dir") {
+                addFiles([entry.item.path]);
+                return;
+              }
+              if (action === "edit" && entry.type === "quick") {
+                setEditingQuick(entry.item);
+                return;
+              }
+              if (action === "pin") {
+                if (entry.type === "quick") {
+                  void api
+                    .upsertQuickItem({ ...entry.item, pinned: !entry.item.pinned })
+                    .then(() => {
+                      notify(entry.item.pinned ? "已取消置顶" : "已置顶到常用");
+                      refreshSearch();
+                    })
+                    .catch((e) => notify("操作失败 · " + String(e)));
+                } else if (entry.type === "clipboard") {
+                  void changeClipboard(entry.item.id, "pin");
+                }
+                return;
+              }
+              if (action === "saveQuick" && entry.type === "clipboard") {
+                const clip = entry.item;
+                setEditingQuick({
+                  id: "",
+                  title: clip.kind === "url" ? "" : clip.content.split(/\r?\n/, 1)[0].slice(0, 24),
+                  kind: clip.kind === "code" ? "command" : clip.kind === "text" ? "snippet" : clip.kind,
+                  value: clip.content,
+                  note: "来自剪贴板",
+                  tags: [],
+                  role: "all",
+                  pinned: true,
+                  useCount: 0,
+                  updatedAt: 0,
+                });
+                return;
+              }
+              if (action === "hide" && entry.type === "file") {
+                const list = Array.from(new Set([entry.item.path, ...hiddenFiles])).slice(0, 500);
+                localStorage.setItem("hidden-recent", JSON.stringify(list));
+                setHiddenFiles(list);
+                notify("已从最近移除，原文件保留");
+                setSelectedIdx(0);
+                closeDetail();
+                return;
+              }
+              if (action === "delete") {
+                notify("已删除记录");
+                void refreshSearch();
+                void refreshStats();
+                setSelectedIdx(0);
+                closeDetail();
+              }
+            }}
+          />
+        )}
         {desk && <Workbench intake={intake} screenshot={() => capture(false, true)} start={desk} change={showTool} template={template}
           send={paths => { setDesk(undefined); setTemplate(""); addFiles(paths); }}
           close={()=>{setDesk(undefined);setTemplate("");void refreshSearch();void refreshStats();}}/>}
@@ -1932,6 +2136,8 @@ export function App() {
             dock={dock}
             shotKeys={shotKeys}
             localShortcuts={localShortcuts}
+            summonConflict={summonConflict}
+            onClearSummonConflict={() => setSummonConflict(null)}
             pocketLimit={pocketLimit}
             pocketCount={basket.length}
             onChangePocketLimit={limit}

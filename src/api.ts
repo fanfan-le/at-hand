@@ -348,15 +348,21 @@ export const api = {
   },
 
   // The demo displays names only. Native folder access is checked against the picker or VDI history.
-  async listVdiFolder(root: string, path: string, target: boolean): Promise<{ path: string; folder: boolean }[]> {
+  async listVdiFolder(
+    root: string,
+    path: string,
+    target: boolean,
+  ): Promise<{ path: string; folder: boolean; size?: number; modifiedAt?: number }[]> {
     if (isTauriEnv()) return invoke("list_vdi_folder", { root, path, target });
-    if (target) return [{ path: path + "/上周简报.pdf", folder: false }];
-    if (path === root) return [
-      { path: path + "/春季展览", folder: true },
-      { path: path + "/项目说明.pdf", folder: false },
-      { path: path + "/需求清单.xlsx", folder: false },
-    ];
-    return mockFiles.map(({ path }) => ({ path, folder: false }));
+    if (target)
+      return [{ path: path + "/上周简报.pdf", folder: false, size: 184320, modifiedAt: now - 180 }];
+    if (path === root)
+      return [
+        { path: path + "/春季展览", folder: true, size: 0, modifiedAt: now - 600 },
+        { path: path + "/项目说明.pdf", folder: false, size: 42100, modifiedAt: now - 1200 },
+        { path: path + "/需求清单.xlsx", folder: false, size: 18400, modifiedAt: now - 3600 },
+      ];
+    return mockFiles.map(({ path, size, modifiedAt }) => ({ path, folder: false, size, modifiedAt }));
   },
 
   // A compressed batch has one shared destination. Each ZIP extraction gets its own folder.
@@ -399,5 +405,30 @@ export const api = {
   async hideWindow(): Promise<void> {
     if (!isTauriEnv()) return;
     return invoke("hide_main_window");
+  },
+
+  async getAutostart(): Promise<boolean> {
+    if (!isTauriEnv()) return false;
+    return invoke<boolean>("get_autostart");
+  },
+
+  async setAutostart(enabled: boolean): Promise<boolean> {
+    if (!isTauriEnv()) return enabled;
+    return invoke<boolean>("set_autostart", { enabled });
+  },
+
+  async getSummonStatus(): Promise<string | null> {
+    if (!isTauriEnv()) return null;
+    return invoke<string | null>("get_summon_status");
+  },
+
+  async bindSummonKey(shortcut: string): Promise<string> {
+    if (!isTauriEnv()) return shortcut;
+    return invoke<string>("bind_summon_key", { shortcut });
+  },
+
+  async setSummonRecording(active: boolean): Promise<void> {
+    if (!isTauriEnv()) return;
+    return invoke("set_summon_recording", { active });
   },
 };

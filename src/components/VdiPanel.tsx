@@ -6,7 +6,9 @@ import {
   History,
   AlertCircle,
   ArrowRight,
+  ArrowUpRight,
   ListX,
+  RefreshCw,
   Undo2,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -84,8 +86,8 @@ export function VdiPanel({
   const target = useRef<HTMLElement>(null);
   const [over, highlight] = useState(false);
   const [history, showHistory] = useState(false);
-  const [inbox, showInbox] = useState(false);
-  const reviewing = inbox || history;
+  const [refreshTick, setRefreshTick] = useState(0);
+  const reviewing = history;
   const folder = chosen ?? directory;
   // Keep the active destination reachable when the user changes their mind before confirming.
   const alternatives = [directory, ...recent].filter((dir) => dir && dir !== folder);
@@ -147,15 +149,18 @@ export function VdiPanel({
   useEffect(() => {
     setFolder(undefined);
     showHistory(false);
-    showInbox(false);
   }, [directory]);
+
+  // Refresh the existing files view whenever the VDI tab becomes visible again.
+  useEffect(() => {
+    if (visible && folder) setRefreshTick((t) => t + 1);
+  }, [visible, folder]);
 
   useEffect(() => pendingChanged(pending.length), [pending.length, pendingChanged]);
 
-  // Native file drops and internal drags always bring the pending list back into view.
+  // Native file drops and internal drags always dismiss the recent-directory popover.
   useEffect(() => {
     showHistory(false);
-    showInbox(false);
   }, [files]);
   useEffect(() => {
     if (interactive && !busy && failed)
@@ -166,18 +171,16 @@ export function VdiPanel({
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       if (history) showHistory(false);
-      else if (inbox) showInbox(false);
       else if (filter) clearFilter();
       else onBack();
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [interactive, filter, clearFilter, onBack, history, inbox]);
+  }, [interactive, filter, clearFilter, onBack, history]);
 
   function changeFolder(path: string) {
     setFolder(path);
     showHistory(false);
-    showInbox(false);
     setError("");
   }
 
@@ -241,6 +244,7 @@ export function VdiPanel({
       setCurrent("");
       setBusy(false);
       onBusyChange(false);
+      setRefreshTick((t) => t + 1);
     }
   }
 
@@ -302,13 +306,14 @@ export function VdiPanel({
               {folder && (
                 <button
                   disabled={busy}
-                  aria-pressed={inbox}
+                  title="刷新导入目录中的已有文件"
+                  aria-label="刷新导入目录"
                   onClick={() => {
                     showHistory(false);
-                    showInbox(!inbox);
+                    setRefreshTick((t) => t + 1);
                   }}
                 >
-                  {inbox ? "返回清单" : "已有文件"}
+                  <RefreshCw size={14} />
                 </button>
               )}
               {!reviewing && pending.length > 0 && (
@@ -330,6 +335,7 @@ export function VdiPanel({
             </div>
             <div className="vdi-location">
               <button
+                className="vdi-location-pick"
                 disabled={busy}
                 title={folder || "选择 IT 授权的 VDI 导入目录"}
                 onClick={() => choose(true)}
@@ -340,6 +346,18 @@ export function VdiPanel({
                 </span>
                 {folder && <small>更换</small>}
               </button>
+              {folder && !preview && (
+                <button
+                  type="button"
+                  className="vdi-location-open"
+                  disabled={busy}
+                  title="在系统文件夹中打开此导入目录"
+                  aria-label="打开导入目录"
+                  onClick={() => void api.revealInFolder(folder, true).catch((e) => setError(String(e)))}
+                >
+                  <ArrowUpRight size={15} />
+                </button>
+              )}
             </div>
             {history && (
               <div className="vdi-recent vdi-scroll">
@@ -352,8 +370,14 @@ export function VdiPanel({
                 ))}
               </div>
             )}
-            {inbox && folder ? (
-              <Inbox key={folder} folder={folder} />
+            {!files.length && folder ? (
+              <Inbox
+                key={folder}
+                folder={folder}
+                filter={filter}
+                refreshKey={refreshTick}
+                onPickFiles={() => void choose(false)}
+              />
             ) : !files.length ? (
               <button className="vdi-empty" onClick={() => choose(false)}>
                 <CompanionFace shape={shape} drag={incoming || over} />
@@ -361,56 +385,61 @@ export function VdiPanel({
                 <span>拖文件夹到灵宠可暂存</span>
               </button>
             ) : (
-              <ul aria-label="投递文件" className="delivery-list vdi-scroll">
-                {files.map((path) => {
-                  const outcome = results.get(path);
-                  const sent = outcome && "dest" in outcome;
-                  const problem = outcome && "error" in outcome;
-                  return (
-                    <li key={path} className="flex gap-2 items-center">
-                      {sent ? (
-                        <CheckCircle2 size={15} className="text-green-700 shrink-0" />
-                      ) : problem ? (
-                        <AlertCircle size={15} className="text-rose-700 shrink-0" />
-                      ) : (
-                        <EntryIcon path={path} folder={false} />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium" title={path}>
-                          {basename(path)}
+              <div className="vdi-scroll">
+                <ul aria-label="投递文件" className="delivery-list">
+                  {files.map((path) => {
+                    const outcome = results.get(path);
+                    const sent = outcome && "dest" in outcome;
+                    const problem = outcome && "error" in outcome;
+                    return (
+                      <li key={path} className="flex gap-2 items-center">
+                        {sent ? (
+                          <CheckCircle2 size={15} className="text-green-700 shrink-0" />
+                        ) : problem ? (
+                          <AlertCircle size={15} className="text-rose-700 shrink-0" />
+                        ) : (
+                          <EntryIcon path={path} folder={false} />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium" title={path}>
+                            {basename(path)}
+                          </div>
+                          {(sent || path !== basename(path)) && (
+                            <div
+                              className="truncate text-[11px] text-slate-600 select-text"
+                              title={sent ? outcome.dest : path}
+                            >
+                              {sent ? outcome.dest : path}
+                            </div>
+                          )}
+                          {problem && (
+                            <div className="text-rose-700 break-all" role="alert">
+                              {outcome.error}
+                            </div>
+                          )}
                         </div>
-                        {(sent || path !== basename(path)) && (
-                          <div
-                            className="truncate text-[11px] text-slate-600 select-text"
-                            title={sent ? outcome.dest : path}
-                          >
-                            {sent ? outcome.dest : path}
-                          </div>
+                        {current === path ? (
+                          <span>{mode === "copy" ? "复制" : modes[mode]}中…</span>
+                        ) : (
+                          !sent && (
+                            <button
+                              disabled={busy}
+                              className="p-1"
+                              aria-label={"移除 " + basename(path)}
+                              onClick={() => removePending([path])}
+                            >
+                              <X size={14} />
+                            </button>
+                          )
                         )}
-                        {problem && (
-                          <div className="text-rose-700 break-all" role="alert">
-                            {outcome.error}
-                          </div>
-                        )}
-                      </div>
-                      {current === path ? (
-                        <span>{mode === "copy" ? "复制" : modes[mode]}中…</span>
-                      ) : (
-                        !sent && (
-                          <button
-                            disabled={busy}
-                            className="p-1"
-                            aria-label={"移除 " + basename(path)}
-                            onClick={() => removePending([path])}
-                          >
-                            <X size={14} />
-                          </button>
-                        )
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {folder && (
+                  <Inbox key={folder} folder={folder} filter={filter} refreshKey={refreshTick} embedded />
+                )}
+              </div>
             )}
             {over && (
               <div className="vdi-release">
@@ -433,17 +462,12 @@ export function VdiPanel({
         <div className="vdi-footer">
           {reviewing ? (
             <>
-              <span role="status">
-                {history ? "选择最近的导入目录" : "只读浏览 · 待投递 " + pending.length + " 个"}
-              </span>
+              <span role="status">选择最近的导入目录</span>
               <button
                 className="ml-auto"
-                onClick={() => {
-                  showHistory(false);
-                  showInbox(false);
-                }}
+                onClick={() => showHistory(false)}
               >
-                核对投递清单
+                返回
               </button>
             </>
           ) : complete ? (

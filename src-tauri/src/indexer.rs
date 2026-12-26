@@ -10,6 +10,7 @@ use walkdir::WalkDir;
 const MAX_INDEXED_FILES: usize = 3000;
 const MAX_FILE_BYTES: u64 = 25 * 1024 * 1024; // 25 MB safety limit
 
+#[derive(Clone)]
 pub struct IndexerState {
     pub indexing: Arc<AtomicBool>,
     pub last_indexed_at: Arc<AtomicI64>,
@@ -21,6 +22,30 @@ impl IndexerState {
             indexing: Arc::new(AtomicBool::new(false)),
             last_indexed_at: Arc::new(AtomicI64::new(0)),
         }
+    }
+
+    /// Trigger a lightweight incremental reindex if enough time has passed since the last run.
+    pub fn maybe_refresh(&self, db: Arc<Mutex<Database>>, min_age_secs: i64) {
+        if self.indexing.load(Ordering::Acquire) {
+            return;
+        }
+        let last = self.last_indexed_at.load(Ordering::Acquire);
+        if last > 0 && Utc::now().timestamp() - last < min_age_secs {
+            return;
+        }
+        self.spawn_reindex(db);
+    }
+
+    /// Periodically check watched directories in the background so newly saved files appear automatically.
+    pub fn spawn_periodic(&self, db: Arc<Mutex<Database>>, interval_secs: u64) {
+        let indexer = self.clone();
+        std::thread::spawn(move || {
+            let interval = interval_secs.max(30);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(interval));
+                indexer.maybe_refresh(db.clone(), interval as i64 - 5);
+            }
+        });
     }
 
     pub fn spawn_reindex(&self, db: Arc<Mutex<Database>>) {

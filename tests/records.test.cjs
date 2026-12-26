@@ -879,3 +879,36 @@ test("floating pocket shift selection expands and shrinks from a stable anchor",
   assert.deepEqual([...toggleTrayItem(up, items, "e", true).paths], ["d", "e"]);
   assert.deepEqual([...trayDragPaths(items, items, "d")], items);
 });
+
+test("search highlighting, path completion and custom summon shortcuts work across platforms", () => {
+  const win = helpers("launcher", { navigator: { platform: "Win32" } });
+  const mac = helpers("launcher", { navigator: { platform: "MacIntel" } });
+
+  assert.equal(win.formatSummonKey("Alt+Space"), "Alt + Space");
+  assert.equal(mac.formatSummonKey("Alt+Space"), "⌥ Space");
+  assert.equal(mac.formatSummonKey("Super+Shift+K"), "⌘ ⇧ K");
+  assert.equal(win.summonChord({ altKey: true, code: "Space", key: " " }), "Alt+Space");
+  assert.equal(win.summonChord({ ctrlKey: true, shiftKey: true, code: "KeyK", key: "K" }), "Ctrl+Shift+K");
+  assert.equal(win.validateSummonKey("Alt+Space"), "");
+  assert.equal(win.validateSummonKey("F2"), "");
+  assert.ok(win.validateSummonKey("Alt+F4").includes("Alt+F4"));
+  assert.ok(win.validateSummonKey("K").length > 0);
+
+  assert.equal(win.folderCompletionPrefix("/Users/me/Desktop"), "/Users/me/Desktop/");
+  assert.equal(win.folderCompletionPrefix("/Users/me/Desktop/"), "/Users/me/Desktop/");
+  assert.equal(win.folderCompletionPrefix("C:\\Work\\Docs"), "C:\\Work\\Docs\\");
+
+  assert.equal(win.formatFileSize(512), "512 B");
+  assert.equal(win.formatFileSize(2048), "2.0 KB");
+  assert.equal(win.formatFileSize(2 * 1024 * 1024), "2.00 MB");
+
+  const parts = win.highlightParts("项目预算表_2026.xlsx", "预算 xlsx");
+  assert.deepEqual(
+    [...parts].filter((p) => p.hit).map((p) => p.text),
+    ["预算", "xlsx"],
+  );
+  assert.deepEqual(
+    [...win.highlightParts("plain text", "")].map((p) => ({ text: p.text, hit: p.hit })),
+    [{ text: "plain text", hit: false }],
+  );
+});

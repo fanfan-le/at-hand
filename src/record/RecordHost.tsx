@@ -2,7 +2,7 @@
 // click-through border (`record-frame`), and interactive browser preview simulation.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Circle,
@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { isTauriEnv } from "../api";
+import { adjust, edges, type Edge } from "../shot/crop";
 import {
   LiveRecorderSession,
   drawPickerFrame,
@@ -44,6 +45,8 @@ interface ActiveMeta {
   showCursor: boolean;
   maxSeconds: number;
   nativeEncoder: boolean;
+  pauseShortcut?: string | null;
+  stopShortcut?: string | null;
 }
 
 interface RecordStatus {
@@ -83,7 +86,11 @@ function RecordPicker({
   const [box, setBox] = useState<Rect | null>(initialPreviewBox ?? null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState("");
-  const dragOrigin = useRef<{ x: number; y: number } | null>(null);
+  const dragState = useRef<
+    | { mode: "new"; x: number; y: number; id: number }
+    | { mode: "adjust"; edge: Edge; x: number; y: number; base: Rect; id: number }
+    | null
+  >(null);
 
   useEffect(() => {
     const onResize = () => setView(viewport());
@@ -191,33 +198,80 @@ function RecordPicker({
       } else if (e.key === "Enter" && canStart) {
         e.preventDefault();
         void begin();
+      } else if (
+        !fullscreen &&
+        box &&
+        box.w >= 32 &&
+        box.h >= 32 &&
+        !busy &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.startsWith("Arrow")
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 2;
+        const dx = (Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft")) * step;
+        const dy = (Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp")) * step;
+        const next = adjust(
+          { x: box.x, y: box.y, width: box.w, height: box.h },
+          e.shiftKey ? "se" : "move",
+          dx,
+          dy,
+          view,
+        );
+        if (next.width >= 32 && next.height >= 32) {
+          setBox({ x: next.x, y: next.y, w: next.width, h: next.height });
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canStart, fullscreen, format, showCursor, box, busy, meta]);
+  }, [canStart, fullscreen, format, showCursor, box, busy, meta, view]);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".rec-picker-toolbar")) return;
-    setFullscreen(false);
     setErrorText("");
+    const edge = (e.target as HTMLElement).dataset.edge as Edge | undefined;
+    if (edge && box && !fullscreen) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragState.current = { mode: "adjust", edge, x: e.clientX, y: e.clientY, base: box, id: e.pointerId };
+      return;
+    }
+    setFullscreen(false);
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragOrigin.current = { x: e.clientX, y: e.clientY };
+    dragState.current = { mode: "new", x: e.clientX, y: e.clientY, id: e.pointerId };
     setBox({ x: e.clientX, y: e.clientY, w: 0, h: 0 });
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const origin = dragOrigin.current;
-    if (!origin) return;
-    const x = Math.min(origin.x, e.clientX);
-    const y = Math.min(origin.y, e.clientY);
-    const w = Math.abs(e.clientX - origin.x);
-    const h = Math.abs(e.clientY - origin.y);
+    const state = dragState.current;
+    if (!state || state.id !== e.pointerId) return;
+    if (state.mode === "adjust") {
+      const next = adjust(
+        { x: state.base.x, y: state.base.y, width: state.base.w, height: state.base.h },
+        state.edge,
+        e.clientX - state.x,
+        e.clientY - state.y,
+        view,
+      );
+      setBox({
+        x: next.x,
+        y: next.y,
+        w: Math.max(32, next.width),
+        h: Math.max(32, next.height),
+      });
+      return;
+    }
+    const x = Math.min(state.x, e.clientX);
+    const y = Math.min(state.y, e.clientY);
+    const w = Math.abs(e.clientX - state.x);
+    const h = Math.abs(e.clientY - state.y);
     setBox({ x, y, w, h });
   };
 
   const onPointerUp = () => {
-    dragOrigin.current = null;
+    dragState.current = null;
   };
 
   const activeBox: Rect | null = fullscreen
@@ -253,14 +307,20 @@ function RecordPicker({
     >
       {native && <canvas ref={canvasRef} className="rec-picker-canvas" />}
       {!activeBox && <div className="rec-picker-scrim" />}
-      {(!activeBox || errorText) && (
+      {(!activeBox || errorText || (!fullscreen && canStart)) && (
         <div className="rec-picker-hint">
-          {errorText || "拖动框选录制区域，或点击下方「全屏」开始录屏 · Esc 取消"}
+          {errorText
+            ? errorText
+            : !activeBox
+              ? "拖动框选录制区域，或点击下方「全屏」开始录屏 · Esc 取消"
+              : "拖动选区或四角可微调 · 方向键移动 / Shift+方向键缩放 · Enter 开始 · Esc 取消"}
         </div>
       )}
       {activeBox && activeBox.w >= 4 && activeBox.h >= 4 && (
         <div
           className="rec-picker-box"
+          data-adjustable={!fullscreen && canStart}
+          data-edge={!fullscreen && canStart ? "move" : undefined}
           style={{
             left: activeBox.x,
             top: activeBox.y,
@@ -268,9 +328,25 @@ function RecordPicker({
             height: activeBox.h,
           }}
         >
-          <span className="rec-picker-size">
+          <span
+            className="rec-picker-size"
+            data-edge={!fullscreen && canStart ? "move" : undefined}
+            style={{ top: activeBox.y > 34 ? -30 : 8 }}
+          >
             {fullscreen ? `全屏 · ${meta?.width ?? 0} × ${meta?.height ?? 0}` : `${physW} × ${physH}`}
           </span>
+          {!fullscreen && canStart && edges.map((edge) => (
+            <i
+              key={edge}
+              data-edge={edge}
+              className="rec-grip"
+              style={{
+                cursor: edge + "-resize",
+                left: edge.includes("w") ? 0 : edge.includes("e") ? "100%" : "50%",
+                top: edge.includes("n") ? 0 : edge.includes("s") ? "100%" : "50%",
+              }}
+            />
+          ))}
         </div>
       )}
 
@@ -489,10 +565,13 @@ function RecordBar({
   }, []);
 
   const togglePause = () => {
-    if (stopping) return;
-    const next = !paused;
-    setPaused(next);
-    if (native) void invoke("record_set_paused", { paused: next }).catch(() => {});
+    if (stoppingRef.current) return;
+    setPaused((prev) => {
+      const next = !prev;
+      pausedRef.current = next;
+      if (native) void invoke("record_set_paused", { paused: next }).catch(() => {});
+      return next;
+    });
   };
 
   const stop = async () => {
@@ -585,6 +664,35 @@ function RecordBar({
     else onPreviewCancel?.();
   };
 
+  const actionsRef = useRef({ togglePause, stop, cancel });
+  actionsRef.current = { togglePause, stop, cancel };
+
+  // Global recording hotkeys emitted from Rust + local keyboard shortcuts when bar is focused.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || stoppingRef.current) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        actionsRef.current.togglePause();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        void actionsRef.current.stop();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        actionsRef.current.cancel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    if (!native) return () => window.removeEventListener("keydown", onKey);
+    const offPause = listen("record:toggle-pause", () => actionsRef.current.togglePause());
+    const offStop = listen("record:stop", () => void actionsRef.current.stop());
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      void offPause.then((fn) => fn());
+      void offStop.then((fn) => fn());
+    };
+  }, []);
+
   const bar = (
     <div className="rec-bar" role="toolbar" aria-label="录屏控制条">
       <div
@@ -607,7 +715,10 @@ function RecordBar({
         type="button"
         className="rec-bar-btn"
         disabled={stopping}
-        title={paused ? "继续录制" : "暂停录制"}
+        title={
+          (paused ? "继续录制" : "暂停录制") +
+          (meta?.pauseShortcut ? ` (${meta.pauseShortcut})` : "")
+        }
         onClick={togglePause}
       >
         {paused ? <Play size={13} /> : <Pause size={13} />}
@@ -618,7 +729,7 @@ function RecordBar({
         type="button"
         className="rec-bar-btn stop"
         disabled={stopping}
-        title="停止录制并预览"
+        title={"停止录制并预览" + (meta?.stopShortcut ? ` (${meta.stopShortcut})` : "")}
         onClick={() => void stop()}
       >
         <Square size={12} fill="currentColor" />

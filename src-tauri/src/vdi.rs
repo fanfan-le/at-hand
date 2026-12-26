@@ -23,9 +23,12 @@ impl Picks {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Entry {
     path: String,
     folder: bool,
+    size: u64,
+    modified_at: i64,
 }
 
 /// Remember the picker result independently of the draft sent by the frontend.
@@ -102,20 +105,25 @@ pub async fn list_vdi_folder(
             return Err("请重新选择导入目录".into());
         }
     }
-    tauri::async_runtime::spawn_blocking(move || entries(&root, &path))
+    tauri::async_runtime::spawn_blocking(move || entries(&root, &path, target))
         .await
         .map_err(|e| e.to_string())?
 }
 
 // Reject parent traversal and links, including junctions resolving outside the chosen root.
-fn entries(root: &Path, path: &Path) -> Result<Vec<Entry>, String> {
+fn entries(root: &Path, path: &Path, newest_first: bool) -> Result<Vec<Entry>, String> {
     let outside = "请在所选文件夹内浏览";
     let unavailable = |e| format!("无法读取目录，请检查权限或连接：{e}");
     let suffix = path.strip_prefix(root).map_err(|_| outside)?;
     if suffix
         .components()
         .any(|c| !matches!(c, Component::Normal(_)))
-        || !path
+    {
+        return Err(outside.into());
+    }
+    // Skip canonicalize when reading the chosen root itself so VDI/network virtual drives work reliably.
+    if path != root
+        && !path
             .canonicalize()
             .map_err(unavailable)?
             .starts_with(root.canonicalize().map_err(unavailable)?)
@@ -125,19 +133,51 @@ fn entries(root: &Path, path: &Path) -> Result<Vec<Entry>, String> {
     let mut rows = Vec::new();
     for item in std::fs::read_dir(path).map_err(unavailable)? {
         let item = item.map_err(unavailable)?;
-        let Ok(kind) = item.file_type() else { continue };
-        if !(kind.is_dir() || kind.is_file()) || item.file_name().to_string_lossy().starts_with('.')
-        {
+        if item.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
+        let Ok(kind) = item.file_type() else { continue };
+        let (is_dir, meta) = if kind.is_dir() {
+            (true, item.metadata().ok())
+        } else if kind.is_file() {
+            (false, item.metadata().ok())
+        } else if let Ok(meta) = std::fs::metadata(item.path()) {
+            // Cloud-synced / VDI reparse-point files may report symlink file_type on Windows.
+            if meta.is_dir() {
+                (true, Some(meta))
+            } else if meta.is_file() {
+                (false, Some(meta))
+            } else {
+                continue;
+            }
+        } else {
+            continue;
+        };
+        let size = if is_dir {
+            0
+        } else {
+            meta.as_ref().map(|m| m.len()).unwrap_or(0)
+        };
+        let modified_at = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         if let Ok(path) = item.path().into_os_string().into_string() {
             rows.push(Entry {
                 path,
-                folder: kind.is_dir(),
+                folder: is_dir,
+                size,
+                modified_at,
             });
         }
     }
-    rows.sort_by_cached_key(|e| (!e.folder, e.path.to_lowercase()));
+    if newest_first {
+        rows.sort_by_cached_key(|e| (std::cmp::Reverse(e.modified_at), !e.folder, e.path.to_lowercase()));
+    } else {
+        rows.sort_by_cached_key(|e| (!e.folder, e.path.to_lowercase()));
+    }
     Ok(rows)
 }
 
@@ -153,11 +193,15 @@ fn lists_one_level_of_the_selected_folder_only() {
     ] {
         std::fs::write(file, "ok").unwrap();
     }
-    let rows = entries(&root, &root).unwrap();
+    let rows = entries(&root, &root, false).unwrap();
     assert_eq!(rows.len(), 2);
     assert!(rows[0].folder && rows[1].path.ends_with("a.txt"));
-    assert_eq!(entries(&root, &child).unwrap().len(), 1);
-    assert!(entries(&root, &root.join("..")).is_err());
-    assert!(entries(&child, &root).is_err());
+    assert_eq!(rows[1].size, 2);
+    assert!(rows[1].modified_at > 0);
+    let target_rows = entries(&root, &root, true).unwrap();
+    assert_eq!(target_rows.len(), 2);
+    assert_eq!(entries(&root, &child, false).unwrap().len(), 1);
+    assert!(entries(&root, &root.join(".."), false).is_err());
+    assert!(entries(&child, &root, false).is_err());
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -38,6 +38,22 @@ html.rec-transparent #root {
   pointer-events: none;
 }
 
+.rec-picker-box[data-adjustable="true"] {
+  pointer-events: auto;
+  cursor: move;
+}
+
+.rec-grip {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #ee4253;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
 .rec-picker-size {
   position: absolute;
   left: 0;
