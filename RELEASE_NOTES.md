@@ -1,1 +1,1 @@
-- **修复 macOS 与 Windows 屏幕录制不可用问题**　macOS 端修复选区预览 PNG 解码闪退，升级为 ScreenCaptureKit 原生采帧与 AVAssetWriter 硬件 H.264 MP4 封装并置顶录制浮窗；Windows 端修复开始录屏同步建窗导致的 WebView2 死锁与 GDI `GetDIBits` 采帧失败，并补齐 16:10 屏幕 H.264 Level 5.0+、软件编码探针及 MediaRecorder/GIF 兜底。
+- **新增文件路径查询与直达能力**　搜索框现已支持直接输入或粘贴本地文件与文件夹路径（兼容 macOS `/...`、`~/...`、Windows 盘符/UNC、引号与 `file://` 链接，自动补全父目录子项并支持未索引文件与目录直达）；同时增强已索引文件的路径分段、正反斜杠互通、父目录拼音检索与结果排序，方便一键打开、定位、复制路径、放入随手口袋或 VDI 投递。
