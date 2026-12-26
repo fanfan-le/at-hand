@@ -1238,7 +1238,7 @@ export function App() {
                     : scope === "quick"
                       ? "搜名称、内容、标签或拼音"
                       : scope === "files"
-                        ? "搜文件名、文档正文或截图文字"
+                        ? "搜文件名、路径、文档正文或截图文字"
                         : "搜索复制过的内容"
                 }
               />
@@ -1680,7 +1680,7 @@ export function App() {
                         {selected.item.path}
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-slate-600 mt-1">
-                        <span>{formatBytes(selected.item.size)}</span>
+                        <span>{selected.item.ext === "dir" ? "文件夹" : formatBytes(selected.item.size)}</span>
                         <span>·</span>
                         <span>{formatTime(selected.item.modifiedAt)}</span>
                         {selected.item.ocrUsed && (
@@ -1712,13 +1712,23 @@ export function App() {
                           复制路径
                         </button>
                       </div>
-                      <button
-                        onClick={sendSelected}
-                        className="detail-action detail-action-primary"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        VDI 投递
-                      </button>
+                      {selected.item.ext === "dir" ? (
+                        <button
+                          onClick={() => void stashInPanel([selected.item.path], [selected.item.path])}
+                          className="detail-action detail-action-primary"
+                        >
+                          <Briefcase className="w-3.5 h-3.5" />
+                          放入随手口袋
+                        </button>
+                      ) : (
+                        <button
+                          onClick={sendSelected}
+                          className="detail-action detail-action-primary"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          VDI 投递
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (

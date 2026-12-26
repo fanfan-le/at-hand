@@ -188,10 +188,13 @@ export const api = {
             (kind === "all" || it.kind === kind) &&
             (!q || [it.title, it.value, it.note, ...it.tags].join(" ").toLowerCase().includes(q)),
         ),
-        files: mockFiles.filter(
-          (file) =>
-            (!extensions.length || extensions.includes(file.ext)) && file.name.toLowerCase().includes(q),
-        ),
+        files: mockFiles.filter((file) => {
+          const clean = q.replace(/^["']|["']$/g, "").replaceAll("\\", "/");
+          return (
+            (!extensions.length || extensions.includes(file.ext)) &&
+            (file.name.toLowerCase().includes(clean) || file.path.toLowerCase().includes(clean))
+          );
+        }),
         clipboard: mockClipboard
           .filter((item) => item.content.toLowerCase().includes(q))
           .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt),

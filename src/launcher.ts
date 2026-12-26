@@ -17,7 +17,7 @@ export function isQuickDraft(item: QuickItem | null | undefined) {
 }
 
 export function primaryLabel(entry: UnifiedResult) {
-  if (entry.type === "file") return "打开文件";
+  if (entry.type === "file") return entry.item.ext === "dir" ? "打开文件夹" : "打开文件";
   if (entry.type === "clipboard") return "复制内容";
   return (
     { url: "打开网址", command: "复制命令", ip: "复制地址", invoice: "复制全部", snippet: "复制文本" }[
@@ -59,7 +59,7 @@ export function arrangeResults(
   if (scope === "files") return files;
   if (scope === "clipboard") return clips;
 
-  const q = query.trim().toLowerCase();
+  const q = query.trim().replace(/^["']|["']$/g, "").replaceAll("\\", "/").toLowerCase();
   if (!q) clips.sort((a, b) => b.item.createdAt - a.item.createdAt);
   const groups: UnifiedResult[][] = [clips, files, quick];
   if (!q) {
@@ -88,7 +88,15 @@ export function arrangeResults(
           ? entry.item.name
           : entry.item.content
     ).toLowerCase();
-    const rank = title === q ? 0 : title.startsWith(q) ? 1 : title.includes(q) ? 2 : 3;
+    const filePath = entry.type === "file" ? entry.item.path.replaceAll("\\", "/").toLowerCase() : "";
+    const rank =
+      title === q || filePath === q
+        ? 0
+        : title.startsWith(q) || (filePath && (filePath.startsWith(q) || filePath.endsWith("/" + q)))
+          ? 1
+          : title.includes(q) || (filePath && filePath.includes(q))
+            ? 2
+            : 3;
     buckets[rank].push(entry);
   }
   return buckets.flat();

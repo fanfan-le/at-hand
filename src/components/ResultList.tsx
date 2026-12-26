@@ -3,6 +3,7 @@ import {
   FileText,
   FileSpreadsheet,
   FileImage,
+  FolderOpen,
   Globe,
   MessageSquareText,
   Bookmark,
@@ -33,16 +34,17 @@ const kinds = {
 export function describe(entry: UnifiedResult, searching: boolean) {
   if (entry.type === "file") {
     const { name, snippet, path, ocrUsed, ext, modifiedAt } = entry.item;
+    const isDir = ext === "dir";
     const image = ["png", "jpeg", "jpg", "webp", "bmp"].includes(ext);
     const sheet = ["xls", "xlsx", "csv", "tsv", "ods"].includes(ext);
     const folder = path.split(/[\\/]/).slice(-3, -1).filter(Boolean).join(" / ");
     return {
-      icon: sheet ? FileSpreadsheet : image ? FileImage : FileText,
-      label: ext.toUpperCase() + (ocrUsed ? " · OCR" : ""),
+      icon: isDir ? FolderOpen : sheet ? FileSpreadsheet : image ? FileImage : FileText,
+      label: isDir ? "文件夹" : ext.toUpperCase() + (ocrUsed ? " · OCR" : ""),
       title: name,
       sub:
         searching && snippet ? snippet : [folder, relativeTime(modifiedAt)].filter(Boolean).join(" · "),
-      kind: sheet ? "sheet" : image ? "image" : ext === "pdf" ? "pdf" : "file",
+      kind: isDir ? "file" : sheet ? "sheet" : image ? "image" : ext === "pdf" ? "pdf" : "file",
       pinned: false,
     };
   }

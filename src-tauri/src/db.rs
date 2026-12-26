@@ -372,7 +372,7 @@ impl Database {
             .ok();
 
         let id = existing_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        let pinyin_key = build_pinyin_key(name);
+        let pinyin_key = build_pinyin_key(&path_pinyin_source(path, name));
 
         self.conn.execute(
             "INSERT INTO files (id, path, name, ext, size, modified_at, content, pinyin_key, ocr_used)
@@ -450,61 +450,369 @@ impl Database {
         limit: usize,
     ) -> Result<Vec<IndexedFile>> {
         let q = query.trim();
+        let cleaned = clean_path_query(q);
+        let norm_q = normalize_slashes(&cleaned).to_lowercase();
         let formats = (!extensions.is_empty()).then(|| serde_json::json!(extensions).to_string());
-        // Apply the same predicate before LIMIT on recent files, FTS and literal fallback.
-        let run = |selector: &str, term: &str| -> Result<Vec<IndexedFile>> {
+        let filter = "(?2 IS NULL OR f.ext IN (SELECT value FROM json_each(?2)))";
+
+        let read_row = |r: &rusqlite::Row<'_>| -> Result<IndexedFile> {
+            let path: String = r.get(1)?;
+            let content: String = r.get(6)?;
+            Ok(IndexedFile {
+                id: r.get(0)?,
+                snippet: make_file_snippet(&path, &content, &cleaned),
+                path,
+                name: r.get(2)?,
+                ext: r.get(3)?,
+                size: r.get::<_, i64>(4)? as u64,
+                modified_at: r.get(5)?,
+                content_preview: take_chars(&content, 2000),
+                ocr_used: r.get::<_, i64>(7)? != 0,
+            })
+        };
+
+        if q.is_empty() {
             let sql = format!(
                 "SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
-                FROM files f {selector} LIMIT ?3"
+                 FROM files f WHERE {filter} ORDER BY f.modified_at DESC LIMIT ?3"
             );
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map(params![term, formats, limit as i64], |r| {
-                let content: String = r.get(6)?;
-                Ok(IndexedFile {
-                    id: r.get(0)?,
-                    path: r.get(1)?,
-                    name: r.get(2)?,
-                    ext: r.get(3)?,
-                    size: r.get::<_, i64>(4)? as u64,
-                    modified_at: r.get(5)?,
-                    snippet: make_snippet(&content, q),
-                    content_preview: take_chars(&content, 2000),
-                    ocr_used: r.get::<_, i64>(7)? != 0,
-                })
-            })?;
-            rows.collect()
-        };
-        let filter = "(?2 IS NULL OR f.ext IN (SELECT value FROM json_each(?2)))";
-        if q.is_empty() {
-            return run(&format!("WHERE {filter} ORDER BY f.modified_at DESC"), "");
+            let rows = stmt.query_map(params!["", formats, limit as i64], read_row)?;
+            return rows.collect();
         }
-        let fts = build_fts_query(q);
-        let mut results = if fts.is_empty() {
-            Vec::new()
-        } else {
-            run(
-                &format!(
-                    "JOIN files_fts ON f.id = files_fts.file_id
-              WHERE files_fts MATCH ?1 AND {filter}
-              ORDER BY bm25(files_fts, 10.0, 2.0, 6.0, 1.5), f.modified_at DESC"
-                ),
-                &fts,
-            )
-            .unwrap_or_default()
-        };
-        if results.len() < limit {
-            let fallback = run(&format!("WHERE {filter} AND (f.name LIKE ?1 OR f.content LIKE ?1 OR f.pinyin_key LIKE ?1)
-                 ORDER BY f.modified_at DESC"), &format!("%{q}%"))?;
-            for item in fallback {
-                if !results.iter().any(|other| other.id == item.id) {
+
+        let mut results: Vec<IndexedFile> = Vec::new();
+        let mut seen_paths = std::collections::HashSet::<String>::new();
+        let push_unique =
+            |results: &mut Vec<IndexedFile>,
+             seen: &mut std::collections::HashSet<String>,
+             item: IndexedFile| {
+                let key = normalize_slashes(&item.path).to_lowercase();
+                if seen.insert(key) {
                     results.push(item);
-                    if results.len() == limit {
+                }
+            };
+
+        // 1. Direct local filesystem path resolution (exact file/dir or parent prefix completion).
+        for item in self.resolve_direct_path_matches(&cleaned, extensions, limit) {
+            push_unique(&mut results, &mut seen_paths, item);
+            if results.len() >= limit {
+                return Ok(results);
+            }
+        }
+
+        // 2. Indexed path-first match when the query looks like a path or contains path separators.
+        let path_like = looks_like_local_path(&cleaned) || norm_q.contains('/');
+        if path_like && results.len() < limit {
+            let terms: Vec<String> = norm_q
+                .split_whitespace()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if !terms.is_empty() {
+                let sql = format!(
+                    "SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
+                     FROM files f
+                     WHERE {filter}
+                       AND NOT EXISTS (
+                         SELECT 1 FROM json_each(?1) AS t
+                         WHERE instr(lower(replace(f.path, '\\', '/')), t.value) = 0
+                           AND instr(lower(f.name), t.value) = 0
+                           AND instr(f.pinyin_key, t.value) = 0
+                       )
+                     ORDER BY
+                       (lower(replace(f.path, '\\', '/')) = ?4) DESC,
+                       (instr(lower(replace(f.path, '\\', '/')), ?4) > 0) DESC,
+                       f.modified_at DESC
+                     LIMIT ?3"
+                );
+                let mut stmt = self.conn.prepare(&sql)?;
+                let terms_json = serde_json::json!(terms).to_string();
+                let rows = stmt.query_map(
+                    params![terms_json, formats, limit as i64, norm_q],
+                    read_row,
+                )?;
+                for item in rows.flatten() {
+                    push_unique(&mut results, &mut seen_paths, item);
+                    if results.len() >= limit {
+                        return Ok(results);
+                    }
+                }
+            }
+        }
+
+        // 3. FTS5 search over filename, path, pinyin, and extracted content.
+        let fts = build_fts_query(&cleaned);
+        if !fts.is_empty() && results.len() < limit {
+            let sql = format!(
+                "SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
+                 FROM files f
+                 JOIN files_fts ON f.id = files_fts.file_id
+                 WHERE files_fts MATCH ?1 AND {filter}
+                 ORDER BY bm25(files_fts, 10.0, 4.0, 6.0, 1.5), f.modified_at DESC
+                 LIMIT ?3"
+            );
+            if let Ok(mut stmt) = self.conn.prepare(&sql) {
+                if let Ok(rows) = stmt.query_map(params![fts, formats, limit as i64], read_row) {
+                    for item in rows.flatten() {
+                        push_unique(&mut results, &mut seen_paths, item);
+                        if results.len() >= limit {
+                            return Ok(results);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Multi-term literal fallback covering normalized path, filename, pinyin, and content.
+        if results.len() < limit {
+            let terms: Vec<String> = norm_q
+                .split_whitespace()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if !terms.is_empty() {
+                let sql = format!(
+                    "SELECT f.id, f.path, f.name, f.ext, f.size, f.modified_at, f.content, f.ocr_used
+                     FROM files f
+                     WHERE {filter}
+                       AND NOT EXISTS (
+                         SELECT 1 FROM json_each(?1) AS t
+                         WHERE instr(lower(replace(f.path, '\\', '/')), t.value) = 0
+                           AND instr(lower(f.name), t.value) = 0
+                           AND instr(lower(f.content), t.value) = 0
+                           AND instr(f.pinyin_key, t.value) = 0
+                       )
+                     ORDER BY
+                       (lower(replace(f.path, '\\', '/')) = ?4) DESC,
+                       (instr(lower(f.name), ?4) > 0) DESC,
+                       (instr(lower(replace(f.path, '\\', '/')), ?4) > 0) DESC,
+                       f.modified_at DESC
+                     LIMIT ?3"
+                );
+                let mut stmt = self.conn.prepare(&sql)?;
+                let terms_json = serde_json::json!(terms).to_string();
+                let rows = stmt.query_map(
+                    params![terms_json, formats, limit as i64, norm_q],
+                    read_row,
+                )?;
+                for item in rows.flatten() {
+                    push_unique(&mut results, &mut seen_paths, item);
+                    if results.len() >= limit {
                         break;
                     }
                 }
             }
         }
         Ok(results)
+    }
+
+    fn lookup_indexed_file(&self, path_str: &str, query: &str) -> Option<IndexedFile> {
+        self.conn
+            .query_row(
+                "SELECT id, path, name, ext, size, modified_at, content, ocr_used
+                 FROM files WHERE path = ?1",
+                params![path_str],
+                |r| {
+                    let path: String = r.get(1)?;
+                    let content: String = r.get(6)?;
+                    Ok(IndexedFile {
+                        id: r.get(0)?,
+                        snippet: make_file_snippet(&path, &content, query),
+                        path,
+                        name: r.get(2)?,
+                        ext: r.get(3)?,
+                        size: r.get::<_, i64>(4)? as u64,
+                        modified_at: r.get(5)?,
+                        content_preview: take_chars(&content, 2000),
+                        ocr_used: r.get::<_, i64>(7)? != 0,
+                    })
+                },
+            )
+            .ok()
+    }
+
+    fn build_direct_entry(
+        &self,
+        path: &std::path::Path,
+        meta: &std::fs::Metadata,
+        extensions: &[String],
+        query: &str,
+    ) -> Option<IndexedFile> {
+        let is_dir = meta.is_dir();
+        let ext = if is_dir {
+            "dir".to_string()
+        } else {
+            path.extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
+        if !extensions.is_empty() && (is_dir || !extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext)))
+        {
+            return None;
+        }
+        let path_str = path.to_string_lossy().to_string();
+        if !is_dir {
+            if let Some(indexed) = self.lookup_indexed_file(&path_str, query) {
+                return Some(indexed);
+            }
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| path_str.clone());
+        let modified_at = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let parent_hint = path
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let snippet = if is_dir {
+            format!("文件夹 · {path_str}")
+        } else if parent_hint.is_empty() {
+            "路径直达文件".into()
+        } else {
+            format!("路径直达 · {parent_hint}")
+        };
+        let content_preview = if is_dir {
+            "文件夹路径（按回车在访达/资源管理器中打开，或复制完整路径）".into()
+        } else {
+            "路径直达文件（按回车直接打开，或定位所在文件夹、复制路径、VDI 投递）".into()
+        };
+        Some(IndexedFile {
+            id: format!("path:{path_str}"),
+            path: path_str,
+            name,
+            ext: if ext.is_empty() { "file".into() } else { ext },
+            size: if is_dir { 0 } else { meta.len() },
+            modified_at,
+            snippet,
+            content_preview,
+            ocr_used: false,
+        })
+    }
+
+    fn resolve_direct_path_matches(
+        &self,
+        cleaned: &str,
+        extensions: &[String],
+        limit: usize,
+    ) -> Vec<IndexedFile> {
+        if !looks_like_local_path(cleaned) {
+            return Vec::new();
+        }
+        let Some(resolved) = expand_local_path(cleaned) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Ok(meta) = std::fs::metadata(&resolved) {
+            if meta.is_file() {
+                if let Some(entry) = self.build_direct_entry(&resolved, &meta, extensions, cleaned) {
+                    out.push(entry);
+                }
+                return out;
+            }
+            if meta.is_dir() {
+                if let Some(entry) = self.build_direct_entry(&resolved, &meta, extensions, cleaned) {
+                    out.push(entry);
+                }
+                if out.len() >= limit {
+                    return out;
+                }
+                let show_hidden = cleaned.ends_with("/.") || cleaned.ends_with("\\.");
+                let Ok(entries) = std::fs::read_dir(&resolved) else {
+                    return out;
+                };
+                let mut children: Vec<IndexedFile> = Vec::new();
+                for entry in entries.flatten().take(240) {
+                    let child_path = entry.path();
+                    if !show_hidden
+                        && child_path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with('.'))
+                    {
+                        continue;
+                    }
+                    let Ok(child_meta) = entry.metadata() else {
+                        continue;
+                    };
+                    if let Some(item) =
+                        self.build_direct_entry(&child_path, &child_meta, extensions, cleaned)
+                    {
+                        children.push(item);
+                    }
+                }
+                children.sort_by(|a, b| b.modified_at.cmp(&a.modified_at).then(a.name.cmp(&b.name)));
+                for item in children {
+                    out.push(item);
+                    if out.len() >= limit {
+                        break;
+                    }
+                }
+                return out;
+            }
+        }
+
+        // Parent-directory prefix/substring completion (e.g. `/Users/me/Desktop/报`).
+        let Some(parent) = resolved.parent() else {
+            return out;
+        };
+        let Some(leaf) = resolved.file_name().and_then(|n| n.to_str()) else {
+            return out;
+        };
+        let leaf_lower = leaf.to_lowercase();
+        if leaf_lower.is_empty() || !parent.is_dir() {
+            return out;
+        }
+        let Ok(entries) = std::fs::read_dir(parent) else {
+            return out;
+        };
+        let show_hidden = leaf_lower.starts_with('.');
+        let mut matched: Vec<(u8, IndexedFile)> = Vec::new();
+        for entry in entries.flatten().take(400) {
+            let child_path = entry.path();
+            let Some(name) = child_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            let name_lower = name.to_lowercase();
+            let rank = if name_lower.starts_with(&leaf_lower) {
+                0
+            } else if name_lower.contains(&leaf_lower) {
+                1
+            } else if build_pinyin_key(name).contains(&leaf_lower) {
+                2
+            } else {
+                continue;
+            };
+            let Ok(child_meta) = entry.metadata() else {
+                continue;
+            };
+            if let Some(item) =
+                self.build_direct_entry(&child_path, &child_meta, extensions, cleaned)
+            {
+                matched.push((rank, item));
+            }
+        }
+        matched.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(b.1.modified_at.cmp(&a.1.modified_at))
+                .then(a.1.name.cmp(&b.1.name))
+        });
+        for (_, item) in matched.into_iter().take(limit) {
+            out.push(item);
+        }
+        out
     }
 
     pub fn insert_clipboard(&self, content: &str, kind: &str) -> Result<()> {
@@ -648,6 +956,129 @@ pub fn default_watch_dirs() -> Vec<String> {
     out
 }
 
+fn path_pinyin_source(path: &str, name: &str) -> String {
+    let norm = normalize_slashes(path);
+    let dirs: Vec<&str> = norm
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .rev()
+        .skip(1)
+        .take(3)
+        .collect();
+    if dirs.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} {}", dirs.join(" "))
+    }
+}
+
+fn normalize_slashes(s: &str) -> String {
+    s.replace('\\', "/")
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push((a * 16 + b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+// Strip surrounding quotes and optional file:// prefix from copied paths.
+fn clean_path_query(raw: &str) -> String {
+    let mut s = raw.trim();
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
+        s = s[1..s.len() - 1].trim();
+    }
+    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://") {
+        let mut rest = percent_decode(&s[7..]);
+        if rest.len() >= 3
+            && rest.as_bytes()[0] == b'/'
+            && rest.as_bytes()[1].is_ascii_alphabetic()
+            && rest.as_bytes()[2] == b':'
+        {
+            rest.remove(0);
+        }
+        return rest;
+    }
+    s.to_string()
+}
+
+fn looks_like_local_path(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    if s == "~" || s.starts_with("~/") || s.starts_with("~\\") || s.starts_with('/') {
+        return true;
+    }
+    if s.starts_with("\\\\") {
+        return true;
+    }
+    let b = s.as_bytes();
+    b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b.len() == 2 || matches!(b[2], b'/' | b'\\'))
+}
+
+fn expand_local_path(s: &str) -> Option<PathBuf> {
+    if s.starts_with("\\\\") {
+        #[cfg(not(windows))]
+        return None;
+        #[cfg(windows)]
+        {
+            // Avoid stalling on incomplete UNC prefixes like `\\` or `\\server`.
+            let parts: Vec<&str> = s.trim_start_matches('\\').split('\\').filter(|p| !p.is_empty()).collect();
+            if parts.len() < 2 {
+                return None;
+            }
+            return Some(PathBuf::from(s));
+        }
+    }
+    if s == "~" || s.starts_with("~/") || s.starts_with("~\\") {
+        let home = dirs::home_dir()?;
+        let tail = s[1..].trim_start_matches(['/', '\\']);
+        if tail.is_empty() {
+            return Some(home);
+        }
+        let mut pb = home;
+        for part in tail.split(['/', '\\']).filter(|p| !p.is_empty()) {
+            pb.push(part);
+        }
+        return Some(pb);
+    }
+    #[cfg(windows)]
+    {
+        let normalized = s.replace('/', "\\");
+        if normalized.len() == 2 && normalized.as_bytes()[1] == b':' {
+            return Some(PathBuf::from(format!("{normalized}\\")));
+        }
+        Some(PathBuf::from(normalized))
+    }
+    #[cfg(not(windows))]
+    {
+        if s.starts_with('/') {
+            Some(PathBuf::from(s.replace('\\', "/")))
+        } else {
+            None
+        }
+    }
+}
+
 pub fn build_pinyin_key(text: &str) -> String {
     let mut full = String::new();
     let mut initials = String::new();
@@ -693,7 +1124,7 @@ fn build_fts_query(raw: &str) -> String {
     let parts: Vec<String> = tokenized
         .split_whitespace()
         .filter(|s| !s.is_empty())
-        .take(12)
+        .take(24)
         .map(|tok| {
             let escaped = tok.replace('"', "");
             if escaped.chars().count() == 1 && escaped.chars().all(is_cjk) {
@@ -704,6 +1135,42 @@ fn build_fts_query(raw: &str) -> String {
         })
         .collect();
     parts.join(" AND ")
+}
+
+fn make_file_snippet(path: &str, content: &str, query: &str) -> String {
+    let norm_q = normalize_slashes(query).to_lowercase();
+    let norm_path = normalize_slashes(path).to_lowercase();
+    let path_focused = !norm_q.is_empty()
+        && (norm_q.contains('/') || looks_like_local_path(query))
+        && norm_path.contains(&norm_q);
+    if path_focused {
+        return path.to_string();
+    }
+    if content.is_empty() {
+        let parent = std::path::Path::new(path)
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if !parent.is_empty() {
+            return parent;
+        }
+        return "（仅文件名匹配，或图片无识别文字）".into();
+    }
+    let snippet = make_snippet(content, query);
+    // If query matched a parent directory segment rather than body text, show the path cleanly.
+    let q_terms: Vec<String> = norm_q
+        .split_whitespace()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let lower_content = content.to_lowercase();
+    if !q_terms.is_empty()
+        && !q_terms.iter().any(|t| lower_content.contains(t))
+        && q_terms.iter().all(|t| norm_path.contains(t))
+    {
+        return path.to_string();
+    }
+    snippet
 }
 
 fn make_snippet(content: &str, query: &str) -> String {
@@ -821,6 +1288,97 @@ mod tests {
         assert_eq!(
             db.search_clipboard("", 1, false).unwrap()[0].content,
             "较早固定"
+        );
+    }
+
+    #[test]
+    fn search_files_supports_indexed_and_direct_filesystem_paths() {
+        let db = Database {
+            path: PathBuf::new(),
+            conn: Connection::open_in_memory().unwrap(),
+        };
+        db.init_schema().unwrap();
+        db.upsert_indexed_file(
+            "/Users/demo/Documents/石犀/项目方案/预算表.xlsx",
+            "预算表.xlsx",
+            "xlsx",
+            4096,
+            100,
+            "第一季度预算汇总",
+            false,
+        )
+        .unwrap();
+        db.upsert_indexed_file(
+            r"C:\Work\Reports\2026\annual-summary.pdf",
+            "annual-summary.pdf",
+            "pdf",
+            8192,
+            200,
+            "年度总结",
+            false,
+        )
+        .unwrap();
+
+        // Slash-separated path fragment & cross-separator matching
+        let hit = db.search_files("石犀/项目方案", &[], 10).unwrap();
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].name, "预算表.xlsx");
+
+        let win_slash = db.search_files("Reports/2026", &[], 10).unwrap();
+        assert_eq!(win_slash.len(), 1);
+        assert_eq!(win_slash[0].name, "annual-summary.pdf");
+
+        let quoted = db
+            .search_files(r#""C:\Work\Reports\2026\annual-summary.pdf""#, &[], 10)
+            .unwrap();
+        assert_eq!(quoted.len(), 1);
+        assert_eq!(quoted[0].name, "annual-summary.pdf");
+
+        // Parent directory pinyin matching
+        let py = db.search_files("shixi", &[], 10).unwrap();
+        assert_eq!(py.len(), 1);
+        assert_eq!(py[0].name, "预算表.xlsx");
+
+        // Direct local filesystem lookup for unindexed file, folder, and prefix completion
+        let tmp = tempfile::tempdir().unwrap();
+        let unindexed = tmp.path().join("交付包-2026.zip");
+        std::fs::write(&unindexed, b"zipdata").unwrap();
+        let sub_doc = tmp.path().join("合同说明.pdf");
+        std::fs::write(&sub_doc, b"pdfdata").unwrap();
+
+        let exact = db
+            .search_files(&unindexed.to_string_lossy(), &[], 10)
+            .unwrap();
+        assert_eq!(exact.len(), 1);
+        assert_eq!(exact[0].name, "交付包-2026.zip");
+        assert_eq!(exact[0].ext, "zip");
+
+        let dir_hits = db
+            .search_files(&tmp.path().to_string_lossy(), &[], 10)
+            .unwrap();
+        assert!(dir_hits.iter().any(|f| f.ext == "dir"));
+        assert!(dir_hits.iter().any(|f| f.name == "交付包-2026.zip"));
+        assert!(dir_hits.iter().any(|f| f.name == "合同说明.pdf"));
+
+        let prefix = db
+            .search_files(&tmp.path().join("交付").to_string_lossy(), &[], 10)
+            .unwrap();
+        assert_eq!(prefix.len(), 1);
+        assert_eq!(prefix[0].name, "交付包-2026.zip");
+
+        let ext_only = db
+            .search_files(&tmp.path().to_string_lossy(), &["pdf".into()], 10)
+            .unwrap();
+        assert_eq!(ext_only.len(), 1);
+        assert_eq!(ext_only[0].name, "合同说明.pdf");
+
+        assert_eq!(
+            clean_path_query("file:///Users/demo/Desktop/%E6%89%8B%E8%BE%B9.pdf"),
+            "/Users/demo/Desktop/手边.pdf"
+        );
+        assert_eq!(
+            clean_path_query("file:///C:/Users/demo/a%20b.txt"),
+            "C:/Users/demo/a b.txt"
         );
     }
 
