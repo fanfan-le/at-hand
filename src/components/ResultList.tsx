@@ -12,6 +12,7 @@ import {
   Terminal,
   Search,
   ArrowUpRight,
+  Check,
   ChevronRight,
   Copy,
   NotebookPen,
@@ -77,7 +78,9 @@ interface Props {
   context: (entry:UnifiedResult, index:number, x:number, y:number)=>void;
   execute: (entry: UnifiedResult) => void;
   /** Recent and saved results expose a direct copy action alongside opening a URL or file. */
-  copy?: (entry: UnifiedResult) => void;
+  copy?: (entry: UnifiedResult, target?: HTMLElement | null) => void;
+  /** Key (`type + id`) of the most recently copied row so its copy icon morphs into a checkmark. */
+  copiedKey?: string;
   /** Raw search string for highlighting matched terms inside titles and subtitles. */
   query?: string;
   /** Expand a directory path in-place into the search input (Tab drill-down). */
@@ -138,6 +141,7 @@ export function ResultList({
   select,
   execute,
   copy,
+  copiedKey,
   query,
   enterFolder,
   createFromQuery,
@@ -180,13 +184,15 @@ export function ResultList({
         const { icon, label, title, sub, kind, pinned } = describe(entry, searching);
         const hotkey = i < 9 ? (isMac ? "⌥" : "Alt+") + (i + 1) : "";
         const isDir = entry.type === "file" && entry.item.ext === "dir";
+        const rowKey = entry.type + entry.item.id;
+        const justCopied = copiedKey === rowKey;
         const open = entry.type === "file" || (entry.type === "quick" && entry.item.kind === "url");
         const primary = primaryLabel(entry);
         const copyLabel = entry.type === "file" ? "复制文件路径" : open ? "复制链接" : primary;
         const activeQuery = searching ? query : "";
         return (
           <div
-            key={entry.type + entry.item.id}
+            key={rowKey}
             id={"result-" + i}
             role="option"
             aria-selected={i === index}
@@ -247,10 +253,19 @@ export function ResultList({
                 </button>
               ) : hotkey && <small aria-hidden="true">{hotkey}</small>}
               {copy && (
-                <button type="button" className="row-action" aria-label={copyLabel}
-                  title={open || !hotkey ? copyLabel : copyLabel + " · " + hotkey}
-                  onClick={(e) => { if (e.detail <= 1) copy(entry); }}>
-                  {arcade ? <PixelIcon name="copy" size={13} /> : <Copy size={14} />}
+                <button type="button" className="row-action" data-copied={justCopied || undefined}
+                  aria-label={justCopied ? "已复制" : copyLabel}
+                  title={justCopied ? "已复制" : open || !hotkey ? copyLabel : copyLabel + " · " + hotkey}
+                  onClick={(e) => {
+                    if (e.detail <= 1) copy(entry, e.currentTarget.closest<HTMLElement>(".result"));
+                  }}>
+                  {justCopied ? (
+                    <Check size={14} className="copy-check-pop" />
+                  ) : arcade ? (
+                    <PixelIcon name="copy" size={13} />
+                  ) : (
+                    <Copy size={14} />
+                  )}
                 </button>
               )}
             </span>

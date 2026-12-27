@@ -10,13 +10,15 @@ type HistoryStatus = [number, boolean, string[]];
 interface Props {
   /** Notify toast in parent launcher. */
   notify: (msg: string) => void;
+  /** Play visual copy animation burst in parent launcher. */
+  onCopied?: (options?: { label?: string; target?: HTMLElement | null }) => void;
   /** Report current image count back to the clipboard sub-tabs. */
   onCountChange?: (count: number) => void;
   /** Keep clipboard image toggle synced across sessions. */
   onToggleImages?: (enabled: boolean) => void;
 }
 
-export function ClipboardImages({ notify, onCountChange, onToggleImages }: Props) {
+export function ClipboardImages({ notify, onCopied, onCountChange, onToggleImages }: Props) {
   const native = isTauriEnv();
   const [[until, enabled, ids], setStatus] = useState<HistoryStatus>([0, false, []]);
   const [selectedId, setSelectedId] = useState("");
@@ -105,11 +107,12 @@ export function ClipboardImages({ notify, onCountChange, onToggleImages }: Props
     setOcrText("");
   }, [current]);
 
-  async function copyImage() {
+  async function copyImage(target?: HTMLElement | null) {
     if (!current || busy) return;
     setBusy(true);
     try {
       await invoke("history_image", { id: current, action: "copy" });
+      onCopied?.({ label: "已复制图片", target });
       notify("已复制图片到剪贴板");
     } catch (e) {
       notify("复制图片失败 · " + String(e));
@@ -271,7 +274,7 @@ export function ClipboardImages({ notify, onCountChange, onToggleImages }: Props
                   type="button"
                   className="detail-action detail-action-primary"
                   disabled={busy}
-                  onClick={() => void copyImage()}
+                  onClick={(e) => void copyImage(e.currentTarget)}
                 >
                   <Copy size={14} /> 复制图片
                 </button>
@@ -310,9 +313,13 @@ export function ClipboardImages({ notify, onCountChange, onToggleImages }: Props
                     <span>识别结果</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        void api.copyText(ocrText).then(() => notify("已复制识别文字"))
-                      }
+                      onClick={(e) => {
+                        const target = e.currentTarget;
+                        void api.copyText(ocrText).then(() => {
+                          onCopied?.({ label: "已复制文字", target });
+                          notify("已复制识别文字");
+                        });
+                      }}
                     >
                       <Copy size={12} /> 复制文字
                     </button>

@@ -16,6 +16,7 @@ import {
   Power,
   Settings, LayoutGrid,
   RefreshCw,
+  Check,
   Copy,
   FolderOpen,
   Image as ImageIcon,
@@ -290,6 +291,9 @@ export function App() {
     hideAfterCopy: true,
   });
   const [toast, setToast] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState("");
+  const copyHideTimer = useRef<number | null>(null);
+  const copiedKeyTimer = useRef<number | null>(null);
   const [recordedAsset, setRecordedAsset] = useState<RecordedAsset | null>(null);
   const [editingQuick, setEditingQuick] = useState<QuickItem | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
@@ -317,11 +321,44 @@ export function App() {
   const { launcher, collapse: fold, cancelExit, copyFeedback } = useLauncherMotion(
     active, pocketOpen ? "pocket" : vdiOpen ? "vdi" : scope + detail, dock.shape, collapse,
   );
+  const cancelPendingCopyHide = useCallback(() => {
+    if (copyHideTimer.current !== null) {
+      window.clearTimeout(copyHideTimer.current);
+      copyHideTimer.current = null;
+    }
+  }, []);
+  const hideAfterCopyFeedback = useCallback(() => {
+    cancelPendingCopyHide();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      collapse();
+      return;
+    }
+    // Brief grace window so the user clearly sees the row sheen & ✓ copy burst before smooth fold-out.
+    copyHideTimer.current = window.setTimeout(() => {
+      copyHideTimer.current = null;
+      fold();
+    }, 260);
+  }, [cancelPendingCopyHide, collapse, fold]);
+  useEffect(() => {
+    if (!active) cancelPendingCopyHide();
+  }, [active, cancelPendingCopyHide]);
+  useEffect(() => () => {
+    cancelPendingCopyHide();
+    if (copiedKeyTimer.current !== null) window.clearTimeout(copiedKeyTimer.current);
+  }, [cancelPendingCopyHide]);
+  const flashCopiedRow = useCallback((key: string) => {
+    setCopiedKey(key);
+    if (copiedKeyTimer.current !== null) window.clearTimeout(copiedKeyTimer.current);
+    copiedKeyTimer.current = window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? "" : prev));
+    }, 1100);
+  }, []);
   const openPanel = useCallback((peek = false) => {
+    cancelPendingCopyHide();
     cancelExit();
     setPreview(peek);
     setActive(true);
-  }, [cancelExit]);
+  }, [cancelPendingCopyHide, cancelExit]);
   const moreTools = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!active) {
@@ -1031,10 +1068,10 @@ export function App() {
     else openVdi();
   }
 
-  async function copyPart(value: string, label: string) {
+  async function copyPart(value: string, label: string, target?: HTMLElement | null) {
     try {
       await api.copyText(value);
-      copyFeedback();
+      copyFeedback({ label: "已复制" + label, target });
       bumpStats({ actions: 1, savedChars: value.length });
       emitMood("happy", "已复制");
       notify("已复制" + label);
@@ -1044,9 +1081,17 @@ export function App() {
   }
 
   const executePrimary = useCallback(
-    async (entry: UnifiedResult | null, action: "primary" | "copy" = "primary") => {
+    async (
+      entry: UnifiedResult | null,
+      action: "primary" | "copy" = "primary",
+      targetEl?: HTMLElement | null,
+    ) => {
       try {
         if (!entry || pending) return;
+        const rowKey = entry.type + entry.item.id;
+        const rowTarget =
+          targetEl ??
+          (entry === selected ? document.getElementById("result-" + selectedIdx) : null);
         if (entry.type === "quick") {
           const text =
             entry === selected && entry.item.kind === "snippet" && draft !== null
@@ -1066,12 +1111,13 @@ export function App() {
             notify(`已打开：${entry.item.title}`);
           } else {
             await api.copyText(text);
-            copyFeedback();
+            flashCopiedRow(rowKey);
+            copyFeedback({ label: "已复制", target: rowTarget });
             bumpStats({ actions: 1, savedChars: text.length });
             emitMood("happy", "已递给你");
             notify(`已复制：${entry.item.title}`);
             if (settings.hideAfterCopy) {
-              collapse();
+              hideAfterCopyFeedback();
             }
           }
           setDraft(null);
@@ -1088,19 +1134,31 @@ export function App() {
           notify(`已打开文件：${entry.item.name}`);
         } else {
           await api.copyText(entry.item.content);
-          copyFeedback();
+          flashCopiedRow(rowKey);
+          copyFeedback({ label: "已复制", target: rowTarget });
           bumpStats({ actions: 1, savedChars: entry.item.content.length });
           emitMood("happy", "已复制");
           notify("已复制到剪贴板");
           if (settings.hideAfterCopy) {
-            collapse();
+            hideAfterCopyFeedback();
           }
         }
       } catch (e) {
         notify("操作失败 · " + String(e));
       }
     },
-    [collapse, copyFeedback, notify, refreshSearch, settings.hideAfterCopy, pending, draft, selected],
+    [
+      hideAfterCopyFeedback,
+      flashCopiedRow,
+      copyFeedback,
+      notify,
+      refreshSearch,
+      settings.hideAfterCopy,
+      pending,
+      draft,
+      selected,
+      selectedIdx,
+    ],
   );
 
   const secondary = useCallback(async () => {
@@ -1348,6 +1406,7 @@ export function App() {
   const compactHint = pocketOpen || vdiOpen ? "筛选" : "搜索";
   // Filtering local names must not trigger a global search or change the previous tab's query.
   function changeSearch(text: string) {
+    cancelPendingCopyHide();
     if (pocketOpen) setPocketFilter(text);
     else if (vdiOpen) setFileFilter(text);
     else {
@@ -1757,6 +1816,7 @@ export function App() {
           {!pocketOpen && !vdiOpen && scope === "clipboard" && clipTab === "images" && (
             <ClipboardImages
               notify={notify}
+              onCopied={copyFeedback}
               onCountChange={setClipImageCount}
               onToggleImages={(enabled) => {
                 try {
@@ -1802,12 +1862,20 @@ export function App() {
                 inputRef.current?.focus();
               }}
               execute={executePrimary}
-              copy={(entry) => {
+              copiedKey={copiedKey}
+              copy={(entry, targetEl) => {
                 // Use the clicked row's full value, regardless of selection or truncated display.
                 if (pending) return;
-                if (entry.type === "file") void copyPart(entry.item.path, "文件完整路径");
-                else if (entry.type === "quick" && entry.item.kind === "url") void copyPart(entry.item.value, "链接");
-                else void executePrimary(entry, "copy");
+                const rowKey = entry.type + entry.item.id;
+                if (entry.type === "file") {
+                  flashCopiedRow(rowKey);
+                  void copyPart(entry.item.path, "文件路径", targetEl);
+                } else if (entry.type === "quick" && entry.item.kind === "url") {
+                  flashCopiedRow(rowKey);
+                  void copyPart(entry.item.value, "链接", targetEl);
+                } else {
+                  void executePrimary(entry, "copy", targetEl);
+                }
               }}
               empty={
                 vdiQuery
@@ -1925,10 +1993,10 @@ export function App() {
                     )}
                     {endpoint && (
                       <div className="flex gap-2">
-                        <button className="field" onClick={() => copyPart(endpoint[1], "主机地址")}>
+                        <button className="field" onClick={(e) => copyPart(endpoint[1], "主机地址", e.currentTarget)}>
                           <Copy size={13} /> 只复制主机
                         </button>
-                        <button className="field" onClick={() => copyPart(endpoint[2], "端口")}>
+                        <button className="field" onClick={(e) => copyPart(endpoint[2], "端口", e.currentTarget)}>
                           <Copy size={13} /> 只复制端口
                         </button>
                       </div>
@@ -1949,7 +2017,7 @@ export function App() {
                         key={i}
                         className="field"
                         title={field.value}
-                        onClick={() => copyPart(field.value, field.name)}
+                        onClick={(e) => copyPart(field.value, field.name, e.currentTarget)}
                       >
                         <span>{field.name}</span>
                         <strong>{field.value}</strong>
@@ -1963,7 +2031,7 @@ export function App() {
                     {selected.item.tags.length > 0 && <QuickTags tags={selected.item.tags} onSelect={searchTag}/>}
 
                     {selected.item.kind === "url" && (
-                      <button className="field" onClick={() => copyPart(selected.item.value, "链接")}>
+                      <button className="field" onClick={(e) => copyPart(selected.item.value, "链接", e.currentTarget)}>
                         <Copy size={14} /> 仅复制链接
                       </button>
                     )}
@@ -1999,7 +2067,7 @@ export function App() {
                               type="button"
                               className="doc-hit-row"
                               title="点击复制这行命中内容"
-                              onClick={() => void copyPart(hit.text, "命中内容")}
+                              onClick={(e) => void copyPart(hit.text, "命中内容", e.currentTarget)}
                             >
                               <span className="doc-hit-line">L{hit.line}</span>
                               <span className="doc-hit-text">
@@ -2030,8 +2098,8 @@ export function App() {
                           定位文件夹
                         </button>
                         <button
-                          onClick={async () => {
-                            await copyPart(selected.item.path, "文件完整路径");
+                          onClick={async (e) => {
+                            await copyPart(selected.item.path, "文件路径", e.currentTarget);
                           }}
                           className="detail-action"
                         >
@@ -2100,7 +2168,7 @@ export function App() {
                         <button
                           type="button"
                           className="sense-inline-btn"
-                          onClick={() => void copyPart(clipSense.output, clipSense.badge)}
+                          onClick={(e) => void copyPart(clipSense.output, clipSense.badge, e.currentTarget)}
                         >
                           {clipSense.actionLabel}
                         </button>
@@ -2193,8 +2261,14 @@ export function App() {
           </>}
         </div>
         {toast && (
-          <div className="toast" role="status">
-            {toast}
+          <div
+            key={toast}
+            className="toast"
+            data-kind={toast.startsWith("已复制") ? "copy" : undefined}
+            role="status"
+          >
+            {toast.startsWith("已复制") && <Check size={14} className="toast-check" aria-hidden="true" />}
+            <span>{toast}</span>
           </div>
         )}
         {popup && (

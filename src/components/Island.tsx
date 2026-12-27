@@ -73,6 +73,11 @@ export function Island({
   const lastSenseOutput = useRef("");
   const [summonLabel, setSummonLabel] = useState(summon);
   const [mood, setMood] = useState<MoodNotice>();
+  const [moodKey, setMoodKey] = useState(0);
+  const triggerMood = useCallback((next: MoodNotice) => {
+    setMood(next);
+    setMoodKey((k) => k + 1);
+  }, []);
   const [hint, setHint] = useState<UpdateHint>();
   const [tray, setTray] = useState<"pocket" | "update" | "sense" | null>(null);
   const trayRef = useRef(tray);
@@ -136,9 +141,9 @@ export function Island({
     setSense(null);
     void api
       .copyText(item.output)
-      .then(() => setMood({ mood: "happy", text: "已递给你" }))
-      .catch(() => setMood({ mood: "catch", text: "复制失败" }));
-  }, []);
+      .then(() => triggerMood({ mood: "happy", text: "已递给你" }))
+      .catch(() => triggerMood({ mood: "catch", text: "复制失败" }));
+  }, [triggerMood]);
 
   // Only explicit full-pocket actions should open the launcher.
   function openPocket() {
@@ -217,7 +222,7 @@ export function Island({
       setTiming(payload),
     );
     const queue = listen<number>("queue-size", ({ payload }) => setRemaining(payload));
-    const feedback = listen<string>("pocket-feedback", ({ payload }) => setMood({ mood: "catch", text: payload }));
+    const feedback = listen<string>("pocket-feedback", ({ payload }) => triggerMood({ mood: "catch", text: payload }));
     const close = listen("pocket-close", () => {
       hiddenRef.current = true;
       setHidden(true);
@@ -254,7 +259,7 @@ export function Island({
     const pointer = listen<[number, number]>("pocket-pointer", ({ payload: [x, y] }) => {
       if (!grip.current) pocketPointer.current?.(x, y);
     });
-    const react = listen<MoodNotice>("companion-mood", ({ payload }) => setMood(payload));
+    const react = listen<MoodNotice>("companion-mood", ({ payload }) => triggerMood(payload));
     // A late-mounted or restored companion can miss an earlier update announcement.
     const sync = () => invoke("companion_update", { version: null }).catch(() => {});
     const updates = listen<UpdateHint>("update-hint", ({ payload }) => setHint(payload));
@@ -264,6 +269,7 @@ export function Island({
       flight.stop(false);
       setHidden(false);
       setGreeting((n) => n + 1);
+      setMoodKey((k) => k + 1);
       void sync();
     });
     const unlisten = getCurrentWindow().onDragDropEvent(({ payload }) => {
@@ -417,7 +423,10 @@ export function Island({
         {remaining > 0 && !pocket && !drag && !timing && !mood?.text && (
           <span className="island-queue" aria-hidden="true">{remaining}</span>
         )}
-        <span className="island-face">
+        {mood?.mood === "happy" && !drag && (
+          <span key={"ring-" + moodKey} className="island-mood-ring" aria-hidden="true" />
+        )}
+        <span key={mood?.mood === "happy" ? "hop-" + moodKey : "face"} className="island-face">
           <CompanionFace key={greeting} paused={hidden} shape={dock.shape} hovered={hovered} moving={moving || flight.flying}
             pixel={{ ...dock.pixel, side: anchorSide, flying: flight.gliding, bounce: flight.tossing, busy: remaining > 0,
               quiet: !!(tray || timing || mood?.text || hint?.version || pocket || drag) }}
@@ -434,7 +443,7 @@ export function Island({
             {timing.total} ms
           </span>
         ) : mood?.text && !drag ? (
-          <span className={`island-whisper mood-${mood.mood}`} role="status">
+          <span key={"w-" + moodKey} className={`island-whisper mood-${mood.mood}`} role="status">
             {mood.text}
           </span>
         ) : null}
