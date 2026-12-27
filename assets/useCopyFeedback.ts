@@ -26,6 +26,12 @@ const gestures = {
   cybercat: { x: [0, -4, 3, -2, 0], y: [0, -3, 0], duration: 320, frameRate: 15 },
   bitbot:   { y: [0, -5, 0], scale: [1, 1.1, 1], duration: 360, frameRate: 15 },
   slime:    { scaleX: [1, 1.22, .9, 1], scaleY: [1, .74, 1.12, 1], duration: 440 },
+  crt:      { y: [0, -4, 0], scaleX: [1, 1.09, .96, 1], duration: 300, frameRate: 15 },
+  capy:     { y: [0, -4, 0], scaleY: [1, .92, 1.04, 1], duration: 540, ease: "inOutSine" },
+  maneki:   { y: [0, -6, 0, -3, 0], rotate: [0, -8, 6, 0], duration: 480 },
+  koi:      { x: [0, -4, 4, -2, 0], rotate: [0, -10, 10, 0], y: [0, -5, 0], duration: 460 },
+  dragon:   { y: [0, -8, -3, 0], scale: [1, 1.12, 1], rotate: [0, -6, 4, 0], duration: 480 },
+  owl:      { rotate: [0, -10, 8, 0], scaleY: [1, .88, 1.06, 1], duration: 440 },
 } satisfies Record<Shape, Parameters<typeof animate>[1]>;
 
 const SPARK_OFFSETS: [number, number][] = [

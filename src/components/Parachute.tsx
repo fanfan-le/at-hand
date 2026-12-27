@@ -160,6 +160,69 @@ const canopies = {
       <circle cx="74" cy="35" r="3" fill="white"/>
     </>,
   },
+  crt: {
+    cord: "#13472a",
+    draw: () => <>
+      <path fill="#14221c" d="M6 60V24H26V13H54V4H100V13H128V24H148V60Z"/>
+      <path fill="#0b2a19" d="M14 53V29H34V18H120V29H140V53Z"/>
+      <path fill="#4dff91" d="M22 36H42V44H22ZM50 24H68V32H50ZM86 24H104V32H86ZM112 36H132V44H112Z"/>
+      <path fill="#1ec968" d="M58 40H96V47H58Z"/>
+      <path fill="#ff9f1c" d="M126 47H134V52H126Z"/>
+    </>,
+  },
+  capy: {
+    cord: "#7a441b",
+    draw: () => <>
+      <path fill="#ff962e" d="M6 62C14 0 140 0 148 62Q125 54 102 62Q77 54 52 62Q29 54 6 62Z" stroke="#9a4712" strokeWidth="3"/>
+      <path fill="#ffd68a" d="M24 54Q36 22 65 15Q46 33 44 55ZM130 54Q118 22 89 15Q108 33 110 55ZM66 54Q72 24 77 14Q82 24 88 54Z"/>
+      <path fill="#2ea043" d="M77 12Q65-2 52 7Q63 18 77 12ZM77 12Q92-2 103 8Q90 19 77 12Z"/>
+      <path fill="none" d="M26 24q-6-8 1-14M128 24q6-8-1-14" stroke="#f0b77c" strokeWidth="3"/>
+    </>,
+  },
+  maneki: {
+    cord: "#8a1e18",
+    draw: () => <>
+      <path fill="#d93829" d="M6 60L18 28Q77-2 136 28L148 60Q122 50 98 60Q77 50 56 60Q32 50 6 60Z" stroke="#6d1611" strokeWidth="3"/>
+      <path fill="#fff8ea" d="M35 54L45 24Q77 11 109 24L119 54Q98 48 77 54Q56 48 35 54Z"/>
+      <path fill="#f7b729" d="M65 25Q77 18 89 25L91 45Q77 51 63 45Z" stroke="#9e6409" strokeWidth="2.5"/>
+      <path fill="#fff3b0" d="M72 30H82V41H72Z"/>
+      <path fill="none" d="M16 58V73M138 58V73" stroke="#f7b729" strokeWidth="3.5"/>
+    </>,
+  },
+  koi: {
+    cord: "#1c4a5e",
+    draw: () => <>
+      <path fill="#fff8f0" d="M6 61Q18 14 77 10Q136 14 148 61Q126 51 104 61Q77 49 50 61Q28 51 6 61Z" stroke="#1c3547" strokeWidth="3"/>
+      <path fill="#ee4b2b" d="M46 16Q77 8 108 16Q114 34 94 42Q77 46 60 42Q40 34 46 16Z"/>
+      <path fill="#ff9e2c" d="M14 54Q24 32 42 36Q36 52 24 56ZM140 54Q130 32 112 36Q118 52 130 56Z"/>
+      <path fill="none" d="M46 47q10 7 20 0M67 47q10 7 20 0M88 47q10 7 20 0" stroke="#ee4b2b" strokeWidth="2.5"/>
+    </>,
+  },
+  dragon: {
+    cord: "#0e5544",
+    draw: () => <>
+      <path fill="#1fa87a" d="M5 58Q8 34 32 32Q42 10 77 8Q112 10 122 32Q146 34 149 58Q127 68 108 56Q92 67 77 56Q62 67 46 56Q27 68 5 58Z" stroke="#10382f" strokeWidth="3"/>
+      <path fill="#7ee6bc" d="M24 48Q38 30 56 36Q64 20 77 18Q90 20 98 36Q116 30 130 48Q106 43 77 48Q48 43 24 48Z"/>
+      <path fill="#f6c43a" d="M77 25L84 34L77 43L70 34Z"/>
+      <path fill="#e8483c" d="M54 20L63 11L66 22ZM100 20L91 11L88 22Z"/>
+    </>,
+  },
+  owl: {
+    cord: "#272d66",
+    draw: (id: string) => <>
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor="#262e69"/>
+          <stop offset="1" stopColor="#5868b8"/>
+        </linearGradient>
+      </defs>
+      <path fill={"url(#" + id + ")"} d="M4 58Q18 18 54 16L77 4L100 16Q136 18 150 58L124 50L104 61L77 50L50 61L30 50Z" stroke="#151633" strokeWidth="3"/>
+      <path fill="#f5ebd6" d="M44 46Q58 24 77 32Q96 24 110 46Q92 40 77 45Q62 40 44 46Z"/>
+      <path fill="#f7b731" d="M77 12L80 19L87 20L81 24L83 31L77 27L71 31L73 24L67 20L74 19Z"/>
+      <circle cx="34" cy="40" r="3" fill="#fde047"/>
+      <circle cx="120" cy="40" r="3" fill="#fde047"/>
+    </>,
+  },
 } satisfies Record<Shape, { cord: string; draw: (id: string) => ReactNode }>;
 
 export function Parachute({ shape }: { shape: Shape }) {

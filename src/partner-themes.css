@@ -94,3 +94,18 @@
 .frame[data-companion=rabbit] .launcher nav button[aria-pressed=true]:focus-visible {
   box-shadow: inset 0 0 0 2px #fbd06b;
 }
+.frame[data-companion=capy] .launcher .result[aria-selected=true] {
+  box-shadow: inset 3px 0 #e67e22;
+}
+.frame[data-companion=maneki] .launcher .result[aria-selected=true] {
+  box-shadow: inset 3px 0 #f0b429;
+}
+.frame[data-companion=koi] .launcher .result[aria-selected=true] {
+  box-shadow: inset 3px 0 #e24c2b;
+}
+.frame[data-companion=dragon] .launcher .result[aria-selected=true] {
+  box-shadow: inset 3px 0 #1fa87a;
+}
+.frame[data-companion=owl] .launcher .result[aria-selected=true] {
+  box-shadow: inset 3px 0 #f2b732;
+}

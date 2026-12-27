@@ -30,6 +30,12 @@ pub enum Shape {
     Cybercat,
     Bitbot,
     Slime,
+    Crt,
+    Capy,
+    Maneki,
+    Koi,
+    Dragon,
+    Owl,
 }
 
 impl Shape {
@@ -722,7 +728,8 @@ mod tests {
     fn every_companion_round_trips() {
         for name in [
             "pocket", "bobo", "post", "cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna",
-            "camera", "cybercat", "bitbot", "slime",
+            "camera", "cybercat", "bitbot", "slime", "crt", "capy", "maneki", "koi", "dragon",
+            "owl",
         ] {
             let shape: Shape = serde_json::from_value(serde_json::json!(name)).unwrap();
             assert_eq!(serde_json::to_value(shape).unwrap(), name);

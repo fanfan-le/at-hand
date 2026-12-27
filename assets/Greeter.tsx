@@ -23,6 +23,15 @@ const bitFriends = {
   cybercat: { name: pixelPets.cybercat.name, note: "踩着键盘，陪你找文件", style: "赛博像素", light: "#00bdc5" },
   bitbot: { name: pixelPets.bitbot.name, note: "磁力吸附已开启", style: "比特像素", light: "#c34394" },
   slime: { name: pixelPets.slime.name, note: "贴上屏幕就变成一张饼", style: "果冻像素", light: "#38bdf8" },
+  crt: { name: pixelPets.crt.name, note: "荧光绿屏亮起，极速终端检索", style: "复古终端", light: "#22c55e" },
+};
+
+const quirkFriends = {
+  capy: { name: pixelPets.capy.name, note: "头顶小橘子，情绪稳得像泡温泉", style: "温泉禅意", light: "#f59e0b" },
+  maneki: { name: pixelPets.maneki.name, note: "举爪招财，顺手接住每个好文件", style: "和风开运", light: "#e54837" },
+  koi: { name: pixelPets.koi.name, note: "转发这只锦鲤，摸鱼也不丢文件", style: "好运水墨", light: "#f05a37" },
+  dragon: { name: pixelPets.dragon.name, note: "青玉祥龙御风镇守，文档直达", style: "国风青绿", light: "#1fa87a" },
+  owl: { name: pixelPets.owl.name, note: "夜视全开，深夜加班的书斋搭子", style: "星夜书斋", light: "#5463ab" },
 };
 
 export const defaultShape = "pocket";
@@ -32,7 +41,7 @@ const pockets = {
   post: { name: "飞信口袋", note: "扑扇小翅膀，把文件当信收", style: "复古漫画", light: "#ffc039" },
 };
 export const dockShapes = {
-  ...pockets, ...stoneFriends, ...otherFriends, ...bitFriends,
+  ...pockets, ...stoneFriends, ...otherFriends, ...bitFriends, ...quirkFriends,
 };
 export type Shape = keyof typeof dockShapes;
 export const shapeKeys = Object.keys(dockShapes) as Shape[];
@@ -41,6 +50,7 @@ export const companionGroups = [
   { label: "石犀伙伴", keys: Object.keys(stoneFriends) as Shape[] },
   { label: "个性伙伴", keys: Object.keys(otherFriends) as Shape[] },
   { label: "比特伙伴", keys: Object.keys(bitFriends) as Shape[] },
+  { label: "奇趣灵宠", keys: Object.keys(quirkFriends) as Shape[] },
 ];
 
 // Match the native aliases in layout.rs so a browser preview also retains its saved coordinates.

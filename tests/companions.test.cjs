@@ -25,7 +25,11 @@ function artwork(file = "assets/Greeter") {
 const { defaultShape, dockShapes, Greeter, PocketArt, companionPose, companionGroups, shapeKeys, savedShape } = artwork();
 const sprites = ["cloud", "tide", "axi", "pixel", "rabbit", "maple", "luna", "camera"];
 
-const expected = ["pocket", "bobo", "post", ...sprites, "cybercat", "bitbot", "slime"];
+const expected = [
+  "pocket", "bobo", "post", ...sprites,
+  "cybercat", "bitbot", "slime", "crt",
+  "capy", "maneki", "koi", "dragon", "owl",
+];
 
 test("every companion has its own canopy geometry, even without color", () => {
   const { createElement } = require("react");

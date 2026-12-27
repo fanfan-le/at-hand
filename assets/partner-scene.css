@@ -148,12 +148,89 @@
     radial-gradient(ellipse at 100% 105%, #69c4ff 20%, transparent 21%),
     linear-gradient(#f2faff, #c4edff);
 }
+[data-companion="crt"] .scene-art {
+  background:
+    linear-gradient(90deg, transparent 8%, #091d12e8 30% 70%, transparent 92%),
+    repeating-linear-gradient(0deg, #4dff911f 0 1px, transparent 1px 4px),
+    linear-gradient(to right, #2ce67a26 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(#07180f, #0d2b1b);
+}
+[data-companion="crt"] .scene-art::after {
+  content: "C:\\>"; color: #4dff91; font: 700 18px ui-monospace, monospace;
+  left: 7%; top: 24%; text-shadow: 0 0 8px #4dff9188;
+}
+[data-companion="capy"] .scene-art {
+  background:
+    radial-gradient(ellipse at 50% 108%, #f8c684 26%, transparent 27%),
+    radial-gradient(circle at 88% 24%, #ff982e 7%, transparent 7.6%),
+    linear-gradient(#fff7e8, #ffe0b5);
+}
+[data-companion="capy"] .scene-art::before {
+  inset: 0;
+  background:
+    radial-gradient(circle at 14% 34%, #ffffffcc 0 4px, transparent 5px),
+    radial-gradient(circle at 19% 22%, #ffffff99 0 3px, transparent 4px),
+    radial-gradient(circle at 82% 56%, #ffffffb3 0 4px, transparent 5px);
+}
+[data-companion="maneki"] .scene-art {
+  background:
+    linear-gradient(90deg, transparent 10%, #fff4e0e6 32% 68%, transparent 90%),
+    radial-gradient(circle at 12px 12px, #f5b93542 4px, transparent 4.5px) 0 0 / 24px 24px,
+    linear-gradient(#fff8ea, #ffe3c2);
+}
+[data-companion="maneki"] .scene-art::before {
+  inset: 5px; border: 1.5px solid #d9382940; border-radius: 10px;
+}
+[data-companion="maneki"] .scene-art::after {
+  right: 9%; top: 14%; width: 22px; height: 28px; border-radius: 11px;
+  background: linear-gradient(#ffe680, #f5b224); border: 2px solid #c97f10;
+  box-shadow: inset 0 0 0 2px #fff7cc;
+}
+[data-companion="koi"] .scene-art {
+  background:
+    radial-gradient(circle at 12% 84%, #2ca57e 14%, transparent 14.6%),
+    radial-gradient(circle at 88% 22%, #2ca57e80 10%, transparent 10.6%),
+    linear-gradient(#ecfcfb, #c2eeec);
+}
+[data-companion="koi"] .scene-art::before {
+  inset: 0;
+  background: repeating-radial-gradient(circle at 84% 78%, transparent 0 7px, #1f8a9840 7.5px 8.5px);
+  mask-image: linear-gradient(90deg, transparent 52%, black 88%);
+}
+[data-companion="dragon"] .scene-art {
+  background:
+    linear-gradient(90deg, transparent 6%, #eefcf6eb 26% 74%, transparent 94%),
+    radial-gradient(ellipse at 10% 112%, #1d8a6c 26%, transparent 26.6%),
+    radial-gradient(ellipse at 90% 114%, #25a980 28%, transparent 28.6%),
+    radial-gradient(ellipse at 50% 132%, #9ee4cb 22%, transparent 22.6%),
+    linear-gradient(#eefcf6, #d4f4e8);
+}
+[data-companion="dragon"] .scene-art::after {
+  top: 13%; right: 11%; width: 24px; height: 24px; border-radius: 50%;
+  background: radial-gradient(#fff4b8, #f5be35); box-shadow: 0 0 10px #f5be3580;
+}
+[data-companion="owl"] .scene-art {
+  background:
+    radial-gradient(ellipse at 52% 72%, #394691 6%, transparent 56%),
+    linear-gradient(#171b48, #303b7d);
+}
+[data-companion="owl"] .scene-art::before {
+  inset: 0;
+  background:
+    radial-gradient(#fde68a 1.3px, transparent 1.7px) 0 0 / 26px 24px,
+    radial-gradient(#c7d2fe 1px, transparent 1.4px) 10px 8px / 34px 30px;
+  mask-image: linear-gradient(90deg, black, transparent 32% 68%, black);
+}
+[data-companion="owl"] .scene-art::after {
+  left: 9%; top: 14%; width: 28px; height: 28px; border-radius: 50%;
+  background: radial-gradient(#fff8cc, #f7b731); box-shadow: 0 0 14px #f7b73166;
+}
 
 /* The demo and desktop both show the scene against the selected surface, even in dark mode. */
 :is(.frame,.demo-shell)[data-companion="axi"] :is(.pocket-empty:has(.partner-scene),.pocket-drop,.demo-receiver) {
   border: 2px solid #4c312a; box-shadow: 3px 3px #50302a; rotate: -.4deg;
 }
-:is(.frame,.demo-shell):is([data-companion="luna"],[data-companion="cybercat"]) {
+:is(.frame,.demo-shell):is([data-companion="luna"],[data-companion="cybercat"],[data-companion="crt"],[data-companion="owl"]) {
   --scene-ink: #fff;
   --scene-hint: #f4f5ff;
   --scene-ready: #fff4af;
@@ -171,6 +248,12 @@
 [data-companion="camera"] { --partner-header: #e2f6f2; }
 [data-companion="cybercat"] { --partner-header: linear-gradient(#ff74be 3px, #c0f6f5 3px); }
 [data-companion="slime"] { --partner-header: linear-gradient(#bdebff, #fff); }
+[data-companion="crt"] { --partner-header: linear-gradient(#4dff91 3px, #0d2117 3px); }
+[data-companion="capy"] { --partner-header: linear-gradient(#ffe9c7, #fffdf8); }
+[data-companion="maneki"] { --partner-header: linear-gradient(#d13426 3px, #fff5df 3px); }
+[data-companion="koi"] { --partner-header: linear-gradient(#ddf7f5, #fffefd); }
+[data-companion="dragon"] { --partner-header: linear-gradient(#1fa87a 3px, #e8faf3 3px); }
+[data-companion="owl"] { --partner-header: linear-gradient(#e5e8ff, #fffdf9); }
 
 :is(.frame,.demo-shell)[data-companion="bobo"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
   background: linear-gradient(#8654c3, #6835a6); color: white; border-radius: 20px;
@@ -202,4 +285,28 @@
 :is(.frame,.demo-shell)[data-companion="slime"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
   background: linear-gradient(#bde9fc, #62c7fa); color: #143b6c;
   box-shadow: inset 0 -3px #399ad7; border-radius: 25px 25px 10px 10px;
+}
+:is(.frame,.demo-shell)[data-companion="crt"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: #4dff91; color: #07190e; border-radius: 3px;
+  font-weight: 800; box-shadow: inset 0 -2px #1a9e52, 0 0 10px #4dff9144;
+}
+:is(.frame,.demo-shell)[data-companion="capy"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: linear-gradient(#c7631d, #9a4712); color: #fff8eb; border-radius: 18px;
+  box-shadow: inset 0 1px 0 #ffcb7c, 0 2px 0 #662e0b;
+}
+:is(.frame,.demo-shell)[data-companion="maneki"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: #b9281f; color: #fff4c4; border-radius: 8px;
+  box-shadow: inset 0 0 0 1.5px #f7c344, 0 2px 0 #70140f;
+}
+:is(.frame,.demo-shell)[data-companion="koi"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: linear-gradient(120deg, #c7351d, #e56a29); color: white;
+  border-radius: 15px 4px; box-shadow: 0 2px 0 #822011;
+}
+:is(.frame,.demo-shell)[data-companion="dragon"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: #0e6652; color: #fff4c2; border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px #f0c243;
+}
+:is(.frame,.demo-shell)[data-companion="owl"] :is(.launcher nav,.demo-tabs) button[aria-pressed=true] {
+  background: #2c3678; color: #ffefb5; border-radius: 10px;
+  box-shadow: inset 0 -2px #f2b732;
 }

@@ -143,3 +143,169 @@
   .frame[data-companion=bitbot] .launcher nav [aria-pressed=true],
   .frame[data-companion=bitbot] .launcher .result[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -3px; }
 }
+
+/* Phosphor-green retro CRT terminal theme scoped strictly to the launcher surface. */
+.frame[data-companion=crt] .launcher {
+  --accent: #4dff91;
+  --ink: #e5ffef;
+  --muted: #86b99c;
+  --quiet: #11241a;
+  --paper: #0e2017;
+  --line: #214732;
+  --canvas: #08130d;
+  --divider: #1d402c;
+  --action: #2ee67a;
+  --edge: #357d54;
+  --wash: #133122;
+  --alloy: #0c1f15;
+  --accept: #6effb0;
+  --accept-soft: #103824;
+  --focus: #4dff91;
+  color-scheme: dark;
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(155deg, #1b4b32, #0d2619 48%, #1f5c3b);
+  border: 1px solid #2b7a4e;
+  border-radius: 12px;
+  box-shadow: 0 18px 42px #02080599, inset 0 1px 0 #5effa244;
+  color: var(--ink);
+}
+.frame[data-companion=crt] .launcher header {
+  background:
+    repeating-linear-gradient(0deg, #4dff910d 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #10291c 0%, #0a1b12 100%);
+  border-bottom: 1px solid #1e4630;
+}
+.frame[data-companion=crt] .launcher header .glass-search {
+  background: #06100b;
+  border: 1px solid #23573b;
+  border-radius: 7px;
+  color: #6effaa;
+  box-shadow: inset 0 1px 3px #00000088;
+}
+.frame[data-companion=crt] .launcher header .glass-search:focus-within {
+  border-color: #4dff91;
+  box-shadow: 0 0 0 1px #4dff9155, inset 0 1px 3px #00000088;
+}
+.frame[data-companion=crt] .launcher .searchbar input {
+  color: #e9fff1;
+  background: transparent;
+  caret-color: #4dff91;
+}
+.frame[data-companion=crt] .launcher .searchbar input::placeholder { color: #679c7d; }
+.frame[data-companion=crt] .launcher kbd {
+  border: 1px solid #285d40;
+  box-shadow: 0 2px #050d08;
+  color: #9ffec4;
+  background: #10281b;
+  font: 11px ui-monospace, Menlo, monospace;
+}
+.frame[data-companion=crt] .launcher .tools button,
+.frame[data-companion=crt] .launcher .more-tools summary {
+  color: #b7f2cf;
+  background: transparent;
+}
+.frame[data-companion=crt] .launcher .tools button:hover,
+.frame[data-companion=crt] .launcher .more-tools summary:hover {
+  color: #4dff91;
+  background: #173a27;
+}
+.frame[data-companion=crt] .launcher nav {
+  background: #0b1c13;
+  border-bottom: 1px solid #1e4530;
+}
+.frame[data-companion=crt] .launcher nav button,
+.frame[data-companion=crt] .launcher nav select,
+.frame[data-companion=crt] .launcher nav .vdi-hint {
+  color: #93c9aa;
+  background: transparent;
+}
+.frame[data-companion=crt] .launcher nav button[aria-pressed=false]:hover {
+  color: #e6ffef;
+  background: #153523;
+}
+.frame[data-companion=crt] .launcher :is(main,.results,.desk,.desk-body,.desk-body article,.vdi-workspace,.vdi-panel,.vdi-target,.vdi-panes>section,.vdi-workspace footer) {
+  background: #08130d;
+  color: var(--ink);
+  border-color: #1d402c;
+}
+.frame[data-companion=crt] .launcher .result {
+  background: transparent;
+  color: var(--ink);
+}
+.frame[data-companion=crt] .launcher .result:hover { background: #10261b; }
+.frame[data-companion=crt] .launcher .result[aria-selected=true] {
+  color: #ffffff;
+  background: linear-gradient(98deg, #123c26, #0d261a 82%);
+  box-shadow: inset 3px 0 #4dff91;
+}
+.frame[data-companion=crt] .launcher .copy-lit {
+  background: linear-gradient(100deg, rgba(77, 255, 145, 0.34), rgba(56, 232, 168, 0.2)) !important;
+  box-shadow: inset 0 0 0 1.5px #4dff91, 0 0 14px rgba(77, 255, 145, 0.28) !important;
+  color: #ffffff !important;
+}
+.frame[data-companion=crt] .launcher .row-action[data-copied="true"] {
+  color: #4dff91 !important;
+  background: #123c26 !important;
+}
+.frame[data-companion=crt] .launcher .result :is(.subtitle,.kind-label,small),
+.frame[data-companion=crt] .launcher footer .preview,
+.frame[data-companion=crt] .launcher footer .secondary { color: var(--muted); }
+.frame[data-companion=crt] .launcher .result .row-actions button {
+  background: #132c1f;
+  color: #b7f5d0;
+  box-shadow: none;
+}
+.frame[data-companion=crt] .launcher .result .row-actions button:hover {
+  background: #4dff91;
+  color: #06180d;
+}
+.frame[data-companion=crt] .launcher .result .type-icon:where(:not(.site-icon)) {
+  background: #112a1d;
+  color: #79f7ac;
+  box-shadow: none;
+}
+.frame[data-companion=crt] .launcher .result .type-icon.pdf { color: #ff8e80; background: #2d1818; }
+.frame[data-companion=crt] .launcher .result .type-icon.invoice { color: #ffcf66; background: #2d2412; }
+.frame[data-companion=crt] .launcher .result .type-icon.image { color: #8be8ff; background: #122833; }
+.frame[data-companion=crt] .launcher .quick-tag {
+  background: #122a1d;
+  color: #9cf5bf;
+  border-color: #24573b;
+}
+.frame[data-companion=crt] .launcher .quick-tag[data-tone=amber] { color: #ffd97d; background: #2d2412; }
+.frame[data-companion=crt] .launcher .quick-tag[data-tone=rose] { color: #ffa6b8; background: #311722; }
+.frame[data-companion=crt] .launcher .quick-tag[data-tone=blue] { color: #8ad8ff; background: #132635; }
+.frame[data-companion=crt] .launcher footer {
+  border-top: 1px solid #1e4530;
+  background: #0b1c13;
+  color: var(--ink);
+}
+.frame[data-companion=crt] .launcher footer .primary-glass,
+.frame[data-companion=crt] .launcher :is(.detail-action-primary,.vdi-footer .primary-glass) {
+  background: #4dff91;
+  color: #06180d;
+  font-weight: 800;
+}
+.frame[data-companion=crt] .launcher footer .primary-glass:hover { background: #77ffa9; }
+.frame[data-companion=crt] .launcher :is(.clip-content,.field,.detail-action,.detail-icon-btn,.vdi-location,
+  .vdi-modes,.vdi-recent,.vdi-toolbar,.more-tools>div,.detail,.delivery-list li,.desk-row,.pocket-batch,.pocket-confirm) {
+  color: var(--ink);
+  background: #0e2017;
+  border-color: #214a34;
+  box-shadow: none;
+}
+.frame[data-companion=crt] .launcher :is(.field,.detail-action,.detail-icon-btn):enabled:hover {
+  color: #4dff91;
+  background: #163625;
+}
+.frame[data-companion=crt] .launcher .detail :is(.text-slate-950,.text-slate-700) { color: var(--ink); }
+.frame[data-companion=crt] .launcher .detail [class~="bg-white/85"] { background: #0c1b13; border-color: var(--line); }
+.frame[data-companion=crt] .launcher :is(.text-slate-500,.text-slate-600,.text-slate-400,.legend,.empty p,.pocket-options summary) {
+  color: var(--muted);
+}
+.frame[data-companion=crt] .launcher .brand .bit-stage .bit-line {
+  background: #4dff91;
+  color: #07190e;
+}
+.frame[data-companion=crt] .launcher .update-banner { color: #e5ffef; background: #123120; }

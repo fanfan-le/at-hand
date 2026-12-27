@@ -2184,10 +2184,27 @@ h2 {
 .demo-shell[data-companion=bitbot] .demo-tabs button[aria-pressed=true] .tab-pill { color: #fff; background: #752454; }
 .demo-shell[data-companion=bitbot] .demo-delivery .demo-receiver { color: #fff; }
 .demo-shell[data-companion=bitbot] .demo-head strong { color: #fff; }
-.site-shell[data-theme=light] .demo-shell:not([data-companion=bitbot]) .demo-head {
+.demo-shell[data-companion=crt] .demo-receiver { color: #e5ffef; text-shadow: 0 1px 3px #041008; }
+.demo-shell[data-companion=crt] :is(.demo-head,.demo-tabs) { background: #0c2116; color: #e5ffef; }
+.demo-shell[data-companion=crt] .demo-tabs button { border-radius: 3px; color: #9ad1b2; }
+.demo-shell[data-companion=crt] .demo-tabs button[aria-pressed=true] {
+  color: #07190e; background: #4dff91; box-shadow: inset 0 -2px #1a9e52;
+}
+.demo-shell[data-companion=crt] .demo {
+  --panel: #08130d; --quiet: #0f2419; --ink: #e5ffef; --muted: #86b99c; --border: #224d36;
+  --site-accent: #4dff91; --site-wash: #113020; --site-edge: #2da662;
+  --action: #1c8549;
+  color: var(--ink); border-radius: 8px;
+}
+.demo-shell[data-companion=crt] .demo-tabs button:not([aria-pressed=true]) { background: #0c2116; color: #9ad1b2; }
+.demo-shell[data-companion=crt] .demo-tabs button:not([aria-pressed=true]):hover { background: #173a27; color: #fff; }
+.demo-shell[data-companion=crt] .demo-tabs button[aria-pressed=true] .tab-pill { color: #07190e; background: #a8ffca; }
+.demo-shell[data-companion=crt] .demo-delivery .demo-receiver { color: #e5ffef; }
+.demo-shell[data-companion=crt] .demo-head strong { color: #e5ffef; }
+.site-shell[data-theme=light] .demo-shell:not([data-companion=bitbot],[data-companion=crt]) .demo-head {
   background: var(--partner-header, var(--quiet));
 }
-.demo-shell:not([data-companion=bitbot]) .demo-tabs button[aria-pressed=true] .tab-pill {
+.demo-shell:not([data-companion=bitbot],[data-companion=crt]) .demo-tabs button[aria-pressed=true] .tab-pill {
   background: #0006; color: #fff;
 }
 .demo-shell:is([data-companion=axi],[data-companion=slime]) .demo-tabs button[aria-pressed=true] .tab-pill {

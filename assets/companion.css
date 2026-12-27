@@ -36,6 +36,12 @@
 [data-companion="cybercat"] { --accent: #006577; --tint-base: #b5f7f5; }
 [data-companion="bitbot"] { --accent: #812377; --tint-base: #ffdbf6; }
 [data-companion="slime"] { --accent: #07598d; --tint-base: #c6edff; }
+[data-companion="crt"] { --accent: #0f6b3a; --tint-base: #c7f7da; }
+[data-companion="capy"] { --accent: #9a4712; --tint-base: #ffdfb8; }
+[data-companion="maneki"] { --accent: #b3261e; --tint-base: #ffe6b8; }
+[data-companion="koi"] { --accent: #b83018; --tint-base: #ccf3f0; }
+[data-companion="dragon"] { --accent: #0f6b56; --tint-base: #c6f3e4; }
+[data-companion="owl"] { --accent: #313b82; --tint-base: #dde2ff; }
 [data-companion="camera"] { --accent: #086966; --tint-base: #ffe5a5; }
 [data-companion]:not([data-companion="pocket"]) { --action: var(--accent); }
 :root, [data-companion] {

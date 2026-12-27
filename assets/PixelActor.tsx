@@ -85,7 +85,16 @@ export function PixelActor({ shape, active, hot, moving, drag, caught, loaded, s
     const target = node.current;
     if (!target || !active) return;
     const dir = side === "left" ? -1 : 1;
-    const springBack = spring({ stiffness: 320, damping: shape === "slime" ? 10 : 16 });
+    const springCfg: Partial<Record<PixelPet, { stiffness: number; damping: number }>> = {
+      slime: { stiffness: 320, damping: 10 },
+      capy: { stiffness: 220, damping: 20 },
+      koi: { stiffness: 360, damping: 12 },
+      maneki: { stiffness: 350, damping: 13 },
+      dragon: { stiffness: 290, damping: 14 },
+      crt: { stiffness: 420, damping: 18 },
+      owl: { stiffness: 260, damping: 18 },
+    };
+    const springBack = spring(springCfg[shape] ?? { stiffness: 320, damping: 16 });
     const effects: ReturnType<typeof animate>[] = [];
     const detail = (name: string) => target.querySelector<SVGElement>(name)!;
     if (!visor && act !== "nap" && act !== "drag") {

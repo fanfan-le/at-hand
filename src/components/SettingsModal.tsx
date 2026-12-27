@@ -616,7 +616,7 @@ export const SettingsModal: React.FC<Props> = ({
                 </React.Fragment>
               ))}
               {isPixelPet(floating.shape) && (
-                <div role="group" aria-label="比特伙伴互动">
+                <div role="group" aria-label="像素灵宠互动">
                   <button
                     type="button"
                     aria-pressed={pixel.speech}
