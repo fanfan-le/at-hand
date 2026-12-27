@@ -60,13 +60,7 @@ impl IndexerState {
         let last_ts = self.last_indexed_at.clone();
 
         std::thread::spawn(move || {
-            let settings = match db.lock() {
-                Ok(guard) => guard.get_settings(),
-                Err(_) => {
-                    indexing_flag.store(false, Ordering::SeqCst);
-                    return;
-                }
-            };
+            let settings = crate::commands::lock_db(&db).get_settings();
 
             let mut visited = 0usize;
             for dir_str in &settings.watched_dirs {
@@ -119,10 +113,8 @@ impl IndexerState {
                     visited += 1;
 
                     // Incremental skip if mtime unchanged
-                    let already_fresh = db
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.get_file_mtime(&path_str))
+                    let already_fresh = crate::commands::lock_db(&db)
+                        .get_file_mtime(&path_str)
                         .map(|prev| prev == modified_at)
                         .unwrap_or(false);
                     if already_fresh {
@@ -132,23 +124,19 @@ impl IndexerState {
                     let (content, ocr_used) =
                         extract_file_content(path, &ext, settings.enable_ocr);
 
-                    if let Ok(guard) = db.lock() {
-                        let _ = guard.upsert_indexed_file(
-                            &path_str,
-                            &file_name,
-                            &ext,
-                            size,
-                            modified_at,
-                            &content,
-                            ocr_used,
-                        );
-                    }
+                    let _ = crate::commands::lock_db(&db).upsert_indexed_file(
+                        &path_str,
+                        &file_name,
+                        &ext,
+                        size,
+                        modified_at,
+                        &content,
+                        ocr_used,
+                    );
                 }
             }
 
-            if let Ok(guard) = db.lock() {
-                let _ = guard.prune_missing_files();
-            }
+            let _ = crate::commands::lock_db(&db).prune_missing_files();
 
             last_ts.store(Utc::now().timestamp(), Ordering::SeqCst);
             indexing_flag.store(false, Ordering::SeqCst);

@@ -197,9 +197,7 @@ pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled
                     }
 
                     let kind = classify_text(trimmed, &ip_re);
-                    if let Ok(guard) = db.lock() {
-                        let _ = guard.insert_clipboard(trimmed, kind);
-                    }
+                    let _ = crate::commands::lock_db(&db).insert_clipboard(trimmed, kind);
                     if !internal {
                         let _ = app.emit_to("island", "clipboard-sensed", trimmed);
                         let _ = app.emit_to("main", "clipboard-sensed", trimmed);

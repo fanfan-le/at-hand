@@ -127,12 +127,7 @@ fn dock(start: i32, available: u32, size: u32, center: f64) -> i32 {
 
 // Missing or unreadable preferences should never prevent opening the window.
 fn saved(win: &WebviewWindow) -> Layout {
-    win.state::<AppState>()
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| db.layout())
-        .unwrap_or_default()
+    win.state::<AppState>().lock_db().layout().unwrap_or_default()
 }
 
 // Moving the open panel is temporary. Only dragging the ball changes the dock.
@@ -142,13 +137,13 @@ pub fn remember(win: &WebviewWindow) {
     }
     if let (Ok(size), Ok(scale)) = (win.outer_size(), win.scale_factor()) {
         let logical = size.to_logical::<f64>(scale);
-        if let Ok(db) = win.state::<AppState>().db.lock() {
-            let _ = db.save_layout(Layout {
-                width: logical.width,
-                height: logical.height,
-                ..db.layout().unwrap_or_default()
-            });
-        }
+        let state = win.state::<AppState>();
+        let db = state.lock_db();
+        let _ = db.save_layout(Layout {
+            width: logical.width,
+            height: logical.height,
+            ..db.layout().unwrap_or_default()
+        });
     }
 }
 
@@ -199,7 +194,7 @@ fn snap(x: f64, y: f64, width: f64, height: f64, free: bool) -> (f64, f64) {
 fn persist(window: &WebviewWindow, change: impl FnOnce(&mut Layout)) -> Result<(), String> {
     let state = window.state::<AppState>();
     let layout = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let db = state.lock_db();
         let mut layout = db.layout().unwrap_or_default();
         change(&mut layout);
         db.save_layout(layout).map_err(|e| e.to_string())?;

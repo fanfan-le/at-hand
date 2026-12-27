@@ -5,7 +5,7 @@ use chrono::Local;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use tauri::{AppHandle, State};
 
@@ -13,6 +13,16 @@ pub struct AppState {
     pub db: Arc<Mutex<Database>>,
     pub indexer: IndexerState,
     pub clipboard_enabled: Arc<AtomicBool>,
+}
+
+pub fn lock_db(db: &Mutex<Database>) -> MutexGuard<'_, Database> {
+    db.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl AppState {
+    pub fn lock_db(&self) -> MutexGuard<'_, Database> {
+        lock_db(&self.db)
+    }
 }
 
 #[tauri::command]
@@ -27,7 +37,7 @@ pub async fn search_all(
     let database = state.db.clone();
     let clipboard_enabled = state.clipboard_enabled.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let db = database.lock().map_err(|e| e.to_string())?;
+        let db = lock_db(&database);
         let quick_items = if scope == "all" || scope == "quick" {
             db.search_quick_items(&query, kind.as_deref())
                 .map_err(|e| e.to_string())?
@@ -64,13 +74,13 @@ pub async fn search_all(
 
 #[tauri::command]
 pub fn upsert_quick_item(state: State<'_, AppState>, item: QuickItem) -> Result<QuickItem, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.upsert_quick_item(&item).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn delete_quick_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.delete_quick_item(&id).map_err(|e| e.to_string())
 }
 
@@ -85,19 +95,19 @@ pub fn delete_records(
     if window.label() != "main" {
         return Err("请从手边面板删除记录".into());
     }
-    let mut db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut db = state.lock_db();
     db.delete_records(scope, &ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn record_quick_use(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.record_quick_use(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn export_quick_items(state: State<'_, AppState>) -> Result<String, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     let items = db.list_all_quick_items().map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&items).map_err(|e| e.to_string())
 }
@@ -106,7 +116,7 @@ pub fn export_quick_items(state: State<'_, AppState>) -> Result<String, String> 
 pub fn import_quick_items(state: State<'_, AppState>, json_str: String) -> Result<usize, String> {
     let items: Vec<QuickItem> =
         serde_json::from_str(&json_str).map_err(|e| format!("JSON 格式无效: {}", e))?;
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     let mut count = 0usize;
     for item in items {
         db.upsert_quick_item(&item).map_err(|e| e.to_string())?;
@@ -117,7 +127,7 @@ pub fn import_quick_items(state: State<'_, AppState>, json_str: String) -> Resul
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     Ok(db.get_settings())
 }
 
@@ -127,12 +137,7 @@ pub async fn save_settings(
     settings: AppSettings,
 ) -> Result<(), String> {
     // Check only a changed destination. A disconnected share must not block unrelated preferences.
-    let current = state
-        .db
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get_settings()
-        .vdi_drop_dir;
+    let current = state.lock_db().get_settings().vdi_drop_dir;
     if !settings.vdi_drop_dir.is_empty() && settings.vdi_drop_dir != current {
         let path = settings.vdi_drop_dir.clone();
         let available = tauri::async_runtime::spawn_blocking(move || {
@@ -146,7 +151,7 @@ pub async fn save_settings(
         }
     }
     let needs_reindex = {
-        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let db = state.lock_db();
         let old = db.get_settings();
         db.save_settings(&settings).map_err(|e| e.to_string())?;
         state
@@ -168,7 +173,7 @@ pub fn trigger_reindex(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_stats(state: State<'_, AppState>) -> Result<IndexStats, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     let (total_files, total_quick_items, total_clipboard) = db.counts();
     let ts = state.indexer.last_indexed_at.load(Ordering::Relaxed);
     Ok(IndexStats {
@@ -237,16 +242,12 @@ fn normalize_dir_key(p: &str) -> String {
 #[tauri::command]
 pub fn discover_chat_dirs(state: State<'_, AppState>) -> Vec<DiscoveredDir> {
     let watched: std::collections::HashSet<String> = state
-        .db
-        .lock()
-        .map(|db| {
-            db.get_settings()
-                .watched_dirs
-                .into_iter()
-                .map(|d| normalize_dir_key(&d))
-                .collect()
-        })
-        .unwrap_or_default();
+        .lock_db()
+        .get_settings()
+        .watched_dirs
+        .into_iter()
+        .map(|d| normalize_dir_key(&d))
+        .collect();
 
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -502,12 +503,7 @@ fn pocket_enters_directories_and_only_reveals_files() {
 
 // Recheck the persisted destination for each send, including individual ZIP retries.
 fn confirmed_inbox(state: &AppState, expected_dir: &str) -> Result<String, String> {
-    let target = state
-        .db
-        .lock()
-        .map_err(|e| e.to_string())?
-        .get_settings()
-        .vdi_drop_dir;
+    let target = state.lock_db().get_settings().vdi_drop_dir;
     if target.trim().is_empty() || target != expected_dir {
         return Err("导入目录已变更，请重新核对目录".into());
     }
@@ -608,19 +604,19 @@ fn vdi_never_overwrites_or_creates_missing_inbox() {
 
 #[tauri::command]
 pub fn delete_clipboard_entry(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.delete_clipboard(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn toggle_pin_clipboard(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.toggle_pin_clipboard(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn clear_clipboard_history(state: State<'_, AppState>) -> Result<(), String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let db = state.lock_db();
     db.clear_unpinned_clipboard().map_err(|e| e.to_string())
 }
 

@@ -1002,14 +1002,16 @@ fn percent_decode(input: &str) -> String {
 // Strip surrounding quotes and optional file:// prefix from copied paths.
 fn clean_path_query(raw: &str) -> String {
     let mut s = raw.trim();
-    if s.len() >= 2
-        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    if let Some(inner) = s
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .or_else(|| s.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')))
     {
-        s = s[1..s.len() - 1].trim();
+        s = inner.trim();
     }
-    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("file://") {
+    if s.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://")) {
         let mut rest = percent_decode(&s[7..]);
-        if rest.len() >= 3
+        if rest.as_bytes().len() >= 3
             && rest.as_bytes()[0] == b'/'
             && rest.as_bytes()[1].is_ascii_alphabetic()
             && rest.as_bytes()[2] == b':'
@@ -1054,7 +1056,7 @@ fn expand_local_path(s: &str) -> Option<PathBuf> {
     }
     if s == "~" || s.starts_with("~/") || s.starts_with("~\\") {
         let home = dirs::home_dir()?;
-        let tail = s[1..].trim_start_matches(['/', '\\']);
+        let tail = s.strip_prefix('~').unwrap_or("").trim_start_matches(['/', '\\']);
         if tail.is_empty() {
             return Some(home);
         }
@@ -1193,7 +1195,7 @@ fn make_snippet(content: &str, query: &str) -> String {
                 // Convert byte position safely to char index
                 // Lowercasing can change UTF-8 byte length. Never slice the original
                 // with a byte offset computed from its lowercased representation.
-                let char_pos = lower[..byte_pos].chars().count();
+                let char_pos = lower.get(..byte_pos).map_or(0, |p| p.chars().count());
                 let start = char_pos.saturating_sub(36);
                 let excerpt: String = content.chars().skip(start).take(140).collect();
                 let prefix = if start > 0 { "..." } else { "" };
@@ -1244,7 +1246,9 @@ fn extract_matched_lines(content: &str, query: &str, max_lines: usize) -> Vec<Ma
         let text = if total_chars <= 240 {
             trimmed.to_string()
         } else {
-            let char_pos = first_byte.map(|b| lower[..b].chars().count()).unwrap_or(0);
+            let char_pos = first_byte
+                .and_then(|b| lower.get(..b))
+                .map_or(0, |p| p.chars().count());
             let start = char_pos.saturating_sub(60);
             let excerpt: String = trimmed.chars().skip(start).take(220).collect();
             let prefix = if start > 0 { "…" } else { "" };
@@ -1274,6 +1278,39 @@ mod tests {
     use super::*;
 
     // Backfill must not reorder favorites or overwrite edits made during a slow network request.
+    #[test]
+    fn clean_path_query_and_search_files_never_panic_on_chinese_and_utf8() {
+        for raw in [
+            "发票模板",
+            "剪贴板",
+            "公司介绍资料",
+            "🎉测试路径",
+            "\"中文引号路径\"",
+            "'单引号中文'",
+            "a中b文c",
+        ] {
+            assert!(!clean_path_query(raw).is_empty());
+        }
+        assert_eq!(
+            clean_path_query("file:///tmp/%E4%B8%AD%E6%96%87.txt"),
+            "/tmp/中文.txt"
+        );
+        assert_eq!(
+            clean_path_query("FILE:///C:/Users/demo/a.txt"),
+            "C:/Users/demo/a.txt"
+        );
+        let db = Database {
+            conn: Connection::open_in_memory().unwrap(),
+            path: PathBuf::from(":memory:"),
+        };
+        db.init_schema().unwrap();
+        db.upsert_indexed_file("/docs/发票模板.docx", "发票模板.docx", "docx", 128, 1, "增值税专用发票模板", false)
+            .unwrap();
+        let hits = db.search_files("发票模板", &[], 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "发票模板.docx");
+    }
+
     #[test]
     fn extract_matched_lines_finds_deep_document_rows_utf8_safely() {
         let mut body = String::new();
