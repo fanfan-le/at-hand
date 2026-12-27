@@ -170,10 +170,14 @@ export function ClipboardImages({ notify, onCopied, onCountChange, onToggleImage
 
   if (!native) {
     return (
-      <div className="empty flex-1">
-        <ImageIcon size={22} />
-        <strong>剪贴板图片历史仅在桌面版可用</strong>
-        <p>在桌面版复制截图或图片后，可在这里直接预览、再次复制、OCR 识字或保存 PNG。</p>
+      <div className="clip-images-workspace">
+        <div className="empty flex-1">
+          <span className="clip-images-empty-icon" aria-hidden="true">
+            <ImageIcon size={22} />
+          </span>
+          <strong>剪贴板图片历史仅在桌面版可用</strong>
+          <p>在桌面版复制截图或图片后，可在这里直接预览、再次复制、OCR 识字或保存 PNG。</p>
+        </div>
       </div>
     );
   }
@@ -191,7 +195,7 @@ export function ClipboardImages({ notify, onCopied, onCountChange, onToggleImage
           <span>记录剪贴板图片（仅存内存，最多 10 张 / 48 MB，退出即清）</span>
         </label>
         {until > 0 && (
-          <span className="text-amber-700 text-[11px]">
+          <span className="clip-images-paused">
             已暂停至 {new Date(until * 1000).toLocaleTimeString()}
           </span>
         )}
@@ -228,7 +232,9 @@ export function ClipboardImages({ notify, onCopied, onCountChange, onToggleImage
 
       {!ids.length ? (
         <div className="empty flex-1">
-          <ImageIcon size={24} />
+          <span className="clip-images-empty-icon" aria-hidden="true">
+            <ImageIcon size={24} />
+          </span>
           <strong>{enabled ? "暂无剪贴板图片" : "剪贴板图片记录已关闭"}</strong>
           <p>
             {enabled

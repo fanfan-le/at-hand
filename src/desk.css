@@ -17,7 +17,7 @@
   width: 230px;
   max-height: min(310px, calc(100% - 16px));
   overflow: auto;
-  background: white;
+  background: var(--canvas);
 }
 .row-popup-sep {
   border: 0;
@@ -269,7 +269,7 @@
   z-index: 1;
   padding-block: 10px;
   margin-top: -10px;
-  background: white;
+  background: var(--canvas);
   border-bottom: 1px solid var(--line);
 }
 .desk .report-form input:not([type="checkbox"]) { width: 100%; }
