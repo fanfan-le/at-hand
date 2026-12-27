@@ -1,10 +1,22 @@
 use crate::db::Database;
 use regex::Regex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+static LAST_INTERNAL_COPY_MS: AtomicI64 = AtomicI64::new(0);
+
+/// Mark an app-initiated clipboard write so the floating companion doesn't double-animate it.
+pub fn note_internal_copy() {
+    LAST_INTERNAL_COPY_MS.store(chrono::Utc::now().timestamp_millis(), Ordering::Release);
+}
+
+fn is_recent_internal_copy() -> bool {
+    let last = LAST_INTERNAL_COPY_MS.load(Ordering::Acquire);
+    last > 0 && chrono::Utc::now().timestamp_millis().saturating_sub(last) < 1500
+}
 
 #[derive(Default)]
 struct History {
@@ -145,7 +157,7 @@ pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled
 
         let mut last_seen = String::new();
         loop {
-            std::thread::sleep(Duration::from_millis(900));
+            std::thread::sleep(Duration::from_millis(350));
             let seq = sequence();
             let Ok(mut log) = HISTORY.lock() else {
                 continue;
@@ -166,6 +178,7 @@ pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled
                 if sequence() != seq {
                     continue;
                 }
+                let internal = is_recent_internal_copy();
                 if let Ok(text) = cb.get_text() {
                     log.last = Some(seq);
                     drop(access);
@@ -187,8 +200,10 @@ pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled
                     if let Ok(guard) = db.lock() {
                         let _ = guard.insert_clipboard(trimmed, kind);
                     }
-                    let _ = app.emit_to("island", "clipboard-sensed", trimmed);
-                    let _ = app.emit_to("main", "clipboard-sensed", trimmed);
+                    if !internal {
+                        let _ = app.emit_to("island", "clipboard-sensed", trimmed);
+                        let _ = app.emit_to("main", "clipboard-sensed", trimmed);
+                    }
                 } else {
                     log.last = Some(seq);
                     if log.images {
@@ -197,6 +212,9 @@ pub fn spawn_clipboard_watcher(app: AppHandle, db: Arc<Mutex<Database>>, enabled
                                 drop(access);
                                 drop(log);
                                 let _ = app.emit_to("main", "clipboard-image-added", ());
+                                if !internal {
+                                    let _ = app.emit_to("island", "clipboard-image-added", ());
+                                }
                             }
                         }
                     }

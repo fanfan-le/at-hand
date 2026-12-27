@@ -117,11 +117,13 @@ export function useCopyFeedback(host: RefObject<HTMLElement>, shape: Shape, surf
           ? resolvedTarget.getBoundingClientRect()
           : null;
 
+      // Place the floating burst near the right action side of wide rows so it never obscures title text.
+      const isWideRow = !!targetRect && targetRect.width > 220;
       const rawX = targetRect
-        ? targetRect.left + targetRect.width / 2 - panelRect.left
+        ? (isWideRow ? targetRect.right - 56 : targetRect.left + targetRect.width / 2) - panelRect.left
         : panelRect.width / 2;
       const rawY = targetRect
-        ? targetRect.top + Math.min(targetRect.height * 0.35, 18) - panelRect.top
+        ? targetRect.top + 8 - panelRect.top
         : panelRect.height - 64;
 
       const left = Math.max(54, Math.min(panelRect.width - 54, Math.round(rawX)));

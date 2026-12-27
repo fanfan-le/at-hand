@@ -1609,16 +1609,21 @@ textarea:focus-visible {
 }
 .island-whisper.mood-happy {
   background: linear-gradient(135deg, #10b981, #059669);
-  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.42);
+  box-shadow: 0 3px 10px rgba(5, 150, 105, 0.38);
+  padding: 3px 6px;
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .island[data-mood="happy"] .island-face {
   animation: island-happy-hop 0.48s cubic-bezier(0.22, 1.35, 0.36, 1);
 }
 .island-mood-ring {
   position: absolute;
-  inset: 6px;
+  inset: 12px;
   border-radius: 999px;
-  border: 2.5px solid #10b981;
+  border: 2px solid #10b981;
+  box-shadow: 0 0 4px rgba(16, 185, 129, 0.4);
   pointer-events: none;
   animation: island-ring-burst 0.56s ease-out forwards;
 }
@@ -1633,8 +1638,8 @@ textarea:focus-visible {
   100% { transform: scale(1) translateY(0); }
 }
 @keyframes island-ring-burst {
-  0% { opacity: 0.9; transform: scale(0.72); }
-  100% { opacity: 0; transform: scale(1.36); }
+  0% { opacity: 0.92; transform: scale(0.7); }
+  100% { opacity: 0; transform: scale(1.06); }
 }
 .island-whisper.mood-catch {
   background: linear-gradient(135deg, #f59e0b, #d97706);

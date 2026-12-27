@@ -42,6 +42,15 @@
 .frame[data-companion=bitbot] .launcher :is(.result,.result:hover) { background: transparent; border: 0; box-shadow: none; color: var(--ink); border-radius: 0; position: relative; clip-path: var(--chip); }
 .frame[data-companion=bitbot] .launcher .result:hover { background: #242342; }
 .frame[data-companion=bitbot] .launcher .result[aria-selected=true] { color: white; background: linear-gradient(100deg,#1b4057,#232c4b 80%); box-shadow: inset 3px 0 #5eeced; }
+.frame[data-companion=bitbot] .launcher .copy-lit {
+  background: linear-gradient(100deg, rgba(16, 185, 129, 0.34), rgba(107, 245, 252, 0.22)) !important;
+  box-shadow: inset 0 0 0 1.5px #34d399, 0 0 14px rgba(52, 211, 153, 0.26) !important;
+  color: #ffffff !important;
+}
+.frame[data-companion=bitbot] .launcher .row-action[data-copied="true"] {
+  color: #67f5dd !important;
+  background: #123c3a !important;
+}
 .frame[data-companion=bitbot] .launcher .result[aria-selected=true]:before { content: ''; position: absolute; right: 1px; top: 0; width: 19px; height: 4px; background: repeating-linear-gradient(115deg,#55dde4 0 3px,transparent 3px 6px); }
 .frame[data-companion=bitbot] .launcher .result .row-actions button { background: #2b294a; color: #dfd4ff; border-radius: 4px; box-shadow: none; }
 .frame[data-companion=bitbot] .launcher .result[aria-selected=true] .row-actions button { color: #70fcff; background: #183044; }

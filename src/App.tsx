@@ -327,18 +327,26 @@ export function App() {
       copyHideTimer.current = null;
     }
   }, []);
-  const hideAfterCopyFeedback = useCallback(() => {
-    cancelPendingCopyHide();
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      collapse();
-      return;
-    }
-    // Brief grace window so the user clearly sees the row sheen & ✓ copy burst before smooth fold-out.
-    copyHideTimer.current = window.setTimeout(() => {
-      copyHideTimer.current = null;
-      fold();
-    }, 260);
-  }, [cancelPendingCopyHide, collapse, fold]);
+  const hideAfterCopyFeedback = useCallback(
+    (moodText?: string) => {
+      cancelPendingCopyHide();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        collapse();
+        if (moodText) emitMood("happy", moodText);
+        return;
+      }
+      // Clipboard is already populated at 0ms; keep panel visible 420ms so row sheen + ✓ burst are clearly seen,
+      // then smoothly fold out and trigger the floating pet hop right after the pet becomes visible.
+      copyHideTimer.current = window.setTimeout(() => {
+        copyHideTimer.current = null;
+        fold();
+        if (moodText) {
+          window.setTimeout(() => emitMood("happy", moodText), 135);
+        }
+      }, 420);
+    },
+    [cancelPendingCopyHide, collapse, fold, emitMood],
+  );
   useEffect(() => {
     if (!active) cancelPendingCopyHide();
   }, [active, cancelPendingCopyHide]);
@@ -383,6 +391,18 @@ export function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, msg.length > 36 ? 6000 : 2400);
   }, []);
+
+  // Native Cmd/Ctrl+C inside the launcher (e.g., selecting text in detail preview) also shows visual feedback.
+  useEffect(() => {
+    if (!active) return;
+    const onNativeCopy = (e: ClipboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      copyFeedback({ label: "已复制", target });
+      notify("已复制到剪贴板");
+    };
+    document.addEventListener("copy", onNativeCopy);
+    return () => document.removeEventListener("copy", onNativeCopy);
+  }, [active, copyFeedback, notify]);
 
   // Native drops are committed before either window hears about them.
   const stash = useCallback(async (paths: string[], directories: string[] = []) => {
@@ -1114,10 +1134,11 @@ export function App() {
             flashCopiedRow(rowKey);
             copyFeedback({ label: "已复制", target: rowTarget });
             bumpStats({ actions: 1, savedChars: text.length });
-            emitMood("happy", "已递给你");
             notify(`已复制：${entry.item.title}`);
             if (settings.hideAfterCopy) {
-              hideAfterCopyFeedback();
+              hideAfterCopyFeedback("已递给你");
+            } else {
+              emitMood("happy", "已递给你");
             }
           }
           setDraft(null);
@@ -1137,10 +1158,11 @@ export function App() {
           flashCopiedRow(rowKey);
           copyFeedback({ label: "已复制", target: rowTarget });
           bumpStats({ actions: 1, savedChars: entry.item.content.length });
-          emitMood("happy", "已复制");
           notify("已复制到剪贴板");
           if (settings.hideAfterCopy) {
-            hideAfterCopyFeedback();
+            hideAfterCopyFeedback("已复制");
+          } else {
+            emitMood("happy", "已复制");
           }
         }
       } catch (e) {

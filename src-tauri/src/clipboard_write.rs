@@ -15,6 +15,7 @@ fn write(mut attempt: impl FnMut() -> bool) -> Result<(), String> {
         }
         if let Ok(_guard) = ACCESS.try_lock() {
             if attempt() {
+                crate::clipboard::note_internal_copy();
                 return Ok(());
             }
         }

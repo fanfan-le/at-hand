@@ -239,12 +239,22 @@ export function Island({
       if (!payload) setSense(null);
     });
     const sensed = listen<string>("clipboard-sensed", ({ payload }) => {
-      if (!senseEnabledRef.current || hiddenRef.current) return;
+      if (hiddenRef.current) return;
       if (trayRef.current === "pocket" || trayRef.current === "update") return;
       const trimmed = payload.trim();
       if (!trimmed || trimmed === lastSenseOutput.current) return;
-      const next = detectClipboardSense(trimmed);
-      if (next) setSense(next);
+      const next = senseEnabledRef.current ? detectClipboardSense(trimmed) : null;
+      if (next) {
+        setMood(undefined);
+        setSense(next);
+      } else {
+        triggerMood({ mood: "happy", text: "✓ 已收录" });
+      }
+    });
+    const imageAdded = listen("clipboard-image-added", () => {
+      if (hiddenRef.current) return;
+      if (trayRef.current === "pocket" || trayRef.current === "update") return;
+      triggerMood({ mood: "happy", text: "✓ 已收图" });
     });
     const shortcutChanged = listen<string>("summon-shortcut-changed", ({ payload }) => {
       setSummonLabel(formatSummonKey(payload));
@@ -287,6 +297,7 @@ export function Island({
       hoverPref.then((off) => off());
       sensePref.then((off) => off());
       sensed.then((off) => off());
+      imageAdded.then((off) => off());
       shortcutChanged.then((off) => off());
       react.then((off) => off());
       updates.then((off) => off());
@@ -302,11 +313,28 @@ export function Island({
   }, [timing]);
 
   useEffect(() => {
+    if (isTauriEnv()) return;
+    const onPreviewSense = (e: Event) => {
+      const text = String((e as CustomEvent<string>).detail || "").trim();
+      if (!text) return;
+      const next = senseEnabledRef.current ? detectClipboardSense(text) : null;
+      if (next) {
+        setMood(undefined);
+        setSense(next);
+      } else {
+        triggerMood({ mood: "happy", text: "✓ 已收录" });
+      }
+    };
+    window.addEventListener("preview-clipboard-sensed", onPreviewSense);
+    return () => window.removeEventListener("preview-clipboard-sensed", onPreviewSense);
+  }, [triggerMood]);
+
+  useEffect(() => {
     if (!mood) return;
-    const ms = mood.mood === "care" ? 6500 : 2200;
+    const ms = mood.mood === "care" ? 6500 : 1850;
     const timer = setTimeout(() => setMood(undefined), ms);
     return () => clearTimeout(timer);
-  }, [mood]);
+  }, [mood, moodKey]);
 
   return (
     <div ref={flight.root} className="island-dock" data-shape={dock.shape} data-companion={dock.shape} data-tray={tray}
