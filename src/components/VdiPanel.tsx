@@ -377,6 +377,8 @@ export function VdiPanel({
                 filter={filter}
                 refreshKey={refreshTick}
                 onPickFiles={() => void choose(false)}
+                onReport={setError}
+                onRefresh={() => setRefreshTick((n) => n + 1)}
               />
             ) : !files.length ? (
               <button className="vdi-empty" onClick={() => choose(false)}>
@@ -438,7 +440,15 @@ export function VdiPanel({
                   })}
                 </ul>
                 {folder && (
-                  <Inbox key={folder} folder={folder} filter={filter} refreshKey={refreshTick} embedded />
+                  <Inbox
+                    key={folder}
+                    folder={folder}
+                    filter={filter}
+                    refreshKey={refreshTick}
+                    embedded
+                    onReport={setError}
+                    onRefresh={() => setRefreshTick((n) => n + 1)}
+                  />
                 )}
               </div>
             )}

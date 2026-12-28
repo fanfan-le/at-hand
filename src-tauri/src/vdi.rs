@@ -110,6 +110,66 @@ pub async fn list_vdi_folder(
         .map_err(|e| e.to_string())?
 }
 
+/// Delete a single direct file or folder inside an authorized VDI import directory.
+#[tauri::command]
+pub async fn delete_vdi_entry(
+    window: WebviewWindow,
+    root: PathBuf,
+    path: PathBuf,
+) -> Result<(), String> {
+    if window.label() != "main" || !root.is_absolute() || !path.is_absolute() {
+        return Err("不支持删除此项目".into());
+    }
+    let picked = window
+        .state::<Picks>()
+        .slot(true)
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        == Some(&root);
+    if !picked {
+        let settings = window.state::<AppState>().lock_db().get_settings();
+        if Path::new(&settings.vdi_drop_dir) != root
+            && !settings
+                .vdi_recent_dirs
+                .iter()
+                .any(|dir| Path::new(dir) == root)
+        {
+            return Err("请重新选择导入目录".into());
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || remove_direct_entry(&root, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// Only allow removing a direct child of the authorized VDI root, never root itself or traversal paths.
+fn remove_direct_entry(root: &Path, path: &Path) -> Result<(), String> {
+    let outside = "仅支持删除当前导入目录内的直接项目";
+    let suffix = path.strip_prefix(root).map_err(|_| outside)?;
+    let mut comps = suffix.components();
+    if !matches!((comps.next(), comps.next()), (Some(Component::Normal(_)), None)) {
+        return Err(outside.into());
+    }
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("无法删除，文件可能已不存在或无权限：{e}"))?;
+    if meta.file_type().is_symlink() {
+        // Never follow or recurse into a symlink; remove only the link entry itself.
+        std::fs::remove_file(path)
+            .or_else(|_| std::fs::remove_dir(path))
+            .map_err(|e| format!("删除失败：{e}"))?;
+        return Ok(());
+    }
+    if meta.is_dir() {
+        std::fs::remove_dir_all(path)
+            .map_err(|e| format!("删除文件夹失败，请确认未被其他程序占用：{e}"))?;
+    } else {
+        std::fs::remove_file(path)
+            .map_err(|e| format!("删除文件失败，请确认未被其他程序占用：{e}"))?;
+    }
+    Ok(())
+}
+
 // Reject parent traversal and links, including junctions resolving outside the chosen root.
 fn entries(root: &Path, path: &Path, newest_first: bool) -> Result<Vec<Entry>, String> {
     let outside = "请在所选文件夹内浏览";
@@ -203,5 +263,29 @@ fn lists_one_level_of_the_selected_folder_only() {
     assert_eq!(entries(&root, &child, false).unwrap().len(), 1);
     assert!(entries(&root, &root.join(".."), false).is_err());
     assert!(entries(&child, &root, false).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn remove_direct_entry_deletes_files_and_folders_inside_root_only() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let sub = root.join("auto_input");
+    std::fs::create_dir_all(&sub).unwrap();
+    let nested = sub.join("inner.txt");
+    let direct_file = root.join("bundle.zip");
+    std::fs::write(&nested, "nested").unwrap();
+    std::fs::write(&direct_file, "zip").unwrap();
+
+    // Reject root itself, nested descendants, parent traversal, and outside paths.
+    assert!(remove_direct_entry(&root, &root).is_err());
+    assert!(remove_direct_entry(&root, &nested).is_err());
+    assert!(remove_direct_entry(&root, &root.join("..")).is_err());
+    assert!(remove_direct_entry(&sub, &direct_file).is_err());
+
+    // Direct file and direct non-empty folder inside root succeed.
+    remove_direct_entry(&root, &direct_file).unwrap();
+    assert!(!direct_file.exists());
+    remove_direct_entry(&root, &sub).unwrap();
+    assert!(!sub.exists());
     std::fs::remove_dir_all(root).unwrap();
 }

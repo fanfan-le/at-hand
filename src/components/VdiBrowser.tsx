@@ -12,6 +12,7 @@ import {
   FolderOpen,
   History,
   Plus,
+  Trash2,
 } from "lucide-react";
 import { overPocket } from "../pocket";
 import { api, isTauriEnv } from "../api";
@@ -100,28 +101,38 @@ export function EntryIcon({ path, folder }: Entry) {
   return <FileText size={17} color={/\.pdf$/i.test(path) ? "#cb5350" : "#3576c5"} />;
 }
 
-// Live read-only listing of files already inside the VDI target directory.
+// Live listing of files already inside the VDI target directory, with quick path copy, locate and delete.
 export function Inbox({
   folder,
   filter = "",
   refreshKey = 0,
   embedded = false,
   onPickFiles,
+  onReport,
+  onRefresh,
 }: {
   /** Confirmed or explicitly chosen import path. */ folder: string;
   /** Optional filename filter synced with the launcher search field. */ filter?: string;
   /** Increment to re-read directory contents after delivery or panel focus. */ refreshKey?: number;
   /** Render inline below the pending delivery list without creating a nested scroll box. */ embedded?: boolean;
   /** Optional quick trigger to add files when viewing existing items. */ onPickFiles?: () => void;
+  /** Surface deletion errors in the VDI status banner. */ onReport?: (error: string) => void;
+  /** Notify parent to bump shared inbox refresh state after deletion. */ onRefresh?: () => void;
 }) {
   const [sortMode, setSortMode] = useState<"newest" | "name">("newest");
   const [copiedPath, setCopiedPath] = useState("");
+  const [confirmPath, setConfirmPath] = useState("");
+  const [deletingPath, setDeletingPath] = useState("");
+  const [localRefresh, setLocalRefresh] = useState(0);
+  useEffect(() => {
+    setConfirmPath("");
+  }, [folder, filter]);
   const { rows, total, loading, message, more } = useListing(
     folder,
     folder,
     true,
     filter,
-    refreshKey,
+    refreshKey + localRefresh,
     sortMode,
   );
   const desktop = isTauriEnv();
@@ -134,6 +145,23 @@ export function Inbox({
         window.setTimeout(() => setCopiedPath((prev) => (prev === path ? "" : prev)), 1500);
       })
       .catch(() => {});
+  }
+
+  // Delete a confirmed item inside the VDI import directory and immediately refresh the listing.
+  async function removeInboxEntry(path: string) {
+    if (deletingPath) return;
+    setDeletingPath(path);
+    onReport?.("");
+    try {
+      await api.deleteVdiEntry(folder, path);
+      setConfirmPath("");
+      if (onRefresh) onRefresh();
+      else setLocalRefresh((n) => n + 1);
+    } catch (e) {
+      onReport?.(String(e));
+    } finally {
+      setDeletingPath("");
+    }
   }
 
   return (
@@ -169,13 +197,16 @@ export function Inbox({
         ]
           .filter(Boolean)
           .join(" · ");
+        const confirming = confirmPath === row.path;
+        const deleting = deletingPath === row.path;
         return (
           <div
             className="vdi-row vdi-inbox-row"
             key={row.path}
+            data-confirm={confirming || undefined}
             title={desktop ? row.path + "（双击在文件夹中定位）" : row.path}
             onDoubleClick={() => {
-              if (desktop) void api.revealInFolder(row.path, row.folder).catch(() => {});
+              if (desktop && !confirming) void api.revealInFolder(row.path, row.folder).catch(() => {});
             }}
           >
             <EntryIcon {...row} />
@@ -184,23 +215,57 @@ export function Inbox({
               {meta && <small className="truncate vdi-inbox-meta">{meta}</small>}
             </div>
             <div className="vdi-inbox-actions" onDoubleClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                title={copiedPath === row.path ? "已复制路径" : "复制完整路径"}
-                aria-label={"复制路径 " + basename(row.path)}
-                onClick={() => copyInboxPath(row.path)}
-              >
-                {copiedPath === row.path ? <Check size={13} /> : <Copy size={13} />}
-              </button>
-              {desktop && (
-                <button
-                  type="button"
-                  title={row.folder ? "打开文件夹" : "在文件夹中定位"}
-                  aria-label={(row.folder ? "打开文件夹 " : "定位 ") + basename(row.path)}
-                  onClick={() => void api.revealInFolder(row.path, row.folder).catch(() => {})}
-                >
-                  <FolderOpen size={13} />
-                </button>
+              {confirming ? (
+                <>
+                  <button
+                    type="button"
+                    className="vdi-inbox-confirm"
+                    disabled={deleting}
+                    title={row.folder ? "永久删除此文件夹及其内容" : "永久删除此文件"}
+                    onClick={() => void removeInboxEntry(row.path)}
+                  >
+                    {deleting ? "删除中…" : "确认删除"}
+                  </button>
+                  <button
+                    type="button"
+                    className="vdi-inbox-cancel"
+                    disabled={deleting}
+                    onClick={() => setConfirmPath("")}
+                  >
+                    取消
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    title={copiedPath === row.path ? "已复制路径" : "复制完整路径"}
+                    aria-label={"复制路径 " + basename(row.path)}
+                    onClick={() => copyInboxPath(row.path)}
+                  >
+                    {copiedPath === row.path ? <Check size={13} /> : <Copy size={13} />}
+                  </button>
+                  {desktop && (
+                    <button
+                      type="button"
+                      title={row.folder ? "打开文件夹" : "在文件夹中定位"}
+                      aria-label={(row.folder ? "打开文件夹 " : "定位 ") + basename(row.path)}
+                      onClick={() => void api.revealInFolder(row.path, row.folder).catch(() => {})}
+                    >
+                      <FolderOpen size={13} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="vdi-inbox-del"
+                    disabled={!!deletingPath}
+                    title={row.folder ? "删除文件夹" : "删除文件"}
+                    aria-label={"删除 " + basename(row.path)}
+                    onClick={() => setConfirmPath(row.path)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </>
               )}
             </div>
           </div>

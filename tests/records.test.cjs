@@ -36,6 +36,21 @@ test("pocket location requests preserve paths and leave ordinary file search in 
   await loadApi().revealInFolder(path, true);
 });
 
+test("VDI inbox delete forwards authorized root and path in desktop mode and updates preview list", async () => {
+  const calls = [];
+  const desktopApi = loadApi(async (command, args) => calls.push([command, args.root, args.path]));
+  await desktopApi.deleteVdiEntry("C:\\Users\\lx\\work-tool", "C:\\Users\\lx\\work-tool\\auto_input(11)");
+  assert.deepEqual(calls, [["delete_vdi_entry", "C:\\Users\\lx\\work-tool", "C:\\Users\\lx\\work-tool\\auto_input(11)"]]);
+
+  const previewApi = loadApi();
+  const before = await previewApi.listVdiFolder("/示例/VDI-Inbox", "/示例/VDI-Inbox", true);
+  assert.ok(before.length >= 2);
+  await previewApi.deleteVdiEntry("/示例/VDI-Inbox", before[0].path);
+  const after = await previewApi.listVdiFolder("/示例/VDI-Inbox", "/示例/VDI-Inbox", true);
+  assert.equal(after.length, before.length - 1);
+  assert.ok(!after.some((item) => item.path === before[0].path));
+});
+
 test("pocket paste requests only the file list and leaves pending VDI drops untouched", async () => {
   const commands = [];
   const batch = { paths: ["C:\\临时\\聊天附件.yaml", "C:\\目录"], folders: ["C:\\目录"], skipped: 1, pocket: true };

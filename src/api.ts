@@ -129,6 +129,11 @@ const mockFiles = [
   ocrUsed: false,
 }));
 
+const mockVdiInbox: { name: string; folder: boolean; size: number; modifiedAt: number }[] = [
+  { name: "auto_input(11)", folder: true, size: 0, modifiedAt: now - 120 },
+  { name: "上周简报.pdf", folder: false, size: 184320, modifiedAt: now - 180 },
+];
+
 // Switching targets is explicit. Keep the old target first and never infer a replacement.
 export function withVdiHistory(next: AppSettings, previous: string): AppSettings {
   const target = next.vdiDropDir;
@@ -356,7 +361,12 @@ export const api = {
   ): Promise<{ path: string; folder: boolean; size?: number; modifiedAt?: number }[]> {
     if (isTauriEnv()) return invoke("list_vdi_folder", { root, path, target });
     if (target)
-      return [{ path: path + "/上周简报.pdf", folder: false, size: 184320, modifiedAt: now - 180 }];
+      return mockVdiInbox.map((item) => ({
+        path: path + "/" + item.name,
+        folder: item.folder,
+        size: item.size,
+        modifiedAt: item.modifiedAt,
+      }));
     if (path === root)
       return [
         { path: path + "/春季展览", folder: true, size: 0, modifiedAt: now - 600 },
@@ -364,6 +374,14 @@ export const api = {
         { path: path + "/需求清单.xlsx", folder: false, size: 18400, modifiedAt: now - 3600 },
       ];
     return mockFiles.map(({ path, size, modifiedAt }) => ({ path, folder: false, size, modifiedAt }));
+  },
+
+  // Permanently remove a direct file or folder inside an authorized VDI import directory.
+  async deleteVdiEntry(root: string, path: string): Promise<void> {
+    if (isTauriEnv()) return invoke("delete_vdi_entry", { root, path });
+    const name = path.split(/[\\/]/).pop() || path;
+    const idx = mockVdiInbox.findIndex((item) => item.name === name);
+    if (idx >= 0) mockVdiInbox.splice(idx, 1);
   },
 
   // A compressed batch has one shared destination. Each ZIP extraction gets its own folder.

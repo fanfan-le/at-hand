@@ -919,6 +919,7 @@ pub fn run() {
             commands::reveal_in_folder,
             vdi::pick_vdi_folder,
             vdi::list_vdi_folder,
+            vdi::delete_vdi_entry,
             commands::deliver_to_vdi_dir,
             commands::deliver_vdi_archive,
             commands::delete_clipboard_entry,

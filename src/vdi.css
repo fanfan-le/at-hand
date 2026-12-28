@@ -262,11 +262,31 @@
   opacity: 0;
   transition: opacity 0.14s ease;
 }
-.vdi-inbox-row:is(:hover, :focus-within) .vdi-inbox-actions {
+.vdi-inbox-row:is(:hover, :focus-within, [data-confirm="true"]) .vdi-inbox-actions {
   opacity: 1;
 }
 .vdi-inbox-actions button {
   padding: 4px;
+  color: var(--muted);
+}
+.vdi-inbox-actions button.vdi-inbox-del:enabled:hover {
+  color: #e03e52;
+  background: rgba(217, 56, 72, 0.14);
+}
+.vdi-inbox-actions button.vdi-inbox-confirm {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+  background: #d93848;
+}
+.vdi-inbox-actions button.vdi-inbox-confirm:enabled:hover {
+  color: #fff;
+  background: #be2636;
+}
+.vdi-inbox-actions button.vdi-inbox-cancel {
+  padding: 2px 7px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .vdi-inbox-note {
