@@ -25,7 +25,7 @@ import { isPixelPet } from "../../assets/PixelPets";
 import { CompanionFace } from "../../assets/CompanionFace";
 import { Greeter, companionGroups, shapeKeys } from "../../assets/Greeter";
 import { anchor, dockSide, sides, type Side, dockShapes, defaultDock, setDock, type Dock } from "../dock";
-import { formatSummonKey, summonChord, validateSummonKey } from "../launcher";
+import { formatSummonKey, isSummonDisabled, summonChord, validateSummonKey } from "../launcher";
 import type { AppSettings, DiscoveredDir, IndexStats, UpdateState } from "../types";
 import {
   DEFAULT_CARE_MINUTES,
@@ -120,8 +120,13 @@ export const SettingsModal: React.FC<Props> = ({
 }) => {
   const desktop = isTauriEnv();
   const backdropPress = React.useRef(false);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const updateCard = React.useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<SettingsTab>(() => (focusUpdate ? "data" : "companion"));
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    contentRef.current?.scrollTo({ top: 0 });
+  };
   useEffect(() => {
     if (focusUpdate) setTab("data");
   }, [focusUpdate]);
@@ -384,7 +389,7 @@ export const SettingsModal: React.FC<Props> = ({
     }
     const summonCheck = validateSummonKey(draft.shortcut || "Alt+Space");
     if (summonCheck) {
-      setTab("shortcuts");
+      selectTab("shortcuts");
       setSummonWarning(summonCheck);
       return;
     }
@@ -393,20 +398,23 @@ export const SettingsModal: React.FC<Props> = ({
     setSaving(true);
     let reboundShot = false;
     let rejectedKeys = false;
+    let rejectedSummon = "";
     const saved = committed.current;
+    const summonChanged =
+      (draft.shortcut || "Alt+Space") !== (saved.settings.shortcut || "Alt+Space");
     try {
       let nextSettings = draft;
-      if (desktop && (draft.shortcut !== saved.settings.shortcut || summonConflict)) {
+      if (desktop && (summonChanged || summonConflict)) {
         try {
           const bound = await api.bindSummonKey(draft.shortcut || "Alt+Space");
           nextSettings = { ...draft, shortcut: bound };
           setDraft(nextSettings);
           onClearSummonConflict?.();
         } catch (err) {
-          setTab("shortcuts");
-          setSummonWarning(String(err));
-          setSaveError(String(err));
-          return;
+          rejectedSummon = String(err);
+          // Never block saving unrelated settings (pet, VDI, screenshot keys, etc.) when an
+          // unchanged default shortcut like Alt+Space is occupied by another application.
+          nextSettings = { ...draft, shortcut: saved.settings.shortcut };
         }
       }
       if (keys !== shotKeys) {
@@ -416,7 +424,7 @@ export const SettingsModal: React.FC<Props> = ({
           reboundShot = true;
         } catch (error) {
           rejectedKeys = true;
-          setTab("shortcuts");
+          selectTab("shortcuts");
           setBindingError(String(error));
         }
       }
@@ -458,8 +466,20 @@ export const SettingsModal: React.FC<Props> = ({
         saved.autostart = applied;
         setAutostartDraft(applied);
       }
+      if (rejectedSummon && summonChanged) {
+        selectTab("shortcuts");
+        setSummonWarning(rejectedSummon);
+        setSaveError(rejectedSummon);
+        if (changedOther) onNotify("其他设置已保存，呼出快捷键仍用原配置");
+        return;
+      }
       if (rejectedKeys) {
         if (changedOther) onNotify("其他设置已保存，截图快捷键仍用原配置");
+        return;
+      }
+      if (rejectedSummon) {
+        onNotify("设置已保存（呼出快捷键仍被占用，可在「快捷键」更换或关闭）");
+        onClose();
         return;
       }
       onNotify("设置已保存");
@@ -520,7 +540,7 @@ export const SettingsModal: React.FC<Props> = ({
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
-                onClick={() => setTab(id)}
+                onClick={() => selectTab(id)}
               >
                 <Icon size={14} />
                 <span>{label}</span>
@@ -530,7 +550,7 @@ export const SettingsModal: React.FC<Props> = ({
           })}
         </div>
 
-        <div className="settings-content p-4 space-y-4 overflow-y-auto text-xs flex-1">
+        <div ref={contentRef} className="settings-content p-4 space-y-4 overflow-y-auto text-xs flex-1">
           {tab === "companion" && (
             <section className="dock-options companion-picker">
               <div className="companion-stage">
@@ -780,19 +800,36 @@ export const SettingsModal: React.FC<Props> = ({
               <section className="dock-options summon-key-box">
                 <div>
                   <strong>全局呼出快捷键</strong>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecordingSummon(false);
-                      setSummonWarning("");
-                      setConfirmDiscard(false);
-                      setDraft((prev) => ({ ...prev, shortcut: "Alt+Space" }));
-                    }}
-                  >
-                    恢复默认
-                  </button>
+                  <span className="summon-key-actions">
+                    {!isSummonDisabled(draft.shortcut) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecordingSummon(false);
+                          setSummonWarning("");
+                          setSaveError("");
+                          setConfirmDiscard(false);
+                          setDraft((prev) => ({ ...prev, shortcut: "none" }));
+                        }}
+                      >
+                        关闭呼出
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecordingSummon(false);
+                        setSummonWarning("");
+                        setSaveError("");
+                        setConfirmDiscard(false);
+                        setDraft((prev) => ({ ...prev, shortcut: "Alt+Space" }));
+                      }}
+                    >
+                      恢复默认
+                    </button>
+                  </span>
                 </div>
-                <p>在任意应用中呼出或隐藏手边面板。支持组合键（如 Alt+Space、Ctrl+Shift+Space）或 F1–F24。</p>
+                <p>在任意应用中呼出或隐藏手边面板。支持组合键（如 Alt+Space、Alt+Shift+Space）或 F1–F24，也可关闭仅用桌边灵宠打开。</p>
                 <div className="summon-key-row">
                   <button
                     type="button"
@@ -801,6 +838,7 @@ export const SettingsModal: React.FC<Props> = ({
                     data-recording-shortcut={recordingSummon || undefined}
                     onClick={() => {
                       setSummonWarning("");
+                      setSaveError("");
                       setRecordingSummon((prev) => !prev);
                     }}
                   >
@@ -811,9 +849,29 @@ export const SettingsModal: React.FC<Props> = ({
                   </button>
                 </div>
                 {(summonWarning || summonConflict) && (
-                  <p role="alert" className="text-rose-700 mt-1.5">
-                    {summonWarning || summonConflict}
-                  </p>
+                  <div className="summon-conflict-wrap">
+                    <p role="alert" className="text-rose-700 mt-1.5">
+                      {summonWarning || summonConflict}
+                    </p>
+                    <div className="summon-quick-picks" role="group" aria-label="快捷替换呼出快捷键">
+                      <span>一键切换：</span>
+                      {["Alt+Shift+Space", "Ctrl+Shift+Space", "Alt+Q", "none"].map((candidate) => (
+                        <button
+                          key={candidate}
+                          type="button"
+                          onClick={() => {
+                            setRecordingSummon(false);
+                            setSummonWarning("");
+                            setSaveError("");
+                            setConfirmDiscard(false);
+                            setDraft((prev) => ({ ...prev, shortcut: candidate }));
+                          }}
+                        >
+                          {candidate === "none" ? "关闭全局呼出" : formatSummonKey(candidate)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </section>
               <KeySettings value={keys} change={updateKeys} localShortcuts={localShortcuts} />
@@ -1185,10 +1243,16 @@ export const SettingsModal: React.FC<Props> = ({
                 </div>
               ) : (
                 <span className="text-slate-600">
-                  呼出{" "}
-                  <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">
-                    {formatSummonKey(draft.shortcut)}
-                  </kbd>
+                  {isSummonDisabled(draft.shortcut) ? (
+                    <>呼出快捷键 <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">已关闭</kbd></>
+                  ) : (
+                    <>
+                      呼出{" "}
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-200/65 text-slate-800">
+                        {formatSummonKey(draft.shortcut)}
+                      </kbd>
+                    </>
+                  )}
                   {dirty && <span className="ml-2 text-accent font-medium">· 有未保存修改</span>}
                 </span>
               )}

@@ -890,6 +890,10 @@ test("search highlighting, path completion and custom summon shortcuts work acro
   assert.equal(win.summonChord({ altKey: true, code: "Space", key: " " }), "Alt+Space");
   assert.equal(win.summonChord({ ctrlKey: true, shiftKey: true, code: "KeyK", key: "K" }), "Ctrl+Shift+K");
   assert.equal(win.validateSummonKey("Alt+Space"), "");
+  assert.equal(win.validateSummonKey("none"), "");
+  assert.equal(win.formatSummonKey("none"), "已关闭");
+  assert.equal(win.isSummonDisabled("none"), true);
+  assert.equal(win.isSummonDisabled("Alt+Space"), false);
   assert.equal(win.validateSummonKey("F2"), "");
   assert.ok(win.validateSummonKey("Alt+F4").includes("Alt+F4"));
   assert.ok(win.validateSummonKey("K").length > 0);

@@ -91,8 +91,31 @@ fn valid_summon_key(key: &Shortcut) -> bool {
     )
 }
 
+fn is_disabled_summon_key(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.eq_ignore_ascii_case("none") || trimmed.eq_ignore_ascii_case("off")
+}
+
+fn is_default_summon_key(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.is_empty() || trimmed.eq_ignore_ascii_case("Alt+Space")
+}
+
 fn register_summon_shortcut(app: &tauri::AppHandle, raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
+    let state = app.state::<SummonKey>();
+    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
+    let manager = app.global_shortcut();
+    if is_disabled_summon_key(trimmed) {
+        if let Some(old) = slot.take() {
+            let _ = manager.unregister(old);
+        }
+        if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
+            *status = None;
+        }
+        let _ = app.emit_to("island", "summon-shortcut-changed", "none");
+        return Ok("none".to_string());
+    }
     let effective = if trimmed.is_empty() {
         "Alt+Space"
     } else {
@@ -104,9 +127,6 @@ fn register_summon_shortcut(app: &tauri::AppHandle, raw: &str) -> Result<String,
     if !valid_summon_key(&next) {
         return Err("呼出快捷键需使用组合键（如 Alt+Space）或 F1–F24，且不可为 Alt+F4".into());
     }
-    let state = app.state::<SummonKey>();
-    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
-    let manager = app.global_shortcut();
     if *slot == Some(next) && manager.is_registered(next) {
         if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
             *status = None;
@@ -679,10 +699,28 @@ pub fn run() {
             companion_drop::install(app.handle());
             #[cfg(not(windows))]
             show_island(app.handle());
-            // Register persisted global summon shortcut (defaults to Alt+Space / Option+Space)
+            // Register persisted global summon shortcut (defaults to Alt+Space / Option+Space).
+            // When the default Alt+Space is already held by another app (e.g. ChatGPT / PowerToys),
+            // automatically fall back to the first available standard combo and persist it cleanly.
             if let Err(conflict) = register_summon_shortcut(app.handle(), &initial_shortcut) {
-                if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
-                    *status = Some(conflict);
+                let mut resolved = false;
+                if is_default_summon_key(&initial_shortcut) {
+                    for candidate in ["Alt+Shift+Space", "Ctrl+Shift+Space", "Alt+Q"] {
+                        if let Ok(bound) = register_summon_shortcut(app.handle(), candidate) {
+                            let state = app.state::<AppState>();
+                            let db = state.lock_db();
+                            let mut updated = db.get_settings();
+                            updated.shortcut = bound;
+                            let _ = db.save_settings(&updated);
+                            resolved = true;
+                            break;
+                        }
+                    }
+                }
+                if !resolved {
+                    if let Ok(mut status) = app.state::<SummonStatus>().0.lock() {
+                        *status = Some(conflict);
+                    }
                 }
             }
 
@@ -929,5 +967,11 @@ mod summon_tests {
         assert!(valid_summon_key(&"F2".parse::<Shortcut>().unwrap()));
         assert!(!valid_summon_key(&"Alt+F4".parse::<Shortcut>().unwrap()));
         assert!(!valid_summon_key(&"KeyA".parse::<Shortcut>().unwrap()));
+        assert!(is_disabled_summon_key("none"));
+        assert!(is_disabled_summon_key(" OFF "));
+        assert!(!is_disabled_summon_key("Alt+Space"));
+        assert!(is_default_summon_key(""));
+        assert!(is_default_summon_key("Alt+Space"));
+        assert!(!is_default_summon_key("Alt+Q"));
     }
 }

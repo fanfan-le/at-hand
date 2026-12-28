@@ -11,7 +11,13 @@ export const isMac = /Mac/i.test(navigator.platform);
 export const modifier = isMac ? "⌘" : "Ctrl+";
 export const summon = isMac ? "⌥ Space" : "Alt + Space";
 
+export function isSummonDisabled(shortcut?: string): boolean {
+  const raw = (shortcut || "").trim().toLowerCase();
+  return raw === "none" || raw === "off";
+}
+
 export function formatSummonKey(shortcut?: string): string {
+  if (isSummonDisabled(shortcut)) return "已关闭";
   const raw = (shortcut || "Alt+Space").trim() || "Alt+Space";
   return raw
     .split("+")
@@ -57,6 +63,7 @@ export function summonChord(e: KeyboardEvent): string {
 }
 
 export function validateSummonKey(key: string): string {
+  if (isSummonDisabled(key)) return "";
   if (!key) return "请按组合键（如 Alt+Space）或 F1–F24。";
   if (key === "Alt+F4") return "Alt+F4 为系统关闭快捷键，请换一组按键。";
   if (!summonFunctionKey.test(key) && !/^(Ctrl|Super|Alt)\+/.test(key)) {

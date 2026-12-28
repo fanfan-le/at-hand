@@ -104,6 +104,7 @@ import {
   arrangeResults,
   folderCompletionPrefix,
   formatSummonKey,
+  isSummonDisabled,
   highlightParts,
   kindNames,
   invoiceFields,
@@ -2258,7 +2259,7 @@ export function App() {
               <kbd>Esc</kbd>
               {confirmClearClip ? "取消清空" : confirmId ? "取消删除" : query ? "清空" : format || filter !== "all" ? "取消筛选" : "收起"}
             </span>
-            {!selected && (
+            {!selected && !isSummonDisabled(settings.shortcut) && (
               <span>
                 <kbd>{summonLabel}</kbd> 呼出手边
               </span>

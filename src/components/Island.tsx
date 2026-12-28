@@ -444,7 +444,7 @@ export function Island({
             onOpen();
           }
         }}
-        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边 · ${summonLabel}，右键打开随手口袋，拖入文件或文件夹暂存，拖动调整位置，顶部松手开伞，按住 Shift 停靠`}
+        title={`${pocket > 0 ? `已叼住 ${pocket} 项 · ` : ""}${openMode === "click" ? "点击" : "悬停或点击"}打开手边${summonLabel && summonLabel !== "已关闭" ? ` · ${summonLabel}` : ""}，右键打开随手口袋，拖入文件或文件夹暂存，拖动调整位置，顶部松手开伞，按住 Shift 停靠`}
         aria-label={pocket > 0 ? `打开手边，灵宠叼住 ${pocket} 项` : "打开手边"}
       >
         {drag && <span className="island-drop-hint" role="status">松开暂存</span>}
