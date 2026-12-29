@@ -525,6 +525,16 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isTauriEnv()) return;
+    const onPocketAdd = (e: Event) => {
+      const name = (e as CustomEvent<{ name?: string }>).detail?.name || "手边钉图-示例.png";
+      void stashInPanel([name], []);
+    };
+    window.addEventListener("preview-pocket-add", onPocketAdd);
+    return () => window.removeEventListener("preview-pocket-add", onPocketAdd);
+  }, [stashInPanel]);
+
   // Keep global capture available while browsing either file pane.
   useEffect(() => {
     if (!isTauriEnv()) return;

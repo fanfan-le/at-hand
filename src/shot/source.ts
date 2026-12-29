@@ -88,14 +88,18 @@ function example() {
   return c;
 }
 
-// Only flattened PNG data is copied or saved. A cancelled file picker keeps the editor open.
-export async function output(blob: Blob, action: "copy" | "save") {
+// Only flattened PNG data is copied, stashed to pocket, or saved. A cancelled file picker keeps the editor open.
+export async function output(blob: Blob, action: "copy" | "save" | "pocket") {
   if (isTauriEnv())
     return invoke<boolean>("export_frame", await blob.arrayBuffer(), {
       headers: { "x-output": action },
     });
   if (action === "copy") {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  } else if (action === "pocket") {
+    window.dispatchEvent(
+      new CustomEvent("preview-pocket-add", { detail: { name: "手边钉图-示例.png" } }),
+    );
   } else {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);

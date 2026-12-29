@@ -169,6 +169,29 @@ pub fn pocket_change(window: Window, change: Change) -> Result<Receipt, String> 
     Ok(commit(window.app_handle(), change, window.label()))
 }
 
+// Add a single validated file path into the shared pocket immediately and report overflow.
+pub fn add_path(app: &AppHandle, path: String) -> Result<usize, &'static str> {
+    let receipt = commit(
+        app,
+        Change::Add {
+            paths: vec![path],
+            folders: Vec::new(),
+        },
+        "main",
+    );
+    if receipt.overflow > 0 {
+        return Err("随手口袋已满，请先移出部分文件");
+    }
+    if receipt.added > 0 {
+        let _ = app.emit_to(
+            "island",
+            "companion-mood",
+            serde_json::json!({ "mood": "catch", "text": "已收进随手口袋" }),
+        );
+    }
+    Ok(receipt.added)
+}
+
 // Explorer, Finder and the Windows chat attachment target all enter here after mouse-up.
 // Validate on a worker before publishing; do not require a response from the hidden launcher.
 pub fn receive(app: &AppHandle, label: &'static str, paths: Vec<PathBuf>) {

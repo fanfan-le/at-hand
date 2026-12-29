@@ -625,6 +625,7 @@ pub fn run() {
         .manage(selection::Binding::default())
         .manage(screenshot::ReportFrame::default())
         .manage(screenshot::PinnedStore::default())
+        .manage(screenshot::PocketShots::default())
         .manage(recorder::RecorderState::default())
         .manage(replay::ReplayRing::default())
         .manage(screenshot::Capture::default())
@@ -937,6 +938,7 @@ pub fn run() {
         .map(|app| app.run(|_handle, _event| {
             // Tauri exits the process after Exit, so do not rely on static state destructors.
             if matches!(_event, tauri::RunEvent::Exit) {
+                screenshot::cleanup_pocket_shots(_handle);
                 recorder::cleanup(_handle);
                 #[cfg(windows)]
                 chat_drop::cleanup(_handle);

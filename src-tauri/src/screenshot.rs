@@ -245,6 +245,57 @@ pub(crate) fn suppress_transition(window: &WebviewWindow, suppress: bool) {
 #[derive(Default)]
 pub struct ReportFrame(Mutex<Option<Vec<u8>>>);
 
+// Keep temporary PNGs stashed from pinned screenshots alive for the current session so pocket
+// drag-out, copy, ZIP and VDI delivery can read them; cleaned up automatically on app exit.
+#[derive(Default)]
+pub struct PocketShots(Mutex<Vec<std::path::PathBuf>>);
+
+impl PocketShots {
+    const MAX_DIRS: usize = 50;
+
+    fn stage(&self, bytes: &[u8]) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+        if bytes.len() > 24 * 1024 * 1024 {
+            return Err("钉图超过 24 MB，请另存为本地文件".into());
+        }
+        let dir = std::env::temp_dir().join(format!("AtHand-pin-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let name = chrono::Local::now()
+            .format("手边钉图-%Y%m%d-%H%M%S.png")
+            .to_string();
+        let file = dir.join(name);
+        if let Err(error) = std::fs::write(&file, bytes) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(error.to_string());
+        }
+        let mut dirs = self.0.lock().map_err(err)?;
+        dirs.push(dir.clone());
+        while dirs.len() > Self::MAX_DIRS {
+            let old = dirs.remove(0);
+            let _ = std::fs::remove_dir_all(old);
+        }
+        Ok((dir, file))
+    }
+
+    fn rollback(&self, dir: &std::path::Path) {
+        if let Ok(mut dirs) = self.0.lock() {
+            dirs.retain(|existing| existing != dir);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn clear(&self) {
+        if let Ok(mut dirs) = self.0.lock() {
+            for dir in dirs.drain(..) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+}
+
+pub fn cleanup_pocket_shots(app: &tauri::AppHandle) {
+    app.state::<PocketShots>().clear();
+}
+
 // Keep live pinned PNGs in RAM only while their pin windows exist, enabling 2-pin diff compare.
 #[derive(Default)]
 pub struct PinnedStore(Mutex<Vec<(String, Vec<u8>)>>);
@@ -706,6 +757,16 @@ pub async fn export_frame(window: WebviewWindow, request: Request<'_>) -> Result
             return Err("请等待上一张截图加入报告".into());
         }
         *pending = Some(bytes.clone());
+        return Ok(true);
+    }
+    if action == Some("pocket") {
+        let store = window.state::<PocketShots>();
+        let (dir, file) = store.stage(bytes)?;
+        let path_str = file.to_string_lossy().into_owned();
+        if let Err(message) = crate::pocket::add_path(window.app_handle(), path_str) {
+            store.rollback(&dir);
+            return Err(message.into());
+        }
         return Ok(true);
     }
     if action == Some("save") {
@@ -1171,5 +1232,19 @@ mod tests {
         assert_eq!(store.peer("shot-b", 0).unwrap(), vec![1, 2, 3]);
         assert_eq!(store.remove("shot-b"), 1);
         assert!(store.peer("shot-a", 0).is_err());
+    }
+
+    #[test]
+    fn pocket_shots_stage_rollback_and_cleanup() {
+        let store = PocketShots::default();
+        let (dir_a, file_a) = store.stage(b"\x89PNG\r\n\x1a\npayload").unwrap();
+        assert!(file_a.is_file());
+        store.rollback(&dir_a);
+        assert!(!dir_a.exists());
+
+        let (dir_b, file_b) = store.stage(b"\x89PNG\r\n\x1a\nkept").unwrap();
+        assert!(file_b.is_file());
+        store.clear();
+        assert!(!dir_b.exists());
     }
 }

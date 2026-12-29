@@ -236,13 +236,28 @@
   transition: opacity 0.14s;
 }
 .shot-pin:hover .shot-pin-tools,
-.shot-pin-tools:focus-within {
+.shot-pin-tools:focus-within,
+.shot-pin-tools[data-save-menu="true"] {
   opacity: 1;
 }
 .shot-pin-tools button {
   min-width: 27px;
   height: 27px;
   padding: 4px;
+}
+.shot-pin-tools .shot-pin-save-opt {
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.shot-pin-tools .shot-pin-save-opt.primary {
+  background: var(--accent, #2563eb);
+  color: #fff;
+}
+.shot-pin-tools .shot-pin-save-opt.primary:hover {
+  filter: brightness(1.08);
 }
 .shot-pin-tools button:disabled {
   opacity: 0.5;
@@ -266,6 +281,13 @@
   .shot-pin-tools button {
     min-width: 24px;
     height: 24px;
+  }
+  .shot-pin-tools .shot-pin-save-opt {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .shot-pin-tools .shot-pin-save-opt svg {
+    display: none;
   }
   .shot-pin [role="status"] {
     bottom: 1px;
