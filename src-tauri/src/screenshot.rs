@@ -523,10 +523,7 @@ pub async fn capture_region(
             Panel::Clear => Frame::AfterHide(scale),
             _ => Frame::Running(start_frame(origin, size, scale, removed)),
         };
-        #[cfg(windows)]
-        if quick {
-            crate::shot_ocr::warm_up();
-        }
+        crate::shot_ocr::warm_up(&app);
         app.state::<Capture>()
             .0
             .lock()

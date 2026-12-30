@@ -256,3 +256,53 @@ test("pin OCR copies flattened content, reuses it and ignores cancelled or empty
   await assert.rejects(second.copy(), /未识别到文字/);
   assert.deepEqual(copied, ["https://example.org/demo", "https://example.org/demo"]);
 });
+
+test("PP-OCRv4 pre/post-processing pads crops, extracts boxes, decodes CTC and unmaps coordinates", () => {
+  const ppocr = load("ppocr");
+  const dict = ppocr.parseDict("a\nb\n中\n文\n");
+  assert.deepEqual(Array.from(dict), ["a", "b", "中", "文"]);
+
+  // CTC greedy decode: 0 = blank, 1..4 = dict entries, 5 = space; repeated indices collapse.
+  const classes = 6;
+  const seq = [0, 3, 3, 0, 4, 5, 1, 1, 2];
+  const logits = new Float32Array(seq.length * classes);
+  seq.forEach((cls, t) => {
+    logits[t * classes + cls] = 0.96;
+  });
+  const decoded = ppocr.decodeCtc(logits, seq.length, classes, dict);
+  assert.equal(decoded.text, "中文 ab");
+  assert.ok(decoded.conf > 0.95);
+
+  // Synthetic DBNet probability map with two horizontal text components on different rows.
+  const padW = 64, padH = 64;
+  const prob = new Float32Array(padW * padH);
+  for (let y = 10; y <= 18; y++) for (let x = 8; x <= 40; x++) prob[y * padW + x] = 0.9;
+  for (let y = 36; y <= 44; y++) for (let x = 12; x <= 50; x++) prob[y * padW + x] = 0.85;
+  const boxes = ppocr.extractDetBoxes(prob, padW, padH, 128, 128, 64, 64);
+  assert.equal(boxes.length, 2);
+  assert.ok(boxes[0].y < boxes[1].y);
+
+  // Assemble un-pads coordinates cleanly into [0, 1] and drops isolated low-confidence icon noise.
+  const lines = ppocr.assembleLines(
+    [
+      { text: "第二行", conf: 0.98, box: { x: 20, y: 60, w: 60, h: 20, score: 0.9 } },
+      { text: "自", conf: 0.58, box: { x: 16, y: 16, w: 16, h: 16, score: 0.7 } },
+      { text: "第一行右", conf: 0.95, box: { x: 76, y: 18, w: 30, h: 20, score: 0.9 } },
+      { text: "第一行左", conf: 0.97, box: { x: 16, y: 16, w: 40, h: 20, score: 0.9 } },
+    ],
+    100,
+    100,
+    16,
+  );
+  assert.deepEqual(
+    Array.from(lines, (l) => l.text),
+    ["第一行左", "第一行右", "第二行"],
+  );
+  assert.ok(lines.every((l) => l.x >= 0 && l.y >= 0 && l.x + l.w <= 1 && l.y + l.h <= 1));
+
+  // Single-line URL cleanup matches shot_ocr.rs::clean.
+  assert.equal(
+    ppocr.formatLinesText([{ text: " https : //example.com /a?x = 1 ", x: 0, y: 0, w: 1, h: 1 }]),
+    "https://example.com/a?x=1",
+  );
+});

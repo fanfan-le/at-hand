@@ -6,6 +6,8 @@ website/node_modules/
 dist/
 website/dist/
 src-tauri/target/
+src-tauri/resources/ocr/*.onnx
+src-tauri/resources/ocr/*.wasm
 
 # Local env & signing keys (NEVER commit private keys!)
 .env

@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { bindKey, listenForCapture, labelKey, readKeys, saveKeys } from "./shot/keys";
+import { mountMainOcrHost } from "./shot/ocrHost";
 import {
   classifyAppContext,
   describeContextHint,
@@ -534,6 +535,9 @@ export function App() {
     window.addEventListener("preview-pocket-add", onPocketAdd);
     return () => window.removeEventListener("preview-pocket-add", onPocketAdd);
   }, [stashInPanel]);
+
+  // Keep the persistent PP-OCRv4 worker host ready in `main` for relayed screenshot OCR jobs.
+  useEffect(() => mountMainOcrHost(), []);
 
   // Keep global capture available while browsing either file pane.
   useEffect(() => {

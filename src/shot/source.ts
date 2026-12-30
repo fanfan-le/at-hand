@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriEnv } from "../api";
 import { surface } from "./drawing";
+import { readOcrMode, recognizeRgbaNeural } from "./ocrHost";
+import { formatLinesText } from "./ppocr";
 
 // Decode a user-selected image or the macOS capture without uploading it.
 export async function fromImage(blob: Blob) {
@@ -110,17 +113,46 @@ export async function output(blob: Blob, action: "copy" | "save" | "pocket") {
   return true;
 }
 
-// Downsample only oversized selections. Small print benefits from a 2x crop.
+// Cap oversized selections at 4000px while preserving crisp original pixels for PP-OCRv4.
 // Pixel IPC avoids PNG compression, disk access and command-line tools on the hot path.
-export async function recognize<T=string>(crop: HTMLCanvasElement,layout=false) {
+export async function recognize<T = string>(crop: HTMLCanvasElement, layout = false): Promise<T> {
   if (!isTauriEnv()) throw new Error("截图识字需要手边桌面版，网页预览不会上传图片");
+  const mode = readOcrMode();
   const { width, height } = crop;
-  const scale = Math.min(height < 44 ? 2 : 1, 4000 / Math.max(width, height));
+  const scale = Math.min(mode === "native" && height < 44 ? 2 : 1, 4000 / Math.max(width, height));
   const target = scale === 1 ? crop : surface(Math.round(width * scale), Math.round(height * scale));
   const ctx = target.getContext("2d")!;
   if (target !== crop) ctx.drawImage(crop, 0, 0, target.width, target.height);
   const pixels = ctx.getImageData(0, 0, target.width, target.height);
+
+  // When invoked from `main` (e.g. ClipboardImages), run the persistent PP-OCRv4 worker directly.
+  if (mode === "neural" && getCurrentWindow().label === "main") {
+    try {
+      const copy = new Uint8Array(pixels.data.byteLength);
+      copy.set(new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength));
+      const lines = await recognizeRgbaNeural(copy.buffer, target.width, target.height);
+      if (lines.length > 0) {
+        return (layout ? lines : formatLinesText(lines)) as T;
+      }
+    } catch {
+      // Fall back to enhanced native OCR below if the neural model is unavailable.
+    }
+    return invoke<T>("read_selection", new Uint8Array(pixels.data.buffer), {
+      headers: {
+        "x-engine": "native",
+        "x-layout": layout ? "1" : "0",
+        "x-width": String(target.width),
+        "x-height": String(target.height),
+      },
+    });
+  }
+
   return invoke<T>("read_selection", new Uint8Array(pixels.data.buffer), {
-    headers: { "x-layout":layout?"1":"0", "x-width": String(target.width), "x-height": String(target.height) },
+    headers: {
+      "x-engine": mode,
+      "x-layout": layout ? "1" : "0",
+      "x-width": String(target.width),
+      "x-height": String(target.height),
+    },
   });
 }

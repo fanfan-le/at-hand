@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   chord,
@@ -10,6 +10,14 @@ import {
   type ShotKeys,
   defaultKeys,
 } from "./keys";
+import {
+  getOcrEngineStatus,
+  readOcrMode,
+  saveOcrMode,
+  terminateOcrWorker,
+  type OcrEngineStatus,
+  type OcrMode,
+} from "./ocrHost";
 import { modifier } from "../launcher";
 import { isTauriEnv } from "../api";
 
@@ -28,6 +36,25 @@ export function KeySettings({
 }) {
   const [recording, record] = useState<Action>();
   const [warning, warn] = useState<{ action: Action; message: string }>();
+  const [ocrMode, setOcrMode] = useState<OcrMode>(readOcrMode);
+  const [ocrStatus, setOcrStatus] = useState<OcrEngineStatus | null>(null);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let active = true;
+    void getOcrEngineStatus().then((status) => {
+      if (active) setOcrStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function pickOcrMode(next: OcrMode) {
+    setOcrMode(next);
+    saveOcrMode(next);
+    if (next === "native") terminateOcrWorker();
+  }
 
   // macOS WKWebView does not focus <button> elements on click. Capture keys on window
   // instead so shortcut recording works reliably on macOS and intercepts Esc before modal close.
@@ -93,7 +120,43 @@ export function KeySettings({
   }, [recording, value, change]);
 
   return (
-    <section className="dock-options shot-keys">
+    <>
+      {isTauriEnv() && (
+        <section className="dock-options">
+          <div>
+            <strong>截图识字引擎</strong>
+            <span className="text-xs text-slate-500">
+              {ocrStatus === null
+                ? "检测中…"
+                : ocrStatus.neuralReady
+                  ? "PP-OCRv4 本地模型已就绪"
+                  : "未检测到离线模型，将自动回退系统原生"}
+            </span>
+          </div>
+          <div role="group" aria-label="截图识字引擎">
+            <button
+              type="button"
+              aria-pressed={ocrMode === "neural"}
+              onClick={() => pickOcrMode("neural")}
+            >
+              高精度离线（PP-OCRv4，推荐）
+            </button>
+            <button
+              type="button"
+              aria-pressed={ocrMode === "native"}
+              onClick={() => pickOcrMode("native")}
+            >
+              系统原生（极速）
+            </button>
+          </div>
+          <p>
+            {ocrMode === "neural"
+              ? "内置离线 PP-OCRv4 神经网络引擎，对中英文混排、代码路径、标点符号及深色界面识别更准确；空闲 3 分钟自动释放内存。"
+              : "直接调用系统内置识字引擎（已优化中文去空格与多语言匹配），启动零开销。"}
+          </p>
+        </section>
+      )}
+      <section className="dock-options shot-keys">
       <div>
         <strong>截图快捷键</strong>
         <button
@@ -159,5 +222,6 @@ export function KeySettings({
         框选识字后自动复制。聚焦钉图时，「提取文字」直接复制文字，「复制」复制图片。
       </p>
     </section>
+    </>
   );
 }

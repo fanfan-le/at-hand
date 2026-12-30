@@ -51,6 +51,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Prepare offline PP-OCRv4 models and WASM runtime
+        run: node scripts/fetch-ocr-models.mjs
+
       # Authenticode identifies the Windows publisher independently of Tauri update signatures.
       - name: Configure optional Windows publisher signing
         if: runner.os == 'Windows'

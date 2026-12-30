@@ -9,6 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "icons": "node scripts/icons.mjs",
+    "ocr:models": "node scripts/fetch-ocr-models.mjs",
     "aispace": "python -X utf8 scripts/publish-aispace.py",
     "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "tauri dev",
@@ -28,6 +29,7 @@
     "jsqr": "^1.4.0",
     "lucide-react": "^0.468.0",
     "mp4-muxer": "^5.2.2",
+    "onnxruntime-web": "^1.31.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

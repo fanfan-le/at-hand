@@ -160,11 +160,12 @@ char *shot_vision_read(const uint8_t *pixels, uint32_t width, uint32_t height) {
         VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
         CGImageRelease(image);
         VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
+        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
         request.usesLanguageCorrection = NO; // Avoid dictionary substitutions in URLs.
         // Rust's final Intel link omits the compiler runtime helper used by @available.
         NSOperatingSystemVersion minimum = {11, 0, 0};
         if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:minimum]) {
-            request.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+            request.recognitionLanguages = @[@"zh-Hans", @"zh-Hant", @"en-US"];
         }
         if (![handler performRequests:@[request] error:NULL]) return NULL;
         NSMutableArray *lines = [NSMutableArray array];

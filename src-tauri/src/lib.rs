@@ -631,6 +631,7 @@ pub fn run() {
         .manage(screenshot::Capture::default())
         .manage(screenshot::CaptureKey::default())
         .manage(screenshot::KeyRecorder::default())
+        .manage(shot_ocr::OcrRelay::default())
         .manage(drops::Pending::default())
         .manage(pocket::Pocket::default())
         .manage(vdi::Picks::default())
@@ -891,6 +892,10 @@ pub fn run() {
             screenshot::capture_region,
             screenshot::take_frame,
             shot_ocr::read_selection,
+            shot_ocr::ocr_engine_status,
+            shot_ocr::ocr_read_asset,
+            shot_ocr::ocr_take_crop,
+            shot_ocr::ocr_complete_job,
             screenshot::pin_frame,
             screenshot::register_pin,
             screenshot::take_compare_pin,
