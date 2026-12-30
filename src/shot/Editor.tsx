@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ArrowUpRight,
+  Briefcase,
   Circle,
   Copy,
   Download,
@@ -157,6 +158,7 @@ function Editor({
     [],
   );
   const [busy, setBusy] = useState(false);
+  const [saveMenu, setSaveMenu] = useState(false);
   const [barHeight, setBarHeight] = useState(90);
   const drag = useRef<{ start: Point; id: number; selecting: boolean; edge?: Edge; base?: Box }>();
   const [lens, setLens] = useState<Point>();
@@ -271,6 +273,7 @@ function Editor({
   // Selection and annotation are exclusive. Clicking outside a crop never silently discards edits.
   function start(e: React.PointerEvent<HTMLDivElement>) {
     if (reading !== undefined || !image || e.button !== 0 || !e.isPrimary || busy || typing) return;
+    if (saveMenu) setSaveMenu(false);
     const edge = (e.target as HTMLElement).dataset.edge as Edge | undefined;
     const p = point(e, !!edge);
     // Fix the original crop for the whole gesture. Resizing never rewrites saved marks.
@@ -322,6 +325,7 @@ function Editor({
   // Discard late OCR replies when the crop is cancelled. Never copy an empty result.
   async function readText(rect: Box, direct: boolean) {
     if (busy || !image) return;
+    setSaveMenu(false);
     const start = performance.now();
     const id = ++requestId.current;
     setBusy(true);
@@ -433,11 +437,13 @@ function Editor({
     setIndex(0);
     setMessage("");
     setTyping(undefined);
+    setSaveMenu(false);
   }
 
   // Export just the crop. Native pinning reuses the editor window so the pin stays in place.
-  async function perform(action: "copy" | "save" | "pin" | "report") {
+  async function perform(action: "copy" | "save" | "pocket" | "pin" | "report") {
     if (busy || !image || !box || !selected || drag.current) return;
+    setSaveMenu(false);
     setBusy(true);
     try {
       const result = surface(box.width, box.height);
@@ -504,8 +510,10 @@ function Editor({
       }
       const key = chord(e);
       const toolChoice = tools.find(([id]) => bindings[id] === key);
-      if (e.key === "Escape") close();
-      else if (
+      if (e.key === "Escape") {
+        if (saveMenu) setSaveMenu(false);
+        else close();
+      } else if (
         replay &&
         !box &&
         replayList.length > 1 &&
@@ -538,12 +546,14 @@ function Editor({
       } else if (!selected) return;
       else if (key === bindings.undo) setIndex(Math.max(0, index - 1));
       else if (key === bindings.redo) setIndex(Math.min(history.length, index + 1));
-      else if (key === bindings.save) void perform("save");
+      else if (key === bindings.save) setSaveMenu((open) => !open);
       else if (key === bindings.copy || (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)))
         void perform("copy");
       else if (key === bindings.pin) void perform("pin");
-      else if (toolChoice) setTool(toolChoice[0]);
-      else return;
+      else if (toolChoice) {
+        setSaveMenu(false);
+        setTool(toolChoice[0]);
+      } else return;
       e.preventDefault();
     }
     window.addEventListener("keydown", keys);
@@ -805,8 +815,11 @@ function Editor({
                 key={id}
                 title={name + " · " + labelKey(bindings[id])}
                 aria-label={name}
-                aria-pressed={tool === id}
-                onClick={() => setTool(id)}
+                aria-pressed={!saveMenu && tool === id}
+                onClick={() => {
+                  setSaveMenu(false);
+                  setTool(id);
+                }}
               >
                 <Icon size={18} />
               </button>
@@ -851,10 +864,11 @@ function Editor({
               钉图
             </button>
             <button
-              aria-label="保存 PNG"
-              title={"保存 PNG · " + labelKey(bindings.save)}
+              aria-label="保存截图"
+              aria-pressed={saveMenu}
+              title={"保存截图（可选随手口袋或本地 PNG） · " + labelKey(bindings.save)}
               disabled={busy}
-              onClick={() => perform("save")}
+              onClick={() => setSaveMenu((open) => !open)}
             >
               <Download size={17} />
             </button>
@@ -872,58 +886,96 @@ function Editor({
               <X size={17} />
             </button>
           </div>
-          <div className="shot-palette">
-            <strong>{tools.find(([id]) => id === tool)?.[1]}</strong>
-            {tool === "mask" ? (
-              <span>拖动方框，用纯色遮住内容</span>
-            ) : (
-              <>
-                {colors.map(([name, hex]) => (
-                  <button
-                    key={hex}
-                    title={name}
-                    aria-pressed={color === hex}
-                    onClick={() => setColor(hex)}
-                  >
-                    <b style={{ background: hex }} />
-                  </button>
-                ))}
-                {tool !== "highlight" && (
+          {saveMenu ? (
+            <div className="shot-palette shot-save-bar">
+              <div className="shot-save-choices" role="group" aria-label="选择保存方式">
+                <strong>保存到</strong>
+                <button
+                  type="button"
+                  className="shot-save-opt primary"
+                  disabled={busy}
+                  title="暂存到随手口袋，可随时拖出或发往 VDI，应用退出后自动清理临时文件"
+                  onClick={() => void perform("pocket")}
+                >
+                  <Briefcase size={14} />
+                  随手口袋（临时暂存）
+                </button>
+                <button
+                  type="button"
+                  className="shot-save-opt"
+                  disabled={busy}
+                  title="选择本地目录保存为 PNG 图片"
+                  onClick={() => void perform("save")}
+                >
+                  <Download size={14} />
+                  存为本地 PNG…
+                </button>
+                <button
+                  type="button"
+                  className="shot-save-cancel"
+                  disabled={busy}
+                  onClick={() => setSaveMenu(false)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="shot-palette">
+                <strong>{tools.find(([id]) => id === tool)?.[1]}</strong>
+                {tool === "mask" ? (
+                  <span>拖动方框，用纯色遮住内容</span>
+                ) : (
                   <>
-                    <i />
-                    {[2, 3, 5].map((n, i) => (
+                    {colors.map(([name, hex]) => (
                       <button
-                        key={n}
-                        title={["细", "中", "粗"][i]}
-                        aria-pressed={weight === n}
-                        onClick={() => setWeight(n)}
+                        key={hex}
+                        title={name}
+                        aria-pressed={color === hex}
+                        onClick={() => setColor(hex)}
                       >
-                        <b style={{ width: n * 2 + 1, height: n * 2 + 1 }} />
+                        <b style={{ background: hex }} />
                       </button>
                     ))}
+                    {tool !== "highlight" && (
+                      <>
+                        <i />
+                        {[2, 3, 5].map((n, i) => (
+                          <button
+                            key={n}
+                            title={["细", "中", "粗"][i]}
+                            aria-pressed={weight === n}
+                            onClick={() => setWeight(n)}
+                          >
+                            <b style={{ width: n * 2 + 1, height: n * 2 + 1 }} />
+                          </button>
+                        ))}
+                      </>
+                    )}
                   </>
                 )}
-              </>
-            )}
-          </div>
-          <div className="shot-extras" role="toolbar" aria-label="更多截图操作">
-            <button title="将选区和标注加入本次问题报告" onClick={() => perform("report")}>
-              <FilePlus2 size={15} />报告
-            </button>
-            <button title="读取二维码" onClick={() => extra("qr")}><QrCode size={15} />二维码</button>
-            <button title="提取表格" onClick={() => extra("table")}><Table2 size={15} />表格</button>
-            <button title="遮挡敏感行" onClick={() => extra("mask")}><EyeOff size={15} />脱敏</button>
-            {!replay && (
-              <button title="录制当前框选区域（支持 MP4 与 GIF）" onClick={() => void switchToRecord(box)}>
-                <Video size={15} />录屏
-              </button>
-            )}
-            {isTauriEnv() && (
-              <button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={() => extra("scroll")}>
-                <ChevronsDown size={15} />接长图<span className="shot-scroll-tip">· 3 秒内下滚</span>
-              </button>
-            )}
-          </div>
+              </div>
+              <div className="shot-extras" role="toolbar" aria-label="更多截图操作">
+                <button title="将选区和标注加入本次问题报告" onClick={() => perform("report")}>
+                  <FilePlus2 size={15} />报告
+                </button>
+                <button title="读取二维码" onClick={() => extra("qr")}><QrCode size={15} />二维码</button>
+                <button title="提取表格" onClick={() => extra("table")}><Table2 size={15} />表格</button>
+                <button title="遮挡敏感行" onClick={() => extra("mask")}><EyeOff size={15} />脱敏</button>
+                {!replay && (
+                  <button title="录制当前框选区域（支持 MP4 与 GIF）" onClick={() => void switchToRecord(box)}>
+                    <Video size={15} />录屏
+                  </button>
+                )}
+                {isTauriEnv() && (
+                  <button title="点击后在 3 秒内手动向下滚动，保留约半屏重叠" onClick={() => extra("scroll")}>
+                    <ChevronsDown size={15} />接长图<span className="shot-scroll-tip">· 3 秒内下滚</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
       {replay && !box && replayList.length > 0 && (

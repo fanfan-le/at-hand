@@ -183,6 +183,7 @@ pub fn add_path(app: &AppHandle, path: String) -> Result<usize, &'static str> {
         return Err("随手口袋已满，请先移出部分文件");
     }
     if receipt.added > 0 {
+        let _ = app.emit_to("main", "pocket-feedback", "已将截图暂存到随手口袋");
         let _ = app.emit_to(
             "island",
             "companion-mood",

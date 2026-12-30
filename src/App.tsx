@@ -528,7 +528,7 @@ export function App() {
   useEffect(() => {
     if (isTauriEnv()) return;
     const onPocketAdd = (e: Event) => {
-      const name = (e as CustomEvent<{ name?: string }>).detail?.name || "手边钉图-示例.png";
+      const name = (e as CustomEvent<{ name?: string }>).detail?.name || "手边截图-示例.png";
       void stashInPanel([name], []);
     };
     window.addEventListener("preview-pocket-add", onPocketAdd);

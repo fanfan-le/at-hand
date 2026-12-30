@@ -1,4 +1,4 @@
-import { Briefcase, Columns2, Copy, Download, RefreshCw, TextSelect, X } from "lucide-react";
+import { Columns2, Copy, Download, RefreshCw, TextSelect, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -33,8 +33,6 @@ export function Pinned({
   const [opacity, setOpacity] = useState(50);
   const [diffRatio, setDiffRatio] = useState<number | null>(null);
   const [status, setStatus] = useState("");
-  const [saveMenu, setSaveMenu] = useState(false);
-  const [saving, setSaving] = useState(false);
   const reader = useMemo(() => pinText(pin.blob), [pin.blob]);
   const [reading, setReading] = useState(false);
   const shortcuts = readKeys().keys;
@@ -171,20 +169,11 @@ export function Pinned({
   }
 
   // In the browser several pins can coexist, so keyboard actions stay on the focused pin.
-  async function send(action: "copy" | "save" | "pocket") {
-    if (saving) return;
-    setSaving(true);
-    setSaveMenu(false);
+  async function send(action: "copy" | "save") {
     try {
-      if (await output(pin.blob, action)) {
-        setStatus(
-          action === "copy" ? "已复制" : action === "pocket" ? "已存入随手口袋" : "已保存",
-        );
-      }
+      if (await output(pin.blob, action)) setStatus(action === "copy" ? "已复制" : "已保存");
     } catch (e) {
       setStatus(String(e));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -222,14 +211,12 @@ export function Pinned({
         const key = chord(e.nativeEvent);
         const keys = readKeys().keys;
         if (e.key === "Escape") {
-          if (saveMenu) setSaveMenu(false);
-          else if (comparing) setPeerBlob(null);
+          if (comparing) setPeerBlob(null);
           else dismiss();
         } else if (key === keys.ocr || key === keys.copy || key === keys.save) {
-          if (!e.repeat && !reading && !saving) {
+          if (!e.repeat && !reading) {
             if (key === keys.ocr) void copyText();
-            else if (key === keys.copy) void send("copy");
-            else setSaveMenu((open) => !open);
+            else void send(key === keys.copy ? "copy" : "save");
           }
         } else return;
         e.preventDefault();
@@ -257,7 +244,6 @@ export function Pinned({
             onDoubleClick={() => scale(1)}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
-              if (saveMenu) setSaveMenu(false);
               e.currentTarget.parentElement?.focus();
               if (native) return void getCurrentWindow().startDragging();
               const b = e.currentTarget.getBoundingClientRect();
@@ -308,66 +294,28 @@ export function Pinned({
           )}
         </>
       )}
-      <div className="shot-pin-tools" data-save-menu={saveMenu || undefined}>
-        {saveMenu ? (
-          <>
-            <button
-              className="shot-pin-save-opt primary"
-              disabled={saving}
-              title="暂存为临时截图并放入随手口袋，方便后续拖给微信/VDI"
-              onClick={() => void send("pocket")}
-            >
-              <Briefcase size={13} />
-              <span>随手口袋</span>
-            </button>
-            <button
-              className="shot-pin-save-opt"
-              disabled={saving}
-              title="另存为本地 PNG 文件"
-              onClick={() => void send("save")}
-            >
-              <Download size={13} />
-              <span>存本地</span>
-            </button>
-            <button
-              aria-label="取消保存选择"
-              title="返回 (Esc)"
-              disabled={saving}
-              onClick={() => setSaveMenu(false)}
-            >
-              <X size={15} />
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              title={comparing ? "退出叠加对比" : peerCount > 0 ? "与另一张钉图叠加对比" : "再钉一张图即可叠加对比"}
-              aria-pressed={comparing}
-              onClick={toggleCompare}
-            >
-              <Columns2 size={15} />
-            </button>
-            <button aria-label="复制文字" title={"复制本张钉图文字 · " + labelKey(shortcuts.ocr)}
-              disabled={reading || saving} onClick={() => void copyText()}>
-              <TextSelect size={15} />
-            </button>
-            <button aria-label="复制钉图" title={"复制钉图 · " + labelKey(shortcuts.copy)}
-              disabled={reading || saving} onClick={() => void send("copy")}>
-              <Copy size={15} />
-            </button>
-            <button
-              aria-label="保存钉图"
-              title={"保存钉图（可选随手口袋或本地） · " + labelKey(shortcuts.save)}
-              disabled={reading || saving}
-              onClick={() => setSaveMenu(true)}
-            >
-              <Download size={15} />
-            </button>
-            <button title="关闭钉图" onClick={dismiss}>
-              <X size={16} />
-            </button>
-          </>
-        )}
+      <div className="shot-pin-tools">
+        <button
+          title={comparing ? "退出叠加对比" : peerCount > 0 ? "与另一张钉图叠加对比" : "再钉一张图即可叠加对比"}
+          aria-pressed={comparing}
+          onClick={toggleCompare}
+        >
+          <Columns2 size={15} />
+        </button>
+        <button aria-label="复制文字" title={"复制本张钉图文字 · " + labelKey(shortcuts.ocr)}
+          disabled={reading} onClick={() => void copyText()}>
+          <TextSelect size={15} />
+        </button>
+        <button aria-label="复制钉图" title={"复制钉图 · " + labelKey(shortcuts.copy)}
+          disabled={reading} onClick={() => send("copy")}>
+          <Copy size={15} />
+        </button>
+        <button title="保存钉图" disabled={reading} onClick={() => send("save")}>
+          <Download size={15} />
+        </button>
+        <button title="关闭钉图" onClick={dismiss}>
+          <X size={16} />
+        </button>
       </div>
       {comparing && (
         <div className="shot-diff-bar" onPointerDown={(e) => e.stopPropagation()}>

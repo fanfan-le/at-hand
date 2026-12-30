@@ -27,7 +27,7 @@ export const keyLabels: Record<Action, string> = {
   ocr: "提取文字",
   pin: "钉图",
   copy: "复制",
-  save: "保存 PNG",
+  save: "保存截图",
   undo: "撤销",
   redo: "重做",
   arrow: "箭头",

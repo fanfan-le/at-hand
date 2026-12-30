@@ -245,7 +245,7 @@ pub(crate) fn suppress_transition(window: &WebviewWindow, suppress: bool) {
 #[derive(Default)]
 pub struct ReportFrame(Mutex<Option<Vec<u8>>>);
 
-// Keep temporary PNGs stashed from pinned screenshots alive for the current session so pocket
+// Keep temporary PNGs stashed from screenshots alive for the current session so pocket
 // drag-out, copy, ZIP and VDI delivery can read them; cleaned up automatically on app exit.
 #[derive(Default)]
 pub struct PocketShots(Mutex<Vec<std::path::PathBuf>>);
@@ -255,12 +255,12 @@ impl PocketShots {
 
     fn stage(&self, bytes: &[u8]) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
         if bytes.len() > 24 * 1024 * 1024 {
-            return Err("钉图超过 24 MB，请另存为本地文件".into());
+            return Err("截图超过 24 MB，请另存为本地文件".into());
         }
-        let dir = std::env::temp_dir().join(format!("AtHand-pin-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("AtHand-shot-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).map_err(err)?;
         let name = chrono::Local::now()
-            .format("手边钉图-%Y%m%d-%H%M%S.png")
+            .format("手边截图-%Y%m%d-%H%M%S.png")
             .to_string();
         let file = dir.join(name);
         if let Err(error) = std::fs::write(&file, bytes) {

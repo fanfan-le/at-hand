@@ -98,7 +98,7 @@ export async function output(blob: Blob, action: "copy" | "save" | "pocket") {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
   } else if (action === "pocket") {
     window.dispatchEvent(
-      new CustomEvent("preview-pocket-add", { detail: { name: "手边钉图-示例.png" } }),
+      new CustomEvent("preview-pocket-add", { detail: { name: "手边截图-示例.png" } }),
     );
   } else {
     const link = document.createElement("a");
