@@ -34,7 +34,7 @@ async function announce(version: string) {
 export function useUpdates(notify: (message: string) => void) {
   const [updateState, setState] = useState<UpdateState>(idle);
   const [dismissed, dismiss] = useState("");
-  const pending = useRef<Update | null>(null);
+  const offered = useRef<string>();
   const busy = useRef(false);
   const nextCheck = useRef(0);
   const timer = useRef<number>();
@@ -42,100 +42,9 @@ export function useUpdates(notify: (message: string) => void) {
   const mounted = useRef(false);
   const announced = useRef("");
 
-  const handleCheckUpdate = useCallback(
-    async (silent = false) => {
-      if (!isTauriEnv()) {
-        if (!silent) notify("当前为浏览器预览模式，请在桌面端检查更新");
-        return;
-      }
-      if (busy.current || (silent && Date.now() < nextCheck.current)) return;
-      busy.current = true;
-      setState((prev) => ({ ...prev, checking: true, error: undefined }));
-      try {
-        const update = await check({ timeout: 15000 });
-        if (!mounted.current) {
-          await update?.close();
-          return;
-        }
-        const old = pending.current;
-        pending.current = update;
-        if (old && old !== update) void old.close().catch(() => {});
-        nextCheck.current = Date.now() + interval;
-        retryOnline.current = false;
-        if (!update) {
-          setState({ ...idle, upToDate: !silent });
-          if (!silent) notify("当前已是最新版本");
-          return;
-        }
-        const { version, body } = update;
-        if (!silent) dismiss("");
-        setState({ checking: false, available: true, version, body });
-        if (!silent) notify(`发现新版本 v${version}`);
-        if (announced.current !== version) {
-          announced.current = version;
-          if (silent) void announce(version);
-        }
-      } catch (err) {
-        // A transient failure keeps the last verified update available for manual retry.
-        nextCheck.current = Date.now() + retry;
-        retryOnline.current = true;
-        if (mounted.current) {
-          const message = "暂时无法检查更新 · " + String(err);
-          setState((prev) => ({
-            ...prev,
-            checking: false,
-            upToDate: false,
-            error: silent ? undefined : message,
-          }));
-          if (!silent) notify(message);
-        }
-      } finally {
-        busy.current = false;
-        // Schedule from completion, including manual checks. A fixed retry poll can slip by 15 minutes.
-        if (mounted.current) {
-          clearTimeout(timer.current);
-          const due = () => {
-            if (!mounted.current) return;
-            const remaining = nextCheck.current - Date.now();
-            if (remaining > 0) timer.current = window.setTimeout(due, remaining);
-            else return handleCheckUpdate(true);
-          };
-          timer.current = window.setTimeout(due, Math.max(0, nextCheck.current - Date.now()));
-        }
-      }
-    },
-    [notify],
-  );
-
-  useEffect(() => {
-    if (!isTauriEnv()) return;
-    mounted.current = true;
-    const poll = () => handleCheckUpdate(true);
-    const online = () => {
-      if (retryOnline.current) nextCheck.current = 0;
-      return poll();
-    };
-    timer.current = window.setTimeout(poll, 3500);
-    window.addEventListener("online", online);
-    window.addEventListener("focus", poll);
-    return () => {
-      mounted.current = false;
-      clearTimeout(timer.current);
-      window.removeEventListener("online", online);
-      window.removeEventListener("focus", poll);
-      void pending.current?.close().catch(() => {});
-      pending.current = null;
-    };
-  }, [handleCheckUpdate]);
-
-  const banner = updateState.version && updateState.version !== dismissed ? updateState.version : "";
-
-  // Settings and the companion share a single installer and its busy lock.
-  const handleInstallUpdate = useCallback(async () => {
-    const update = pending.current;
-    if (!update || busy.current) return;
-    busy.current = true;
-    setState((prev) => ({ ...prev, downloading: true, progress: 0, error: undefined }));
+  // Only the freshly checked package may reach the installer, under the shared busy lock.
+  const install = useCallback(async (update: Update) => {
+    setState((prev) => ({ ...prev, checking: false, downloading: true, progress: 0, error: undefined }));
     try {
       let downloaded = 0;
       let total = 0;
@@ -153,12 +62,114 @@ export function useUpdates(notify: (message: string) => void) {
       await relaunch();
     } catch (err) {
       setState((prev) => ({ ...prev, downloading: false, error: "更新安装失败 · " + String(err) }));
-    } finally {
-      busy.current = false;
-      // An overdue timer may have fired while the installer held the lock.
-      if (mounted.current && Date.now() >= nextCheck.current) void handleCheckUpdate(true);
     }
+  }, []);
+
+  // Long-running clients can have an old offer even when several releases have shipped.
+  const runCheck = useCallback(
+    async (silent: boolean, confirmed?: string) => {
+      if (!isTauriEnv()) {
+        if (!silent) notify("当前为浏览器预览模式，请在桌面端检查更新");
+        return;
+      }
+      if (busy.current || (silent && Date.now() < nextCheck.current)) return;
+      if (confirmed && confirmed !== offered.current) return;
+      busy.current = true;
+      let update: Update | null = null;
+      setState((prev) => ({ ...prev, checking: true, error: undefined }));
+      try {
+        // Revalidate GitHub's latest redirect and manifest, including on a manual retry.
+        update = await check({ timeout: 15000, headers: { "Cache-Control": "no-cache" } });
+        if (!mounted.current) return;
+        const previous = offered.current;
+        // Stable releases are numeric triples. Never replace a known offer with an older cached one.
+        if (previous && update && update.version.localeCompare(previous, "en", { numeric: true }) < 0) {
+          throw new Error("更新源返回了较旧的版本，请稍后重试");
+        }
+        offered.current = update?.version;
+        nextCheck.current = Date.now() + interval;
+        retryOnline.current = false;
+        if (!update) {
+          setState({ ...idle, upToDate: !silent });
+          if (!silent) notify("当前已是最新版本");
+          return;
+        }
+        const { version, body } = update;
+        if (confirmed === version) {
+          await install(update);
+          return;
+        }
+        if (!silent) dismiss("");
+        setState({ checking: false, available: true, version, body });
+        if (confirmed) notify(`最新版本已变为 v${version}，请确认后直接升级`);
+        else if (!silent) notify(`发现新版本 v${version}`);
+        if (announced.current !== version) {
+          announced.current = version;
+          if (silent) void announce(version);
+        }
+      } catch (err) {
+        // A transient failure keeps the last verified update available for manual retry.
+        nextCheck.current = Date.now() + retry;
+        retryOnline.current = true;
+        if (mounted.current) {
+          const message = "暂时无法检查更新 · " + String(err);
+          setState((prev) => ({
+            ...prev,
+            checking: false,
+            upToDate: false,
+            progress: confirmed ? 0 : prev.progress,
+            error: silent ? undefined : message,
+          }));
+          if (!silent) notify(message);
+        }
+      } finally {
+        // Keep only the version between checks, never a stale installer handle.
+        if (update) void update.close().catch(() => {});
+        busy.current = false;
+        // Schedule from completion, including manual checks. A fixed retry poll can slip by 15 minutes.
+        if (mounted.current) {
+          clearTimeout(timer.current);
+          const due = () => {
+            if (!mounted.current) return;
+            const remaining = nextCheck.current - Date.now();
+            if (remaining > 0) timer.current = window.setTimeout(due, remaining);
+            else return runCheck(true);
+          };
+          timer.current = window.setTimeout(due, Math.max(0, nextCheck.current - Date.now()));
+        }
+      }
+    },
+    [install, notify],
+  );
+
+  const handleCheckUpdate = useCallback((silent = false) => runCheck(silent), [runCheck]);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    mounted.current = true;
+    const poll = () => handleCheckUpdate(true);
+    const online = () => {
+      if (retryOnline.current) nextCheck.current = 0;
+      return poll();
+    };
+    timer.current = window.setTimeout(poll, 3500);
+    window.addEventListener("online", online);
+    window.addEventListener("focus", poll);
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+      window.removeEventListener("online", online);
+      window.removeEventListener("focus", poll);
+      offered.current = undefined;
+    };
   }, [handleCheckUpdate]);
+
+  const banner = updateState.version && updateState.version !== dismissed ? updateState.version : "";
+
+  // The settings button confirms only the version shown when it was rendered.
+  const handleInstallUpdate = useCallback(async () => {
+    if (updateState.version) await runCheck(false, updateState.version);
+  }, [runCheck, updateState.version]);
 
   // The companion needs only a version and progress, never release URLs or installer handles.
   const hint = companionHint(updateState, banner);
@@ -174,8 +185,8 @@ export function useUpdates(notify: (message: string) => void) {
     let disposed = false;
     const stop = listen<string | null>("companion-update", ({ payload }) => {
       if (disposed) return;
-      if (canInstallHint(latest.current, payload, pending.current?.version) && !busy.current) {
-        void handleInstallUpdate();
+      if (payload && canInstallHint(latest.current, payload, offered.current) && !busy.current) {
+        void runCheck(false, payload);
       } else {
         void sendHint(latest.current);
       }
@@ -184,7 +195,7 @@ export function useUpdates(notify: (message: string) => void) {
       disposed = true;
       void stop.then((off) => off());
     };
-  }, [handleInstallUpdate]);
+  }, [runCheck]);
 
   return { updateState, handleCheckUpdate, handleInstallUpdate, banner, dismiss };
 }

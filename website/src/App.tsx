@@ -102,7 +102,7 @@ function Downloads({ manifest, failed }: { manifest?: Manifest; failed: boolean 
           <span className="section-tag">FREE &amp; OPEN SOURCE · MACOS / WINDOWS</span>
           <h2>把「手边」放到你的桌边</h2>
           <p>
-            已安装旧版？直接在「偏好设置 → 检查更新」即可升级。手边会在启动时及此后每小时静默检查一次，安装前始终需要你确认。
+            旧版可以直接升级，无需逐版安装。若「偏好设置 → 检查更新」仍提示中间版本，请退出手边，下载下方对应平台的最新版覆盖安装。
           </p>
           <div className="version-badge">
             <CheckCircle2 size={15} />

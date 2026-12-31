@@ -254,20 +254,34 @@ test("desktop drag survives blur, cancellation folds the panel, focus cancels st
   assert.equal(closed, 2);
 });
 
-test("successful manual and automatic checks share one hourly timer and offline retry stays at 15 min", async () => {
-  let now = 1,
-    failed = false,
-    checks = 0;
+// Retain hook state between renders while simulating updater responses without real downloads.
+function updateFixture(check, now = () => 1) {
   const clock = fakeClock();
   const events = new Map();
   const cleanup = [];
+  const slots = [];
+  let index = 0;
+  const notify = () => {};
+  const unchanged = (slot, deps) => slot && deps.every((value, i) => Object.is(slot.deps[i], value));
   const hooks = {
-    useCallback: (fn) => fn,
-    useRef: (current) => ({ current }),
-    useState: (initial) => [initial, () => {}],
-    useEffect: (fn) => {
-      const off = fn();
-      if (off) cleanup.push(off);
+    useCallback: (fn, deps) => {
+      const i = index++;
+      if (!unchanged(slots[i], deps)) slots[i] = { fn, deps };
+      return slots[i].fn;
+    },
+    useRef: (current) => (slots[index++] ??= { current }),
+    useState: (initial) => {
+      const slot = (slots[index++] ??= { value: initial });
+      return [slot.value, (value) => {
+        slot.value = typeof value === "function" ? value(slot.value) : value;
+      }];
+    },
+    useEffect: (fn, deps) => {
+      const i = index++;
+      if (unchanged(slots[i], deps)) return;
+      slots[i]?.off?.();
+      if (!slots[i]) cleanup.push(() => slots[i].off?.());
+      slots[i] = { deps, off: fn() };
     },
   };
   const deps = {
@@ -281,13 +295,8 @@ test("successful manual and automatic checks share one hourly timer and offline 
         return () => events.delete(name);
       },
     },
-    "@tauri-apps/plugin-updater": {
-      check: async () => {
-        checks++;
-        if (failed) throw Error("offline");
-        return null;
-      },
-    },
+    "@tauri-apps/plugin-updater": { check },
+    "@tauri-apps/plugin-process": { relaunch: async () => {} },
   };
   const { useUpdates } = helpers("useUpdates", {
     window: {
@@ -295,11 +304,27 @@ test("successful manual and automatic checks share one hourly timer and offline 
       addEventListener: (name, fn) => events.set(name, fn),
       removeEventListener: (name) => events.delete(name),
     },
-    Date: { now: () => now },
+    Date: { now },
     clearTimeout: clock.clearTimeout,
     require: (name) => deps[name] || {},
   });
-  const { handleCheckUpdate } = useUpdates(() => {});
+  function render() {
+    index = 0;
+    return useUpdates(notify);
+  }
+  return { render, clock, events, cleanup };
+}
+
+test("successful manual and automatic checks share one hourly timer and offline retry stays at 15 min", async () => {
+  let now = 1,
+    failed = false,
+    checks = 0;
+  const { render, clock, events, cleanup } = updateFixture(async () => {
+    checks++;
+    if (failed) throw Error("offline");
+    return null;
+  }, () => now);
+  const { handleCheckUpdate } = render();
   const delay = () => {
     assert.equal(clock.timers.size, 1);
     return Array.from(clock.timers.values())[0].delay;
@@ -326,6 +351,54 @@ test("successful manual and automatic checks share one hourly timer and offline 
   assert.equal(delay(), 3600000);
   cleanup.forEach((off) => off());
   assert.equal(clock.timers.size, 0);
+});
+
+test("an old client skips intermediate packages and installs only the freshly confirmed release", async () => {
+  const versions = ["0.2.9", "0.2.47", "0.2.47"];
+  const installed = [], closed = [];
+  const { render, cleanup } = updateFixture(async ({ headers }) => {
+    assert.equal(headers["Cache-Control"], "no-cache");
+    const version = versions.shift();
+    const id = versions.length;
+    return {
+      currentVersion: "0.1.0", version,
+      close: async () => closed.push(id),
+      downloadAndInstall: async () => installed.push([version, id]),
+    };
+  });
+  await render().handleCheckUpdate();
+  const old = render();
+  assert.equal(old.updateState.version, "0.2.9");
+  await old.handleInstallUpdate();
+  const latest = render();
+  assert.equal(latest.updateState.version, "0.2.47");
+  await old.handleInstallUpdate();
+  assert.deepEqual(installed, []);
+  await Promise.all([latest.handleInstallUpdate(), latest.handleInstallUpdate()]);
+  assert.deepEqual(installed, [["0.2.47", 0]]);
+  assert.deepEqual(closed, [2, 1, 0]);
+  cleanup.forEach((off) => off());
+});
+
+test("offline, stale and withdrawn offers never install a cached package", async () => {
+  const replies = ["0.2.47", "offline", "0.2.9", null];
+  let downloads = 0;
+  const { render, cleanup } = updateFixture(async () => {
+    const version = replies.shift();
+    if (version === "offline") throw Error("offline");
+    return version && { version, close: async () => {}, downloadAndInstall: async () => downloads++ };
+  });
+  await render().handleCheckUpdate();
+  for (const reason of [/offline/, /较旧/]) {
+    await render().handleInstallUpdate();
+    const state = render().updateState;
+    assert.equal(state.version, "0.2.47");
+    assert.match(state.error, reason);
+  }
+  await render().handleInstallUpdate();
+  assert.equal(render().updateState.available, false);
+  assert.equal(downloads, 0);
+  cleanup.forEach((off) => off());
 });
 
 test("only explicit confirmation of the current companion version can start an upgrade", () => {

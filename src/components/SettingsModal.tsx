@@ -1154,7 +1154,7 @@ export const SettingsModal: React.FC<Props> = ({
                       <span>软件更新</span>
                     </div>
                     <div className="text-slate-600 mt-0.5">
-                      启动时及之后每小时自动检查，确认后才安装。<br />
+                      启动时及之后每小时自动检查。可跨版本升级，下载前会再次核对最新版。<br />
                       当前版本：v{version} · 数据库：{stats?.dbPath ?? "-"}
                     </div>
                   </div>
@@ -1168,7 +1168,9 @@ export const SettingsModal: React.FC<Props> = ({
                       >
                         {updateState.downloading
                           ? `下载中 ${updateState.progress ?? 0}%`
-                          : `立即升级至 v${updateState.version}`}
+                          : updateState.checking
+                            ? "正在核对最新版…"
+                            : `立即升级至 v${updateState.version}`}
                       </button>
                     ) : (
                       <button
