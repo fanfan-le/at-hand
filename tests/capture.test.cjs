@@ -8,7 +8,9 @@ const ts = require("typescript");
 // Load real desktop code without creating a window or reserving OS shortcuts in CI.
 function load(name, state = {}, modules = {}) {
   const file = path.join(__dirname, "../src/shot", name + ".ts");
-  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+  // CommonJS has no import.meta URL. The OCR preference tests never start the browser worker.
+  const source = readFileSync(file, "utf8").replace("import.meta.url", JSON.stringify(file));
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
@@ -305,4 +307,45 @@ test("PP-OCRv4 pre/post-processing pads crops, extracts boxes, decodes CTC and u
     ppocr.formatLinesText([{ text: " https : //example.com /a?x = 1 ", x: 0, y: 0, w: 1, h: 1 }]),
     "https://example.com/a?x=1",
   );
+});
+
+test("quick OCR is opt-in, persisted independently and safe with blocked storage", () => {
+  const values = new Map();
+  const host = load("ocrHost", {
+    localStorage: { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) },
+  });
+  assert.equal(host.readQuickOcr(), false);
+  host.saveOcrMode("native");
+  assert.equal(host.saveQuickOcr(true), true);
+  assert.equal(host.readQuickOcr(), true);
+  assert.equal(host.readOcrMode(), "native");
+  assert.equal(host.saveQuickOcr(false), false);
+  assert.equal(load("ocrHost").saveQuickOcr(true), false);
+});
+
+test("direct extraction prefers neural OCR and preserves prose and invalid endpoints", async () => {
+  const engines = [];
+  let result = "服务器地址：192.168.1.20：8080\n备注：999.0.0.1：80 127.0.0.1：99999";
+  const { recognizeSelection } = load("source", {}, {
+    "../api": { isTauriEnv: () => true },
+    "../recordTools": load("../recordTools"),
+    "./ocrHost": { readOcrMode: () => "native" },
+    "@tauri-apps/api/window": { getCurrentWindow: () => ({ label: "shot" }) },
+    "@tauri-apps/api/core": {
+      invoke: (cmd, bytes, { headers }) => {
+        assert.equal(cmd, "read_selection");
+        engines.push(headers["x-engine"]);
+        return result;
+      },
+    },
+  });
+  const crop = {
+    width: 100, height: 50,
+    getContext: () => ({ getImageData: () => ({ data: new Uint8Array(20000) }) }),
+  };
+  assert.equal(await recognizeSelection(crop, true), result.replace("：8080", ":8080"));
+  assert.equal(await recognizeSelection(crop, false), result);
+  assert.deepEqual(engines, ["neural", "native"]);
+  result = "  \n";
+  await assert.rejects(recognizeSelection(crop, true), /未识别到文字/);
 });

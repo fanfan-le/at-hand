@@ -32,7 +32,8 @@ import { api, isTauriEnv } from "../api";
 import { useDock } from "../dock";
 import { bounds, compose, png, surface, type Box, type Mark, type Point } from "./drawing";
 import { masks, table, overlap, type Line } from "./extract";
-import { decodeFrame, fromImage, initialFrame, output, recognize, sharedFrame } from "./source";
+import { decodeFrame, fromImage, initialFrame, output, recognize, recognizeSelection, sharedFrame } from "./source";
+import { readQuickOcr } from "./ocrHost";
 import { chord, labelKey, readKeys } from "./keys";
 import { AddressCopies } from "../components/AddressCopies";
 import { Pinned, type PinData } from "./Pinned";
@@ -148,7 +149,10 @@ function Editor({
   const [typing, setTyping] = useState<Point>();
   const [message, setMessage] = useState("");
   const [reading, setReading] = useState<string>();
+  // Keep normal screenshot selection editable even when text extraction skips review.
+  const [quickOcr] = useState(readQuickOcr);
   const [instant, setInstant] = useState(quick);
+  const directOcr = quickOcr || instant;
   const requestId = useRef(0);
   const recognizing = useRef(false);
   useEffect(
@@ -334,7 +338,7 @@ function Editor({
     try {
       const crop = surface(rect.width, rect.height);
       compose(crop, image, rect, history.slice(0, index));
-      const text = await recognize(crop);
+      const text = await recognizeSelection(crop, direct);
       if (id !== requestId.current) return;
       recognizing.current = false;
       const recognized = performance.now();
@@ -541,7 +545,7 @@ function Editor({
           .then(() => setMessage(`已复制色值 ${value}（Shift+C 复制 RGB · Esc 退出）`))
           .catch((err) => setMessage("复制色值失败 · " + String(err)));
       } else if (key === bindings.ocr && !drag.current) {
-        if (selected && box) void readText(box, false);
+        if (selected && box) void readText(box, directOcr);
         else setInstant(!instant);
       } else if (!selected) return;
       else if (key === bindings.undo) setIndex(Math.max(0, index - 1));
@@ -847,12 +851,12 @@ function Editor({
           </div>
           <div className="shot-actions" role="toolbar" aria-label="截图操作">
             <button
-              aria-label="提取文字"
-              title={"提取文字 · " + labelKey(bindings.ocr)}
-              onClick={() => box && readText(box, false)}
+              aria-label={directOcr ? "快速识别并复制" : "提取文字"}
+              title={(directOcr ? "识别并直接复制 · " : "提取文字 · ") + labelKey(bindings.ocr)}
+              onClick={() => box && readText(box, directOcr)}
             >
               <TextSelect size={17} />
-              提取文字
+              {directOcr ? "快速识别" : "提取文字"}
             </button>
             <button
               aria-label="钉图"

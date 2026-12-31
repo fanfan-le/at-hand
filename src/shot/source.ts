@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriEnv } from "../api";
+import { addresses } from "../recordTools";
 import { surface } from "./drawing";
 import { readOcrMode, recognizeRgbaNeural } from "./ocrHost";
 import { formatLinesText } from "./ppocr";
@@ -115,9 +116,8 @@ export async function output(blob: Blob, action: "copy" | "save" | "pocket") {
 
 // Cap oversized selections at 4000px while preserving crisp original pixels for PP-OCRv4.
 // Pixel IPC avoids PNG compression, disk access and command-line tools on the hot path.
-export async function recognize<T = string>(crop: HTMLCanvasElement, layout = false): Promise<T> {
+export async function recognize<T = string>(crop: HTMLCanvasElement, layout = false, mode = readOcrMode()): Promise<T> {
   if (!isTauriEnv()) throw new Error("截图识字需要手边桌面版，网页预览不会上传图片");
-  const mode = readOcrMode();
   const { width, height } = crop;
   const scale = Math.min(mode === "native" && height < 44 ? 2 : 1, 4000 / Math.max(width, height));
   const target = scale === 1 ? crop : surface(Math.round(width * scale), Math.round(height * scale));
@@ -154,5 +154,18 @@ export async function recognize<T = string>(crop: HTMLCanvasElement, layout = fa
       "x-width": String(target.width),
       "x-height": String(target.height),
     },
+  });
+}
+
+// Skip review without sacrificing the neural pass. Never replace clipboard contents with whitespace.
+export async function recognizeSelection(crop: HTMLCanvasElement, direct: boolean) {
+  const text = await recognize(crop, false, direct ? "neural" : undefined);
+  if (!text.trim()) throw new Error("未识别到文字，请重新框选");
+  if (!direct || !text.includes("：")) return text;
+
+  // Chinese UI labels can cause a full-width port separator. Only normalize validated IPv4 endpoints.
+  return text.replace(/(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}：\d{1,5}(?![\w.])/g, (raw) => {
+    const endpoint = raw.replace("：", ":");
+    return addresses(endpoint)[0]?.value === endpoint ? endpoint : raw;
   });
 }

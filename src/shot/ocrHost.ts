@@ -7,7 +7,27 @@ export type OcrMode = "neural" | "native";
 export type OcrEngineStatus = { neuralReady: boolean; missing: string[] };
 
 const MODE_STORAGE_KEY = "at-hand-ocr-mode";
+const QUICK_STORAGE_KEY = "at-hand-quick-ocr";
 const IDLE_TERMINATE_MS = 180_000;
+
+// Older profiles keep the review step until users explicitly enable automatic copying.
+export function readQuickOcr() {
+  try {
+    return localStorage.getItem(QUICK_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// Read back the saved preference so the settings UI reflects what new screenshot windows see.
+export function saveQuickOcr(enabled: boolean) {
+  try {
+    localStorage.setItem(QUICK_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Restricted storage may still allow reading the previous preference.
+  }
+  return readQuickOcr();
+}
 
 export function readOcrMode(): OcrMode {
   try {
@@ -175,7 +195,7 @@ export async function recognizeRgbaNeural(
 export function mountMainOcrHost(): () => void {
   if (!isTauriEnv()) return () => {};
   const offWarm = listen("ocr-warm", () => {
-    if (readOcrMode() === "native") return;
+    if (readOcrMode() === "native" && !readQuickOcr()) return;
     void ensureWorker().catch(() => {});
   });
   const offJob = listen<{ id: number; width: number; height: number }>("ocr-job", async ({ payload }) => {

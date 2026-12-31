@@ -13,6 +13,8 @@ import {
 import {
   getOcrEngineStatus,
   readOcrMode,
+  readQuickOcr,
+  saveQuickOcr,
   saveOcrMode,
   terminateOcrWorker,
   type OcrEngineStatus,
@@ -37,6 +39,7 @@ export function KeySettings({
   const [recording, record] = useState<Action>();
   const [warning, warn] = useState<{ action: Action; message: string }>();
   const [ocrMode, setOcrMode] = useState<OcrMode>(readOcrMode);
+  const [quickOcr, setQuickOcr] = useState(readQuickOcr);
   const [ocrStatus, setOcrStatus] = useState<OcrEngineStatus | null>(null);
 
   useEffect(() => {
@@ -123,6 +126,22 @@ export function KeySettings({
     <>
       {isTauriEnv() && (
         <section className="dock-options">
+          <div>
+            <strong>截图提取文字</strong>
+          </div>
+          <div role="group" aria-label="截图提取文字">
+            {[false, true].map((quick) => (
+              <button
+                key={String(quick)}
+                type="button"
+                aria-pressed={quickOcr === quick}
+                onClick={() => setQuickOcr(saveQuickOcr(quick))}
+              >
+                {quick ? "快速识别" : "先校对再复制"}
+              </button>
+            ))}
+          </div>
+          <p>快速识别优先使用 PP-OCRv4，识别后直接复制并关闭截图，不保存图片。模型不可用时自动使用系统识字。</p>
           <div>
             <strong>截图识字引擎</strong>
             <span className="text-xs text-slate-500">
