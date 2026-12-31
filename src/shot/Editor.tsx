@@ -20,6 +20,7 @@ import {
   Pin,
   Redo2,
   Scan,
+  ScanText,
   Shield,
   TextSelect,
   Square,
@@ -50,6 +51,11 @@ const tools = [
   ["highlight", "高亮", Highlighter],
   ["text", "文字", Type],
   ["mask", "遮挡", Shield],
+] as const;
+// Both actions stay available regardless of the keyboard preference.
+const ocrActions = [
+  [true, "快速识别", "识别后直接复制并关闭截图", ScanText],
+  [false, "核对复制", "核对或编辑识别结果后再复制", TextSelect],
 ] as const;
 const colors = [
   ["红色", "#ee4253"],
@@ -152,7 +158,7 @@ function Editor({
   // Keep normal screenshot selection editable even when text extraction skips review.
   const [quickOcr] = useState(readQuickOcr);
   const [instant, setInstant] = useState(quick);
-  const directOcr = quickOcr || instant;
+  const shortcutDirect = quickOcr || instant;
   const requestId = useRef(0);
   const recognizing = useRef(false);
   useEffect(
@@ -545,7 +551,7 @@ function Editor({
           .then(() => setMessage(`已复制色值 ${value}（Shift+C 复制 RGB · Esc 退出）`))
           .catch((err) => setMessage("复制色值失败 · " + String(err)));
       } else if (key === bindings.ocr && !drag.current) {
-        if (selected && box) void readText(box, directOcr);
+        if (selected && box) void readText(box, shortcutDirect);
         else setInstant(!instant);
       } else if (!selected) return;
       else if (key === bindings.undo) setIndex(Math.max(0, index - 1));
@@ -850,14 +856,18 @@ function Editor({
             </button>
           </div>
           <div className="shot-actions" role="toolbar" aria-label="截图操作">
-            <button
-              aria-label={directOcr ? "快速识别并复制" : "提取文字"}
-              title={(directOcr ? "识别并直接复制 · " : "提取文字 · ") + labelKey(bindings.ocr)}
-              onClick={() => box && readText(box, directOcr)}
-            >
-              <TextSelect size={17} />
-              {directOcr ? "快速识别" : "提取文字"}
-            </button>
+            {ocrActions.map(([direct, label, hint, Icon]) => (
+              <button
+                key={label}
+                className="shot-ocr"
+                aria-label={label}
+                title={hint + (direct === shortcutDirect ? " · " + labelKey(bindings.ocr) : "")}
+                onClick={() => box && readText(box, direct)}
+              >
+                <Icon size={17} />
+                {label}
+              </button>
+            ))}
             <button
               aria-label="钉图"
               title={"钉图 · " + labelKey(bindings.pin)}

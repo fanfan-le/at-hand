@@ -127,9 +127,9 @@ export function KeySettings({
       {isTauriEnv() && (
         <section className="dock-options">
           <div>
-            <strong>截图提取文字</strong>
+            <strong>提取文字快捷键的默认操作</strong>
           </div>
-          <div role="group" aria-label="截图提取文字">
+          <div role="group" aria-label="提取文字快捷键的默认操作">
             {[false, true].map((quick) => (
               <button
                 key={String(quick)}
@@ -137,11 +137,11 @@ export function KeySettings({
                 aria-pressed={quickOcr === quick}
                 onClick={() => setQuickOcr(saveQuickOcr(quick))}
               >
-                {quick ? "快速识别" : "先校对再复制"}
+                {quick ? "快速识别" : "核对复制"}
               </button>
             ))}
           </div>
-          <p>快速识别优先使用 PP-OCRv4，识别后直接复制并关闭截图，不保存图片。模型不可用时自动使用系统识字。</p>
+          <p>框选后按 {labelKey(value.keys.ocr)} 执行所选操作。截图工具栏始终显示两项，快速识别会直接复制并关闭截图，核对复制可先编辑文字。</p>
           <div>
             <strong>截图识字引擎</strong>
             <span className="text-xs text-slate-500">

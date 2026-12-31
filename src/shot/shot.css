@@ -162,13 +162,18 @@
   .shot-extras button { padding-inline: 5px; }
   .shot-extras svg { display: none; }
 }
-@container shotbar (width < 645px) {
+/* Put both OCR actions on the next row when the drawing tools would wrap. */
+@container shotbar (width < 750px) {
   .shot-menu > div {
     grid-column: 1 / -1;
     justify-content: space-between;
   }
   .shot-menu .shot-actions { margin-top: 4px; }
   .shot-menu .shot-extras { border: 0; padding-top: 0; }
+}
+@container shotbar (width < 390px) {
+  .shot-actions button { padding-inline: 2px; gap: 2px; }
+  .shot-actions .shot-ocr svg { display: none; }
 }
 @container shotbar (width < 365px) {
   .shot-menu i { display: none; }
